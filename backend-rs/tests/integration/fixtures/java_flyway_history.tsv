@@ -179,3 +179,7 @@
 179	183	price split	SQL	V183__price_split.sql	-1899356211	t
 180	184	sg sidecar session	SQL	V184__sg_sidecar_session.sql	93463708	t
 181	185	recurring due margin	SQL	V185__recurring_due_margin.sql	-1123141400	t
+182	186	transaction external id alias	SQL	V186__transaction_external_id_alias.sql	-377113106	t
+183	187	transaction import conflict	SQL	V187__transaction_import_conflict.sql	812760936	t
+184	188	transaction alias merge confirmed	SQL	V188__transaction_alias_merge_confirmed.sql	-1276263670	t
+185	189	lbp card budget source	SQL	V189__lbp_card_budget_source.sql	-130840277	t

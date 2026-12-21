@@ -54,6 +54,13 @@ const V21_AMEX_STORED_CREDENTIALS: &str =
     include_str!("migrations/V21__amex_stored_credentials.sql");
 const V22_IBKR_CASH_HISTORY_BACKFILL: &str =
     include_str!("migrations/V22__ibkr_cash_history_backfill.sql");
+const V33_TRANSACTION_EXTERNAL_ID_ALIAS: &str =
+    include_str!("migrations/V33__transaction_external_id_alias.sql");
+const V34_TRANSACTION_IMPORT_CONFLICT: &str =
+    include_str!("migrations/V34__transaction_import_conflict.sql");
+const V35_TRANSACTION_ALIAS_MERGE_CONFIRMED: &str =
+    include_str!("migrations/V35__transaction_alias_merge_confirmed.sql");
+const V36_LBP_CARD_BUDGET_SOURCE: &str = include_str!("migrations/V36__lbp_card_budget_source.sql");
 const V23_LINXEA_SIDECAR_SESSION: &str = include_str!("migrations/V23__linxea_sidecar_session.sql");
 
 const V24_BALANCE_SNAPSHOT_CARRIED_BACK: &str =
@@ -365,6 +372,34 @@ pub fn migrations() -> Vec<SqliteMigration> {
             description: "recurring due margin",
             sql: V32_RECURRING_DUE_MARGIN,
             checksum: sha256_checksum(V32_RECURRING_DUE_MARGIN),
+            mode: MigrationMode::Transactional,
+        },
+        SqliteMigration {
+            version: "33",
+            description: "transaction external id alias",
+            sql: V33_TRANSACTION_EXTERNAL_ID_ALIAS,
+            checksum: sha256_checksum(V33_TRANSACTION_EXTERNAL_ID_ALIAS),
+            mode: MigrationMode::Transactional,
+        },
+        SqliteMigration {
+            version: "34",
+            description: "transaction import conflict",
+            sql: V34_TRANSACTION_IMPORT_CONFLICT,
+            checksum: sha256_checksum(V34_TRANSACTION_IMPORT_CONFLICT),
+            mode: MigrationMode::Transactional,
+        },
+        SqliteMigration {
+            version: "35",
+            description: "transaction alias merge confirmed",
+            sql: V35_TRANSACTION_ALIAS_MERGE_CONFIRMED,
+            checksum: sha256_checksum(V35_TRANSACTION_ALIAS_MERGE_CONFIRMED),
+            mode: MigrationMode::Transactional,
+        },
+        SqliteMigration {
+            version: "36",
+            description: "lbp card budget source",
+            sql: V36_LBP_CARD_BUDGET_SOURCE,
+            checksum: sha256_checksum(V36_LBP_CARD_BUDGET_SOURCE),
             mode: MigrationMode::Transactional,
         },
     ]
@@ -1774,7 +1809,7 @@ mod tests {
         let db = super::super::SqliteDb::open_in_memory().expect("open");
         let all = migrations();
         db.with_conn(|conn| {
-            assert_eq!(migrate_with(conn, &all[..31])?, 31);
+            assert_eq!(migrate_with(conn, &all[..32])?, 32);
             conn.execute_batch(
                 "INSERT INTO family_member (id, display_name, is_managed) VALUES (1, 'Bob', 0);
                  INSERT INTO recurring_series (id, member_id, label, expected_amount, cadence, status, confidence, edited)
