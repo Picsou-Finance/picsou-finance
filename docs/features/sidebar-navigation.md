@@ -56,8 +56,8 @@ anchor.
   iOS reports every `env(safe-area-inset-*)` as 0 and the bar sits under the home indicator.
 - **Drawer**: More opens AppShell's mobile navigation (`mobileNav={ breakpoint: 'lg',
   hasToggle: false, isOpen, onOpenChange }`), a modal dialog from the right that holds the same
-  `AppSidebar`. It closes on Escape, on its close button, and when a row navigates; focus
-  returns to More. The eye is hidden in the drawer's footer (`max-lg:hidden`), since the top bar
+  `AppSidebar`. It closes on Escape, on its close button, and on any navigation, from a row or from
+  the account menu (`AppLayout` ties it to the current location); focus returns to More. The eye is hidden in the drawer's footer (`max-lg:hidden`), since the top bar
   carries it.
 
 Tablets take the phone's frame on purpose: a 260 px menu at 768 px would leave pages 508 px, less

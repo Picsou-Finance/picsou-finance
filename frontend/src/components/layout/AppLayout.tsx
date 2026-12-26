@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Outlet } from 'react-router'
+import { Outlet, useLocation } from 'react-router'
 import { AppShell } from '@astryxdesign/core/AppShell'
 import { useMediaQuery } from '@astryxdesign/core/hooks'
 import { LinkProvider } from '@astryxdesign/core/Link'
@@ -30,7 +30,12 @@ import { useProfileStore } from '@/stores/profile-store'
  */
 export function AppLayout() {
   const { t } = useTranslation()
-  const [menuOpen, setMenuOpen] = useState(false)
+  // The drawer belongs to the visit it was opened on, so any navigation closes it. AppShell closes it
+  // for its own rows only: the account menu opens above the drawer and left it over the new page.
+  const { key: visit } = useLocation()
+  const [menuVisit, setMenuVisit] = useState<string | null>(null)
+  const menuOpen = menuVisit === visit
+  const setMenuOpen = (open: boolean) => setMenuVisit(open ? visit : null)
   const activeMemberId = useProfileStore((s) => s.activeMemberId)
   // AppShell's own switch point (`breakpoint: 'lg'`): the top bar exists only without the menu.
   const compact = useMediaQuery('(width < 1024px)')
