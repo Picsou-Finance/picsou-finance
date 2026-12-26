@@ -75,6 +75,6 @@ for (const width of [1440, 375]) {
     expect(second.left).toBeGreaterThanOrEqual(first.right)
     expect(second.hairline).toBeGreaterThan(0)
     // The first label stands on the card's 20 px edge, its own hairline out of sight.
-    expect(Math.round(first.labelLeft)).toBe(21)
+    expect(Math.round(first.labelLeft)).toBe(20)
   })
 }
