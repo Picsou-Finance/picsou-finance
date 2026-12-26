@@ -50,10 +50,10 @@ const { api } = await import('@/lib/api-client')
 // The section over its real hooks and API client, in front of a small server that keeps the
 // backend's rules: AccessKeysSection.test.tsx mocks the hooks, so it cannot see a wrong address
 // nor a list that is not refreshed.
-const server = { keys: [] as AccessKey[], calls: [] as string[], down: false }
+const server = { keys: [] as AccessKey[], calls: [] as string[], failWith: 0, loseAnswer: false }
 
 function answer(method: string, url: string): { status: number; data: unknown } {
-  if (server.down) return { status: 502, data: null }
+  if (server.failWith) return { status: server.failWith, data: null }
   if (method === 'get') return { status: 200, data: [...server.keys] }
   const [, revokedOnly, id] = /^\/access-keys\/(revoked\/)?(\d+)$/.exec(url) ?? []
   const found = server.keys.find((k) => k.id === Number(id) && (!revokedOnly || k.revokedAt))
@@ -70,7 +70,10 @@ api.defaults.adapter = async (config) => {
   const [method, url] = [config.method ?? '', config.url ?? '']
   server.calls.push(`${method} ${url}`)
   const response = { ...answer(method, url), statusText: '', headers: {}, config }
-  if (response.status >= 400) throw new AxiosError('Refused', undefined, config, {}, response)
+  if (server.loseAnswer) throw new AxiosError('Network Error', AxiosError.ERR_NETWORK, config, {})
+  if (response.status >= 400) {
+    throw new AxiosError(`Request failed with status code ${response.status}`, undefined, config, {}, response)
+  }
   return response
 }
 
@@ -109,7 +112,8 @@ async function confirm(button: string, action: string) {
 describe('AccessKeysSection requests', () => {
   beforeEach(() => {
     server.calls = []
-    server.down = false
+    server.failWith = 0
+    server.loseAnswer = false
     address.href = '/settings'
   })
 
@@ -130,25 +134,53 @@ describe('AccessKeysSection requests', () => {
     { action: 'revoke', revokedAt: null, button: REVOKE, label: ak.revoke },
   ]
 
-  // Deleted in another tab, or by a first call whose answer was lost: the row on screen is stale,
-  // and without a refresh every new try would fail on it again.
-  it.each(EITHER_ACTION)('drops the row of a key already gone when asked to $action it', async ({ revokedAt, button, label }) => {
-    await open([oldLaptop(revokedAt)], button)
+  // The row on screen is stale: without a refresh, every new try would fail on it again.
+  it('drops the row of a key deleted in another tab when asked to revoke it', async () => {
+    await open([oldLaptop(null)], REVOKE)
     server.keys = []
-    await confirm(button, label)
-    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    await confirm(REVOKE, ak.revoke)
+    // Revoking cuts an access off: it never passes for done when the server did not say so.
+    expect(await screen.findByRole('alert')).toHaveTextContent('Access key not found')
     await waitFor(() => expect(screen.queryByText('Old laptop')).not.toBeInTheDocument())
   })
 
-  // Reading the list again from a server that is down would replace the page with /error/500.
-  it.each(EITHER_ACTION)('says in the dialog that the server failed to $action', async ({ revokedAt, button, label }) => {
+  it('takes a second try as done when the answer to the first deletion was lost', async () => {
+    await open([oldLaptop('2026-03-02T09:00:00Z')], DELETE)
+    server.loseAnswer = true
+    await confirm(DELETE, en.common.delete)
+    expect(await screen.findByRole('alert')).toHaveTextContent(en.common.errors.network)
+    server.loseAnswer = false
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: en.common.delete }))
+    expect(await screen.findByText(ak.empty)).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+  })
+
+  // Reading the list again from a server that is down, or behind a proxy that refuses everything,
+  // would replace the page with /error/500 or /error/403.
+  it.each(
+    EITHER_ACTION.flatMap((action) => [502, 403].map((status) => ({ ...action, status }))),
+  )('says in the dialog that the server answered $status to $action', async ({ revokedAt, button, label, status }) => {
     await open([oldLaptop(revokedAt)], button)
     server.calls = []
-    server.down = true
+    server.failWith = status
     await confirm(button, label)
-    expect(await screen.findByRole('alert')).toHaveTextContent(en.common.errors.serverError)
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      status === 403 ? en.common.errors.forbidden : en.common.errors.serverError,
+    )
     expect(server.calls).toHaveLength(1)
     expect(address.href).toBe('/settings')
     expect(screen.getByText('Old laptop')).toBeInTheDocument()
+  })
+
+  it('does not show the error of one key when deleting another', async () => {
+    const REVOKED_AT = '2026-03-02T09:00:00Z'
+    await open([oldLaptop(REVOKED_AT), { ...oldLaptop(REVOKED_AT), id: 8, name: 'Trial' }], DELETE)
+    server.failWith = 502
+    await confirm(DELETE, en.common.delete)
+    await screen.findByRole('alert')
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: en.common.cancel }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete the Trial key' }))
+    const dialog = await screen.findByRole('alertdialog')
+    expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument()
   })
 })
