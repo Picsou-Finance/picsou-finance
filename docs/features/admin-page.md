@@ -86,8 +86,9 @@ Frontend:
   HTTP from another machine. Reloading the list from `ALLOWED_ORIGINS` is behind « Avancé ».
 - `frontend/src/pages/admin/sections/EnableBankingSection.tsx` — Astryx, a readiness banner then
   a vertical `Stepper` of two steps that each save on their own, checked from the stored
-  settings: the application (ID and return address, with the Control Panel link and the
-  Production / « Activate by linking accounts » instructions) and its key. Choosing the key
+  settings: the application (ID and return address, with the Control Panel link, and
+  `EnableBankingFormGuide`, the wizard's own guide to their form, open until an application is
+  saved) and its key. Choosing the key
   file Enable Banking downloaded imports it at once; pasting it, or letting the server make a
   key whose public part goes to Enable Banking, is behind « Avancé ». The restricted-mode note
   closes the card.

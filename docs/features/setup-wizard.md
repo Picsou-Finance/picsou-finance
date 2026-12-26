@@ -196,21 +196,29 @@ Registration guidance appears before the Application ID and key forms:
 
 1. Explain Enable Banking. The sign-in page accepts an email address and sends a one-time
    link. It creates the account on first sign-in.
-2. Register a **Production** application. Copy the callback URL and fill in the name,
-   description, data-protection contact email, Privacy URL, and Terms URL. The wizard
-   links to `SECURITY.md` and `LICENSE` as possible values for a personal instance.
-   Operators must review whether these describe their own use. Keep the default browser
-   key generation and retain the downloaded `<application-id>.pem` file. Before continuing,
-   choose **Activate by linking accounts** and authorise the accounts. **Request activation**
-   is the commercial path. Restricted mode permits only accounts linked in the Control Panel.
-   Link another bank's accounts there before adding it in Picsou later.
+2. Register a **Production** application. Copy the callback URL, then follow
+   `EnableBankingFormGuide` (shared with Administration), which goes through Enable Banking's
+   "Add a new application" form in its own order and under its own field names: environment, key,
+   name, redirect URLs, description, data-protection email, Privacy URL, Terms URL, **Register**.
+   The names stay in English in every language, as on their site, and
+   `frontend/src/i18n/enable-banking-labels.test.ts` lists them. The guide links to
+   `SECURITY.md` and `LICENSE` as possible values for a personal instance; operators must review
+   whether these describe their own use. Keep the default browser key generation and retain the
+   downloaded `<application-id>.pem` file. Before continuing, choose **Activate by linking
+   accounts**, then the country, the bank (ASPSP) and the usage type, and **Link**. **Request
+   activation** is the commercial path. Restricted mode permits only the accounts linked in the
+   Control Panel: link every account, bank by bank, and later ones with **Link accounts**, before
+   adding them in Picsou.
 3. Enter the Application ID. The downloaded filename without `.pem` contains the same ID.
 4. The application's key, worded and laid out as in Administration. Choosing the downloaded
    file imports it at once. "Advanced" holds pasting its content and having the server make a
    key whose public part (`EnableBankingPublicKey`, shared with Administration) is registered at
-   Enable Banking. Entering the step never makes a key. A server public key is not a
-   certificate. If registration asks for a certificate, use Enable Banking's default browser
-   generation and import its PEM.
+   Enable Banking. Entering the step never makes a key. The public part goes in "Public
+   certificate in PEM format", behind "Generate outside the browser and import public
+   certificate": despite its name that field takes a public key, which is what Enable Banking's
+   own page sends when the browser makes the key. It must be there when the application is
+   registered, since their edit form has no key field, and the screen says so. Read from their
+   Control Panel's code in December 2026, not tried on a live account.
 5. Test the configuration. Success names Enable Banking and waits for **Continue** before
    opening the next selected integration. The confirmation explains that connecting accounts
    in Picsou happens after setup. The configuration test does not import bank accounts.
@@ -425,6 +433,9 @@ and automatic intro transition.
 
 - Enable Banking [quick start](https://enablebanking.com/docs/api/quick-start/) documents
   email-link sign-in, browser key generation, and the Application ID in the PEM filename.
+- Enable Banking [Control Panel guide](https://enablebanking.com/docs/api/control-panel/) and
+  [account linking](https://enablebanking.com/docs/api/linked-accounts/): the Production form's
+  fields, and activation in restricted mode.
 - Related ADR: [`docs/decisions/2026-04-23-first-launch-wizard.md`](../decisions/2026-04-23-first-launch-wizard.md)
 - Encryption-at-rest ADR (context for CryptoKeyGeneratorService): [`docs/decisions/2026-04-08-mandatory-encryption-key.md`](../decisions/2026-04-08-mandatory-encryption-key.md)
 - Docker deployment feature: [`docs/features/docker-deployment.md`](./docker-deployment.md)
