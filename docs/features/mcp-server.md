@@ -106,8 +106,9 @@ Revoking and deleting are two steps. `DELETE /api/access-keys/{id}` revokes: the
 and its row stays, with the date. Revoking twice is a success and never deletes the row.
 `DELETE /api/access-keys/revoked/{id}` then removes the row for good. It answers 404 for a key that
 is not revoked, so an active or expired key must be revoked first, and for another member's key.
-A key deleted in another tab is a 404 for both routes, so the page refreshes its list whether the
-call succeeded or not.
+A key deleted in another tab is a 404 for both routes: the page then reads its list again, so the
+row leaves. After any other failure it does not, since a failed read replaces the page with
+`/error/500` and would hide the error the dialog shows.
 
 The create dialog (600 px, Astryx `Dialog` with a `DialogForm`) asks for a name, an expiry preset
 (7, 30, 60 or 90 days, 90 by default, or never) and the permissions. Each group, reading and
@@ -456,7 +457,7 @@ Frontend (`make test-frontend`):
 - `frontend/src/features/accessKeys/status.test.ts` — `keyStatus` (revoked > expired > active, boundary at "now").
 - `frontend/src/features/accessKeys/snippets.test.ts` — one-command CLI snippets, flag ordering, IPv6 shell quoting, and Claude Desktop JSON preservation.
 - `frontend/src/pages/settings/sections/AccessKeysSection.test.tsx` — key rows in words with their state's date and named revoke buttons, client tabs wired to their panel, the plain-HTTP warning, group checkboxes (mixed, complete, empty), expiry presets, the one-time secret that Escape cannot close and Done clears, the endpoint copy, the revoke confirmation.
-- `frontend/src/pages/settings/sections/AccessKeysSection.requests.test.tsx` — the section over its real hooks: the route each button calls, the row that leaves once deleted or already gone, the error of a failed call.
+- `frontend/src/pages/settings/sections/AccessKeysSection.requests.test.tsx` — the section over its real hooks and API client: the route each button calls, the row that leaves once deleted or already gone, the error that stays in the dialog when the server is down.
 - `frontend/src/pages/settings/sections/scope-summary.test.ts` and `frontend/src/features/accessKeys/transport.test.ts` — the scope summary lines and the plain-HTTP rule (loopback and `*.localhost` count as this computer).
 
 **Not covered by unit tests** (they run on a single thread, so they can't reproduce it): the
