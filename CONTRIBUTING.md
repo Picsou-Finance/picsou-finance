@@ -104,7 +104,7 @@ Documentation lives in `docs/` and is written in **English**:
   actions, and `pip`, which holds the browsers that sign in to the banks.
 - **Release flow (maintainers).** A release is a tag on `main`:
   1. Merge what is ready on `main`.
-  2. Run [Prepare release](https://github.com/Cloeille/picsou-finance/actions/workflows/prepare-release.yml)
+  2. Run [Prepare release](https://github.com/Picsou-Finance/picsou-finance/actions/workflows/prepare-release.yml)
      (or `make prepare-release` locally; the version defaults to the next patch). It moves the
      `changelog.d/` fragments into a `## [x.y.z]` section, writes the version everywhere, refreshes
      `docs/INDEX.md`, archives the current What's New entry and pushes `chore/release-x.y.z`. Its
@@ -254,8 +254,8 @@ everybody sees whose turn it is:
 | `ready to merge` | a maintainer | the current commit is approved and CI is green |
 
 A push or a comment from you gives the turn back to the maintainers. Maintainers work from
-[the oldest `waiting: maintainer`](https://github.com/Cloeille/picsou-finance/pulls?q=is%3Apr+is%3Aopen+label%3A%22waiting%3A+maintainer%22+sort%3Acreated-asc)
-and [`ready to merge`](https://github.com/Cloeille/picsou-finance/pulls?q=is%3Apr+is%3Aopen+label%3A%22ready+to+merge%22).
+[the oldest `waiting: maintainer`](https://github.com/Picsou-Finance/picsou-finance/pulls?q=is%3Apr+is%3Aopen+label%3A%22waiting%3A+maintainer%22+sort%3Acreated-asc)
+and [`ready to merge`](https://github.com/Picsou-Finance/picsou-finance/pulls?q=is%3Apr+is%3Aopen+label%3A%22ready+to+merge%22).
 
 ## Security issues
 
