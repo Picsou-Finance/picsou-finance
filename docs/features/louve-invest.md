@@ -14,10 +14,10 @@ invariants as CORUM and Sofidy.
 ### Connection (OAuth 2.1, PKCE S256, public client)
 
 1. **Start**: `POST /api/louve/auth/start`. The redirect URI is the browser's `Origin` when it is
-   one of the instance's configured origins (Administration > Security, or `ALLOWED_ORIGINS`
+   one of the instance's configured origins (Settings > Members & Access > Site access, or `ALLOWED_ORIGINS`
    before a list is saved: `DynamicCorsConfigurationSource.originPolicy()`), plus
    `/sync/louve/callback`. Otherwise the answer is a 400 with code `ORIGIN_NOT_ALLOWED`, which
-   the panel turns into "add this address in Administration > Security". A listed origin must be
+   the panel turns into "add this address in Administration (Members & Access, Site access)". A listed origin must be
    HTTPS, or HTTP on a loopback host (`ORIGIN_NOT_SECURE`). `LouveClientRegistry` registers
    Picsou once per redirect URI (RFC 7591, `token_endpoint_auth_method: none`) and keeps the
    client id in `app_setting` under `louve.client-id:<SHA-256 hex of the redirect URI>`. The
@@ -134,7 +134,7 @@ The decisions and their rejected alternatives are in the [ADR](../decisions/2026
   lock-timeout hint on PostgreSQL.
 - No log line carries a token, code, verifier, response body or figure; exception messages are
   logged by `GlobalExceptionHandler`, so they carry no figure either.
-- A member reaching Picsou through an address missing from Administration > Security cannot
+- A member reaching Picsou through an address missing from Settings > Members & Access cannot
   connect until the operator adds it.
 - Out of scope: life insurance (Louve Infinity), transactions, payment plans.
 
