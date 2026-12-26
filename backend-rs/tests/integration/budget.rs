@@ -3699,3 +3699,261 @@ async fn a_series_followed_again_catches_up_with_its_payments() {
     let (amount, due, _) = c.only_series().await;
     assert_eq!((amount, due), (d("-900"), json!("2026-02-10")));
 }
+
+impl Ctx {
+    async fn paid(&self, account: &Account, payee: &str, rows: &[(&str, &str)]) {
+        for (date, amount) in rows {
+            self.tx(account, date, amount, payee, None).await;
+        }
+    }
+
+    /// The one series, once detected.
+    async fn one_detected(&self) -> Value {
+        self.detected().await;
+        let all = self.get("/api/recurring").await;
+        assert_eq!(all.as_array().unwrap().len(), 1, "{all}");
+        all[0].clone()
+    }
+}
+
+/// Wages by the hour, a pension with a yearly supplement, a rent received every two weeks: the dates
+/// say they are regular. The same amounts spent in one shop are no subscription.
+#[tokio::test]
+async fn an_income_is_regular_by_its_dates_whatever_its_amounts() {
+    for (cadence, dates, next_due) in [
+        (
+            "MONTHLY",
+            ["2025-10-05", "2025-11-05", "2025-12-05", "2026-01-05"],
+            "2026-02-05",
+        ),
+        (
+            "MONTHLY",
+            ["2025-09-30", "2025-10-31", "2025-11-28", "2025-12-31"],
+            "2026-01-31",
+        ),
+        (
+            "BIWEEKLY",
+            ["2025-11-28", "2025-12-12", "2025-12-26", "2026-01-09"],
+            "2026-01-23",
+        ),
+    ] {
+        let c = ctx().await;
+        let checking = c.account("Checking", AccountType::Checking).await;
+        let amounts = ["1000", "1000", "500", "1700"];
+        for (date, amount) in dates.iter().zip(amounts) {
+            c.tx(&checking, date, amount, "ACME PAYROLL", None).await;
+            c.tx(&checking, date, &format!("-{amount}"), "ACME SHOP", None)
+                .await;
+        }
+        let wage = c.one_detected().await;
+        assert_eq!(
+            (
+                wage["label"].clone(),
+                wage["status"].clone(),
+                wage["cadence"].clone(),
+                wage["variable"].clone(),
+                wage["nextDueDate"].clone(),
+            ),
+            (
+                json!("ACME PAYROLL"),
+                json!("SUGGESTED"),
+                json!(cadence),
+                json!(true),
+                json!(next_due)
+            )
+        );
+        assert_eq!(
+            (num(&wage["amountMin"]), num(&wage["amountMax"])),
+            ("500.00".to_owned(), "1700.00".to_owned())
+        );
+    }
+}
+
+/// Its usual amount moves with every payment, which is no raise. A steady wage that goes up is one.
+#[tokio::test]
+async fn a_wage_that_varies_makes_no_price_step() {
+    for (last, step) in [("1700", Value::Null), ("1200", json!(1000.0))] {
+        let c = ctx().await;
+        let checking = c.account("Checking", AccountType::Checking).await;
+        let steady = [("2025-10-05", "1000"), ("2025-11-05", "1000")];
+        c.paid(&checking, "ACME PAYROLL", &steady).await;
+        c.paid(&checking, "ACME PAYROLL", &[("2025-09-05", "1000")])
+            .await;
+        c.one_detected().await;
+        let raised = [("2025-12-05", last), ("2026-01-05", last)];
+        c.paid(&checking, "ACME PAYROLL", &raised).await;
+        let wage = c.one_detected().await;
+        assert_eq!(wage["lastSeenDate"], "2026-01-05", "{last}");
+        assert_eq!(wage["previousAmount"].as_f64(), step.as_f64(), "{last}");
+    }
+}
+
+/// Money moved between two accounts of the member varies too, and is no income.
+#[tokio::test]
+async fn savings_put_aside_every_month_are_no_income() {
+    let c = ctx().await;
+    let checking = c.account("Checking", AccountType::Checking).await;
+    let savings = c.account("Savings", AccountType::Savings).await;
+    for (date, amount) in [
+        ("2025-10-05", "100"),
+        ("2025-11-05", "400"),
+        ("2025-12-05", "150"),
+        ("2026-01-05", "300"),
+    ] {
+        c.tx(&savings, date, amount, "MY SAVINGS", None).await;
+        c.tx(&checking, date, &format!("-{amount}"), "TO SAVINGS", None)
+            .await;
+    }
+    assert_eq!(c.detected().await, []);
+}
+
+/// Paid on the 25th, once three days earlier: the next one is due on the 25th, and late
+/// only once it is later than the payments have ever been from that day.
+#[tokio::test]
+async fn a_payment_brought_forward_moves_neither_the_next_one_nor_makes_it_late() {
+    let c = ctx().await;
+    let checking = c.account("Checking", AccountType::Checking).await;
+    let wages = ["2025-09-25", "2025-10-25", "2025-11-25", "2025-12-22"];
+    c.paid(&checking, "ACME PAYROLL", &wages.map(|date| (date, "1000")))
+        .await;
+    let on_the_5th = ["2025-10-05", "2025-11-05", "2025-12-05", "2026-01-05"];
+    c.paid(
+        &checking,
+        "EXAMPLE GYM",
+        &on_the_5th.map(|date| (date, "-30")),
+    )
+    .await;
+    c.detected().await;
+
+    let read = async || {
+        // The clock moves by more than a session lasts.
+        let client = c.app.login("alice", "password-1234").await;
+        let all = client.get("/api/recurring").send().await.json();
+        let status = |label: &str| {
+            let mut series = all.as_array().unwrap().iter();
+            let series = series.find(|s| s["label"] == label).unwrap();
+            (
+                series["nextDueDate"].clone(),
+                series["runtimeStatus"].clone(),
+            )
+        };
+        let calendar = client
+            .get("/api/recurring/calendar?horizonDays=20")
+            .send()
+            .await
+            .json();
+        let dues: Vec<String> = calendar
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|o| o["label"] == "ACME PAYROLL")
+            .map(|o| o["dueDate"].as_str().unwrap().to_owned())
+            .collect();
+        (status("ACME PAYROLL"), status("EXAMPLE GYM"), dues)
+    };
+    let on = |date: &str, status: &str| (json!(date), json!(status));
+    let days_later = |days: u64| {
+        c.app
+            .clock
+            .advance(std::time::Duration::from_secs(days * 86_400));
+    };
+
+    let (wage, _, dues) = read().await;
+    assert_eq!(wage, on("2026-01-25", "SCHEDULED"));
+    assert_eq!(dues, ["2026-01-25"]);
+
+    // 28 January: three days after its due date, the wage is still to come.
+    days_later(13);
+    let (wage, _, dues) = read().await;
+    assert_eq!(wage, on("2026-01-25", "DUE_SOON"));
+    assert_eq!(dues, ["2026-01-28"]);
+
+    days_later(1);
+    let (wage, _, dues) = read().await;
+    assert_eq!(wage, on("2026-01-25", "LATE"));
+    assert_eq!(dues, Vec::<String>::new());
+
+    // The gym never moved from the 5th: a day is enough.
+    days_later(8);
+    assert_eq!(read().await.1, on("2026-02-05", "LATE"));
+}
+
+/// The bonus and the refund of expenses come from the employer too, and are no payments of the wage.
+#[tokio::test]
+async fn an_extra_payment_of_the_employer_does_not_hide_the_wage() {
+    let c = ctx().await;
+    let checking = c.account("Checking", AccountType::Checking).await;
+    c.paid(
+        &checking,
+        "ACME PAYROLL",
+        &[
+            ("2025-08-20", "1000"),
+            ("2025-09-20", "1000"),
+            ("2025-10-20", "1000"),
+            ("2025-11-20", "1000"),
+        ],
+    )
+    .await;
+    let id = c.one_detected().await["id"].as_i64().unwrap();
+    let bonus = c
+        .tx(&checking, "2025-12-02", "3000", "ACME PAYROLL", None)
+        .await;
+    c.paid(&checking, "ACME PAYROLL", &[("2025-12-20", "1000")])
+        .await;
+    let wage = c.one_detected().await;
+    assert_eq!(
+        (
+            wage["id"].clone(),
+            wage["status"].clone(),
+            num(&wage["expectedAmount"]),
+            wage["nextDueDate"].clone()
+        ),
+        (
+            json!(id),
+            json!("CONFIRMED"),
+            "1000.00".to_owned(),
+            json!("2026-01-20")
+        )
+    );
+    let linked: Option<i64> =
+        picsou::db::query_scalar("SELECT recurring_series_id FROM \"transaction\" WHERE id = $1")
+            .bind(bonus)
+            .fetch_one(&c.app.state.db)
+            .await
+            .unwrap();
+    assert_eq!(linked, None);
+}
+
+/// A yearly adjustment or a month without a bill does not end what the member follows. Two odd amounts
+/// in a row do, and nobody follows the shop.
+#[tokio::test]
+async fn a_followed_expense_outlives_one_odd_month() {
+    let usual = [
+        ("2025-06-10", "-80"),
+        ("2025-07-10", "-80"),
+        ("2025-08-10", "-80"),
+        ("2025-09-10", "-80"),
+    ];
+    for (name, odd, next_due) in [
+        ("adjusted", vec![("2025-10-10", "-300")], "2025-11-10"),
+        ("missed", vec![("2025-11-10", "-80")], "2025-12-10"),
+        (
+            "new price",
+            vec![("2025-10-10", "-300"), ("2025-11-10", "-300")],
+            "2025-10-10",
+        ),
+    ] {
+        let c = ctx().await;
+        let checking = c.account("Checking", AccountType::Checking).await;
+        c.paid(&checking, "EXAMPLE ENERGY", &usual).await;
+        c.one_detected().await;
+        c.paid(&checking, "EXAMPLE ENERGY", &odd).await;
+        c.paid(&checking, "EXAMPLE SHOP", &usual).await;
+        c.paid(&checking, "EXAMPLE SHOP", &odd).await;
+        let bill = c.one_detected().await;
+        assert_eq!(bill["label"], "EXAMPLE ENERGY", "{name}");
+        assert_eq!(bill["status"], "CONFIRMED", "{name}");
+        assert_eq!(num(&bill["expectedAmount"]), "-80.00", "{name}");
+        assert_eq!(bill["nextDueDate"], next_due, "{name}");
+    }
+}

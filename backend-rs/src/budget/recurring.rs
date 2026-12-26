@@ -2,7 +2,7 @@
 //! manual add and edit, delete), the "what changed" activity feed with its undo, and the
 //! upcoming-payments calendar. Detection is in [super::detection].
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -71,12 +71,20 @@ impl std::str::FromStr for RecurringStatus {
 
 /// RecurringCadence.next: one period later, calendar-aware for months and years.
 pub fn next(cadence: RecurringCadence, from: NaiveDate) -> NaiveDate {
+    after(cadence, from, 1)
+}
+
+/// Several periods later, counted from the date itself: month by month, the 31st would become the
+/// 28th in February and stay there.
+pub fn after(cadence: RecurringCadence, from: NaiveDate, periods: u32) -> NaiveDate {
+    let days = |days: u32| from.checked_add_days(Days::new((days * periods).into()));
+    let months = |months: u32| from.checked_add_months(Months::new(months * periods));
     let moved = match cadence {
-        RecurringCadence::Weekly => from.checked_add_days(Days::new(7)),
-        RecurringCadence::Biweekly => from.checked_add_days(Days::new(14)),
-        RecurringCadence::Monthly => from.checked_add_months(Months::new(1)),
-        RecurringCadence::Quarterly => from.checked_add_months(Months::new(3)),
-        RecurringCadence::Yearly => from.checked_add_months(Months::new(12)),
+        RecurringCadence::Weekly => days(7),
+        RecurringCadence::Biweekly => days(14),
+        RecurringCadence::Monthly => months(1),
+        RecurringCadence::Quarterly => months(3),
+        RecurringCadence::Yearly => months(12),
     };
     moved.unwrap_or(NaiveDate::MAX)
 }
@@ -107,12 +115,15 @@ pub struct Series {
     pub edited: bool,
     /// The expected amount is the one the member typed, not one detected.
     pub amount_typed: bool,
+    /// How many days after its due date a payment may still come, from how much the recent ones
+    /// moved. None until a detection measured it.
+    pub due_margin_days: Option<i32>,
 }
 
 const SELECT: &str = "SELECT s.id, s.label, s.counterparty, s.expected_amount, s.cadence::text AS cadence, s.status, \
     s.next_due_date, s.last_seen_date, s.category_id, c.name AS category_name, c.color AS category_color, \
     c.icon AS category_icon, s.confidence, s.amount_min, s.amount_max, s.is_variable, s.previous_amount, \
-    s.price_changed_at, s.auto_confirmed, s.edited, s.amount_typed FROM recurring_series s LEFT JOIN category c ON c.id = s.category_id";
+    s.price_changed_at, s.auto_confirmed, s.edited, s.amount_typed, s.due_margin_days FROM recurring_series s LEFT JOIN category c ON c.id = s.category_id";
 
 impl Series {
     fn set_category(&mut self, category: Option<&Category>) {
@@ -216,6 +227,17 @@ async fn lock_series<'e>(db: impl DbExec<'e>, id: i64, member_id: i64) -> AppRes
     .ok_or_else(series_not_found)
 }
 
+/// The series the member follows.
+pub async fn followed<'e>(db: impl DbExec<'e>, member_id: i64) -> sqlx::Result<HashSet<i64>> {
+    let ids: Vec<i64> = crate::db::query_scalar(
+        "SELECT id FROM recurring_series WHERE member_id = $1 AND status = 'CONFIRMED'",
+    )
+    .bind(member_id)
+    .fetch_all(db)
+    .await?;
+    Ok(ids.into_iter().collect())
+}
+
 /// Lets the detection bring the series up to date again: a payment came that the member's edit did not
 /// know.
 pub async fn end_edit<'e>(db: impl DbExec<'e>, id: i64) -> sqlx::Result<()> {
@@ -236,13 +258,15 @@ pub async fn save<'e>(
     let sql = if s.id == 0 {
         "INSERT INTO recurring_series (member_id, label, counterparty, expected_amount, cadence, next_due_date, \
          last_seen_date, category_id, status, confidence, amount_min, amount_max, is_variable, previous_amount, \
-         price_changed_at, auto_confirmed, edited, amount_typed, created_at, updated_at) VALUES ($2, $3, $4, $5, \
-         $6::recurring_cadence, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $20) RETURNING id"
+         price_changed_at, auto_confirmed, edited, amount_typed, due_margin_days, created_at, updated_at) \
+         VALUES ($2, $3, $4, $5, $6::recurring_cadence, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, \
+         $19, $20, $21, $21) RETURNING id"
     } else {
         "UPDATE recurring_series SET label = $3, counterparty = $4, expected_amount = $5, \
          cadence = $6::recurring_cadence, next_due_date = $7, last_seen_date = $8, category_id = $9, status = $10, \
          confidence = $11, amount_min = $12, amount_max = $13, is_variable = $14, previous_amount = $15, \
-         price_changed_at = $16, auto_confirmed = $17, edited = $18, amount_typed = $19, updated_at = $20 \
+         price_changed_at = $16, auto_confirmed = $17, edited = $18, amount_typed = $19, \
+         due_margin_days = $20, updated_at = $21 \
          WHERE id = $1 AND member_id = $2 RETURNING id"
     };
     crate::db::query_scalar::<i64>(sql)
@@ -265,6 +289,7 @@ pub async fn save<'e>(
         .bind(s.auto_confirmed)
         .bind(s.edited)
         .bind(s.amount_typed)
+        .bind(s.due_margin_days)
         .bind(now)
         .fetch_one(db)
         .await
@@ -303,8 +328,16 @@ pub fn is_stale(
     missed >= STALE_MISSED_PERIODS
 }
 
+/// The last day a payment due on `due` is still awaited: a day later, it is late.
+fn awaited_until(due: NaiveDate, margin_days: Option<i32>) -> NaiveDate {
+    let margin = u64::try_from(margin_days.unwrap_or(0)).unwrap_or(0);
+    due.checked_add_days(Days::new(margin))
+        .unwrap_or(NaiveDate::MAX)
+}
+
 fn runtime_status(
     due: Option<NaiveDate>,
+    margin_days: Option<i32>,
     today: Option<NaiveDate>,
     cadence: RecurringCadence,
 ) -> RuntimeStatus {
@@ -314,7 +347,7 @@ fn runtime_status(
     if is_stale(due, today, cadence) {
         return RuntimeStatus::Stale;
     }
-    if due_date < today_date {
+    if awaited_until(due_date, margin_days) < today_date {
         return RuntimeStatus::Late;
     }
     let soon = today_date
@@ -380,7 +413,7 @@ fn response(s: &Series, today: Option<NaiveDate>) -> RecurringSeriesResponse {
         previous_amount: s.previous_amount,
         price_changed_at: s.price_changed_at,
         auto_confirmed: s.auto_confirmed,
-        runtime_status: runtime_status(s.next_due_date, today, s.cadence),
+        runtime_status: runtime_status(s.next_due_date, s.due_margin_days, today, s.cadence),
     }
 }
 
@@ -515,7 +548,8 @@ pub struct RecurringOccurrenceResponse {
 }
 
 /// Projects confirmed, non-stale series from today through today + horizon, plus credit-card
-/// payments due in the window.
+/// payments due in the window. A payment past its due date but within its margin is still to come:
+/// it counts today, not one period later.
 pub async fn upcoming(
     state: &AppState,
     member_id: i64,
@@ -540,17 +574,17 @@ pub async fn upcoming(
         if is_stale(Some(due), Some(today), s.cadence) {
             continue;
         }
-        while due < today {
+        while awaited_until(due, s.due_margin_days) < today {
             due = next(s.cadence, due);
         }
         let mut guard = 0;
-        while due <= end && guard < 400 {
+        while due.max(today) <= end && guard < 400 {
             occurrences.push(RecurringOccurrenceResponse {
                 series_id: s.id,
                 label: s.label.clone(),
                 counterparty: s.counterparty.clone(),
                 expected_amount: s.expected_amount,
-                due_date: due,
+                due_date: due.max(today),
                 category_id: s.category_id,
                 category_name: s.category_name.clone(),
                 category_color: s.category_color.clone(),
@@ -702,6 +736,7 @@ pub async fn create(
         auto_confirmed: false,
         edited: false,
         amount_typed: true,
+        due_margin_days: None,
     };
     let mut tx = state.db.begin().await?;
     req.apply(&mut tx, auth.member_id, &mut s).await?;
@@ -725,6 +760,9 @@ pub async fn update(
     // A new name or category is no figure: the series keeps following its payments.
     let new_amount = s.expected_amount != stored.expected_amount;
     s.amount_typed |= new_amount;
+    if s.cadence != stored.cadence {
+        s.due_margin_days = None;
+    }
     s.edited |= new_amount
         || s.cadence != stored.cadence
         || s.next_due_date != stored.next_due_date

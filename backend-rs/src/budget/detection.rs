@@ -1,7 +1,8 @@
 //! RecurringDetectionService: groups the member's recent rows by merchant identity and upserts a
 //! series for every regular one, with a confidence score, silent auto-confirmation of a
 //! high-confidence fixed amount, price-change tracking and transaction back-links. An IGNORED
-//! series is never resurrected and auto-confirmation only promotes a SUGGESTED one.
+//! series is never resurrected and auto-confirmation only promotes a SUGGESTED one. An income, or a
+//! series the member follows, may stray from its rhythm or amount ([`Latitude`]).
 //!
 //! Java computes the ratios and the score in double; they are computed here in Decimal, which
 //! agrees except where a value lands within rounding noise of a threshold.
@@ -10,6 +11,7 @@ use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use chrono::{Days, NaiveDate};
+use rust_decimal::prelude::ToPrimitive;
 use rust_decimal::{Decimal, RoundingStrategy};
 
 use super::recurring::{self, RecurringStatus, Series};
@@ -29,6 +31,12 @@ const TYPED_DUE_DAYS: i64 = 3;
 /// How far apart two connections may date the same payment.
 const COPY_DAYS: i64 = 3;
 const AUTO_CONFIRM_MIN_OCCURRENCES: usize = 3;
+/// How many recent payments tell the usual day.
+const USUAL_DAY_WINDOW: usize = 5;
+/// Two payments at most this far apart in their period fall on the same usual day.
+const SAME_DAY_DAYS: i64 = 2;
+/// One payment in this many may be an extra one, beside the regular ones.
+const PAYMENTS_PER_EXTRA: usize = 5;
 
 fn dec(text: &str) -> Decimal {
     text.parse().expect("a decimal literal")
@@ -146,7 +154,19 @@ pub struct Candidate {
     pub auto_confirm: bool,
     pub last_seen: NaiveDate,
     pub next_due: NaiveDate,
+    pub due_margin_days: i32,
     pub label: String,
+}
+
+/// How far the payments of one payee may stray from a steady rhythm and amount and still be a series.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Latitude {
+    /// Nothing else says it is one: every gap and every recent amount agree.
+    Strict,
+    /// The member follows it: one odd amount, one missed payment or a few extra ones do not end it.
+    Followed,
+    /// Money that comes in is regular by its dates alone: a wage follows the hours worked.
+    Income,
 }
 
 /// A regular series with its payments, oldest first.
@@ -207,10 +227,102 @@ pub fn median_amount(amounts: &[Decimal]) -> Decimal {
     }
 }
 
-fn gaps_are_regular(gaps: &[i64], median: Decimal) -> bool {
-    let allowed = median * interval_tolerance();
-    gaps.iter()
-        .all(|g| (Decimal::from(*g) - median).abs() <= allowed)
+fn day_gaps(txs: &[Transaction]) -> Vec<i64> {
+    txs.windows(2)
+        .map(|w| (w[1].date - w[0].date).num_days())
+        .collect()
+}
+
+fn is_regular(gap: i64, period: Decimal) -> bool {
+    (Decimal::from(gap) - period).abs() <= period * interval_tolerance()
+}
+
+/// How many periods each gap spans, when they are regular: one, or two around the one payment that
+/// may be missing.
+fn spans(gaps: &[i64], median: Decimal, latitude: Latitude) -> Option<Vec<u32>> {
+    let tolerance = median * interval_tolerance();
+    let spans = gaps
+        .iter()
+        .map(|gap| {
+            let missed = (Decimal::from(*gap) - median * Decimal::TWO).abs() <= tolerance;
+            match latitude {
+                _ if is_regular(*gap, median) => Some(1),
+                Latitude::Followed | Latitude::Income if missed => Some(2),
+                _ => None,
+            }
+        })
+        .collect::<Option<Vec<u32>>>()?;
+    (spans.iter().filter(|span| **span > 1).count() <= 1).then_some(spans)
+}
+
+/// The payments without the few that come beside the regular ones: a bonus or a refund of expenses
+/// paid apart by the employer. Of two payments too close to each other, the extra one is that without
+/// which the others keep their rhythm, else the one whose amount is the least usual.
+fn without_extras(txs: &[Transaction]) -> Vec<Transaction> {
+    let mut kept = txs.to_vec();
+    for _ in 0..txs.len() / PAYMENTS_PER_EXTRA {
+        let gaps = day_gaps(&kept);
+        let median = median_days(&gaps);
+        let usual = median_amount(&kept.iter().map(|t| t.amount).collect::<Vec<_>>());
+        let too_close = |gap: Option<&i64>| {
+            gap.is_some_and(|g| !is_regular(*g, median) && Decimal::from(*g) < median)
+        };
+        let extra = (0..kept.len())
+            .filter(|i| {
+                too_close(gaps.get(*i)) || i.checked_sub(1).is_some_and(|i| too_close(gaps.get(i)))
+            })
+            .min_by_key(|i| {
+                let around = i
+                    .checked_sub(1)
+                    .and_then(|before| Some((kept.get(before)?, kept.get(i + 1)?)));
+                let breaks_rhythm =
+                    around.is_some_and(|(a, b)| !is_regular((b.date - a.date).num_days(), median));
+                (breaks_rhythm, Reverse((kept[*i].amount - usual).abs()))
+            });
+        match extra {
+            Some(i) => kept.remove(i),
+            None => break,
+        };
+    }
+    kept
+}
+
+/// The next due date, and how many days after it the payment may still come. Each recent payment tells
+/// where the next one falls if it keeps its day. The due date is that of the latest payment whose day
+/// another one shares, so a wage paid early before a holiday does not move the next one, while a new
+/// day counts from its second payment on. Among the payments of that day, the most frequent date wins.
+/// The margin is how far the recent payments fell from it, within what a regular gap allows.
+fn next_due(
+    txs: &[Transaction],
+    spans: &[u32],
+    cadence: RecurringCadence,
+    median_gap: Decimal,
+) -> Option<(NaiveDate, i32)> {
+    let mut periods = 1;
+    let mut dues = vec![recurring::next(cadence, txs.last()?.date)];
+    let earlier = txs.iter().rev().skip(1).zip(spans.iter().rev());
+    for (tx, span) in earlier.take(USUAL_DAY_WINDOW - 1) {
+        periods += span;
+        dues.push(recurring::after(cadence, tx.date, periods));
+    }
+    let same_day = |due: NaiveDate| {
+        let near = move |other: &&NaiveDate| (**other - due).num_days().abs() <= SAME_DAY_DAYS;
+        dues.iter().filter(near)
+    };
+    let shared = dues.iter().find(|due| same_day(**due).count() > 1);
+    let due = shared
+        .and_then(|day| {
+            // `max_by_key` keeps the last of equals: reversed, the latest payment.
+            let times = |due: &&NaiveDate| dues.iter().filter(|other| other == due).count();
+            same_day(*day).rev().max_by_key(times).copied()
+        })
+        .unwrap_or(dues[0]);
+    let furthest = dues
+        .iter()
+        .map(|other| (*other - due).num_days().abs())
+        .max()?;
+    let allowed = (median_gap * interval_tolerance()).floor().to_i32()?;
+    Some((due, i32::try_from(furthest).ok()?.min(allowed)))
 }
 
 pub fn classify_amounts(amounts: &[Decimal], median: Decimal) -> AmountClass {
@@ -284,26 +396,47 @@ pub fn is_price_change(previous: Option<Decimal>, current: Decimal) -> bool {
 
 /// Whether the group forms a regular series (fixed or variable amount).
 pub fn analyse(txs: &[Transaction]) -> Option<Candidate> {
+    analyse_with(txs, Latitude::Strict)
+}
+
+/// The amounts without the one furthest from the median.
+fn without_the_oddest(amounts: &[Decimal], median: Decimal) -> Vec<Decimal> {
+    let mut amounts = amounts.to_vec();
+    amounts.sort_by_key(|a| (*a - median).abs());
+    amounts.pop();
+    amounts
+}
+
+fn analyse_with(txs: &[Transaction], latitude: Latitude) -> Option<Candidate> {
     if txs.len() < MIN_OCCURRENCES {
         return None;
     }
-    let gaps: Vec<i64> = txs
-        .windows(2)
-        .map(|w| (w[1].date - w[0].date).num_days())
-        .collect();
+    let gaps = day_gaps(txs);
     let median_gap = median_days(&gaps);
-    if median_gap <= Decimal::ZERO || !gaps_are_regular(&gaps, median_gap) {
+    if median_gap <= Decimal::ZERO {
         return None;
     }
+    let spans = spans(&gaps, median_gap, latitude)?;
     let cadence = cadence_from_median_days(median_gap)?;
     let amounts: Vec<Decimal> = txs.iter().map(|t| t.amount).collect();
     let recent = &amounts[amounts.len().saturating_sub(RECENT_WINDOW)..];
     let expected = median_amount(recent);
-    let class = classify_amounts(recent, expected);
-    if class == AmountClass::Unstable {
-        return None;
-    }
-    let variable = class == AmountClass::Variable;
+    let variable = match classify_amounts(recent, expected) {
+        AmountClass::Fixed => false,
+        AmountClass::Variable => true,
+        AmountClass::Unstable => {
+            let usual = without_the_oddest(recent, expected);
+            let accepted = match latitude {
+                Latitude::Strict => false,
+                Latitude::Followed => classify_amounts(&usual, expected) != AmountClass::Unstable,
+                Latitude::Income => !expected.is_zero(),
+            };
+            if !accepted {
+                return None;
+            }
+            true
+        }
+    };
     // Stream.min/max keep the first of equal values, as the scale of a tie matters on output.
     let min = amounts
         .iter()
@@ -317,9 +450,11 @@ pub fn analyse(txs: &[Transaction]) -> Option<Candidate> {
         .unwrap_or(expected);
     let confidence = confidence(&gaps, median_gap, recent, expected, txs.len());
     let auto_confirm = !variable
+        && latitude == Latitude::Strict
         && txs.len() >= AUTO_CONFIRM_MIN_OCCURRENCES
         && confidence >= auto_confirm_confidence();
     let last = txs.last()?;
+    let (next_due, due_margin_days) = next_due(txs, &spans, cadence, median_gap)?;
     Some(Candidate {
         cadence,
         expected_amount: expected,
@@ -330,7 +465,8 @@ pub fn analyse(txs: &[Transaction]) -> Option<Candidate> {
         occurrences: txs.len(),
         auto_confirm,
         last_seen: last.date,
-        next_due: recurring::next(cadence, last.date),
+        next_due,
+        due_margin_days,
         label: clean_label(last),
     })
 }
@@ -376,11 +512,39 @@ fn internal_transfers(
 /// with one payee, and each identity stands for itself. Internal transfers are not joined: both legs
 /// bear the member's name, and one would be an income. A series that joins an identity regular alone
 /// keeps the label of that one. Identities regular alone come first, then the income.
+///
+/// What is not regular that way is looked at again with the [`Latitude`] an income or a followed series
+/// has. It comes last, so that it never takes the name of a regular one.
 fn candidates(
     transactions: Vec<Transaction>,
     transfers: &HashSet<i64>,
-) -> Vec<(Candidate, Vec<Transaction>)> {
+    followed: &HashSet<i64>,
+) -> Vec<Detected> {
     let is_transfer = |t: &Transaction| transfers.contains(&t.id);
+    let latitude = |group: &[Transaction]| {
+        let series = group.iter().rev().find_map(|t| t.recurring_series_id);
+        let is_followed = series.is_some_and(|id| followed.contains(&id));
+        let comes_in = group.iter().all(|t| t.amount > Decimal::ZERO);
+        // Money moved between two accounts of the member is no income, unless they said it is one.
+        if comes_in && (is_followed || !group.iter().any(is_transfer)) {
+            Latitude::Income
+        } else if is_followed {
+            Latitude::Followed
+        } else {
+            Latitude::Strict
+        }
+    };
+    let strict = |group: &[Transaction]| Some((analyse(group)?, group.to_vec()));
+    let loose = |group: &[Transaction]| {
+        strict(group).or_else(|| {
+            let latitude = latitude(group);
+            if latitude == Latitude::Strict {
+                return None;
+            }
+            let kept = without_extras(group);
+            Some((analyse_with(&kept, latitude)?, kept))
+        })
+    };
     let mut payees: Vec<(_, Vec<Vec<Transaction>>)> = Vec::new();
     for group in group_by_identity(transactions) {
         let Some(latest) = group.last() else { continue };
@@ -395,51 +559,74 @@ fn candidates(
     }
     let mut found = Vec::new();
     let mut joined = Vec::new();
+    let mut strayed = Vec::new();
     for ((expense, _), groups) in payees {
-        let merged = (groups.len() > 1).then(|| {
-            let mut all = groups.concat();
-            all.sort_by_key(|t| (t.date, t.id));
-            all
-        });
-        // The latest payment decides for the payee: older transfers may show no other leg.
-        let merged = merged.filter(|all| !all.last().is_some_and(is_transfer));
-        let merged = merged.map(|mut all| {
-            all.retain(|t| !is_transfer(t));
-            all
-        });
-        let alone: Vec<(Candidate, Vec<Transaction>)> = groups
-            .into_iter()
-            .filter_map(|group| analyse(&group).map(|candidate| (candidate, group)))
-            .collect();
-        let one_contract = |all: &Vec<Transaction>| {
-            let series: HashSet<i64> = all.iter().filter_map(|t| t.recurring_series_id).collect();
-            alone.len() < 2
-                && series.len() < 2
-                && !alone.iter().any(|(_, group)| group.iter().any(is_transfer))
-                && all.iter().all(|t| t.amount.is_sign_negative() == expense)
-        };
-        let together = merged.filter(one_contract).and_then(|all| {
-            let mut candidate = analyse(&all)?;
-            // An odd payment under an older reference does not take back what this one had earned.
-            candidate.auto_confirm |= alone.first().is_some_and(|(c, _)| c.auto_confirm);
-            candidate.label = match alone.first() {
-                Some((c, _)) => c.label.clone(),
-                None => all.last().and_then(payee_label)?,
-            };
-            alone
-                .iter()
-                .all(|(c, _)| c.cadence == candidate.cadence)
-                .then_some((candidate, all))
-        });
-        match together {
-            Some(one) => joined.push(one),
-            None => found.extend(alone),
+        match series_of_payee(&groups, expense, &is_transfer, &strict) {
+            (Some(one), _) => joined.push(one),
+            (None, alone) if alone.is_empty() => {
+                let (one, alone) = series_of_payee(&groups, expense, &is_transfer, &loose);
+                strayed.extend(one.map_or(alone, |one| vec![one]));
+            }
+            (None, alone) => {
+                let regular: HashSet<i64> =
+                    alone.iter().flat_map(|(_, g)| g).map(|t| t.id).collect();
+                let others = groups
+                    .iter()
+                    .filter(|g| g.iter().all(|t| !regular.contains(&t.id)));
+                strayed.extend(others.filter_map(|g| loose(g)));
+                found.extend(alone);
+            }
         }
     }
-    joined.sort_by_key(|(c, _): &(Candidate, _)| c.expected_amount.is_sign_negative());
+    for series in [&mut joined, &mut strayed] {
+        series.sort_by_key(|(c, _): &Detected| c.expected_amount.is_sign_negative());
+    }
     found.extend(joined);
+    found.extend(strayed);
     found.retain(|(c, _)| !java_is_blank(&c.label));
     found
+}
+
+/// The series one payee's identities form together, or else those each forms alone.
+fn series_of_payee(
+    groups: &[Vec<Transaction>],
+    expense: bool,
+    is_transfer: &dyn Fn(&Transaction) -> bool,
+    analyse: &dyn Fn(&[Transaction]) -> Option<Detected>,
+) -> (Option<Detected>, Vec<Detected>) {
+    let merged = (groups.len() > 1).then(|| {
+        let mut all = groups.concat();
+        all.sort_by_key(|t| (t.date, t.id));
+        all
+    });
+    // The latest payment decides for the payee: older transfers may show no other leg.
+    let merged = merged.filter(|all| !all.last().is_some_and(is_transfer));
+    let merged = merged.map(|mut all| {
+        all.retain(|t| !is_transfer(t));
+        all
+    });
+    let alone: Vec<Detected> = groups.iter().filter_map(|group| analyse(group)).collect();
+    let one_contract = |all: &Vec<Transaction>| {
+        let series: HashSet<i64> = all.iter().filter_map(|t| t.recurring_series_id).collect();
+        alone.len() < 2
+            && series.len() < 2
+            && !alone.iter().any(|(_, group)| group.iter().any(is_transfer))
+            && all.iter().all(|t| t.amount.is_sign_negative() == expense)
+    };
+    let together = merged.filter(one_contract).and_then(|all| {
+        let (mut candidate, all) = analyse(&all)?;
+        // An odd payment under an older reference does not take back what this one had earned.
+        candidate.auto_confirm |= alone.first().is_some_and(|(c, _)| c.auto_confirm);
+        candidate.label = match alone.first() {
+            Some((c, _)) => c.label.clone(),
+            None => all.last().and_then(payee_label)?,
+        };
+        alone
+            .iter()
+            .all(|(c, _)| c.cadence == candidate.cadence)
+            .then_some((candidate, all))
+    });
+    (together, alone)
 }
 
 /// Scans the last 400 days and upserts the detected series; returns how many were written.
@@ -469,10 +656,11 @@ pub async fn detect(state: &AppState, member_id: i64, today: NaiveDate) -> AppRe
         .map(|a| a.id)
         .collect();
     let transfers = internal_transfers(&transactions, &categories, &loans);
+    let followed = recurring::followed(&state.db, member_id).await?;
     // The grouping and the analysis are CPU only: done before the write transaction, so
     // SQLite's writer is held for the writes alone.
     let mut copies = unlinked_copies(&transactions);
-    let candidates = candidates(transactions, &transfers);
+    let candidates = candidates(transactions, &transfers, &followed);
     for t in candidates.iter().flat_map(|(_, group)| group) {
         copies.remove(&t.id);
     }
@@ -790,6 +978,7 @@ async fn upsert(
         auto_confirmed: false,
         edited: false,
         amount_typed: false,
+        due_margin_days: None,
     });
     // Every sync runs the detection: what the member typed stays until there is a new payment.
     if !series.edited || brings_new(&series) {
@@ -809,14 +998,32 @@ fn observe(series: &mut Series, c: &Candidate, group: &[Transaction]) {
     let latest = group.last().expect("a detected group is never empty");
     series.counterparty.clone_from(&latest.counterparty);
     if !typed_and_paid(series, c, latest.amount) {
-        // From an amount the member typed, it is no change of what the payee asks.
-        if !series.amount_typed && is_price_change(Some(series.expected_amount), c.expected_amount)
+        // From an amount the member typed, it is no change of what the payee asks. Nor is a wage that
+        // varies: its usual amount moves with every payment.
+        let varying_income = c.is_variable && c.expected_amount.is_sign_positive();
+        if !series.amount_typed
+            && !varying_income
+            && is_price_change(Some(series.expected_amount), c.expected_amount)
         {
             series.previous_amount = Some(series.expected_amount);
             series.price_changed_at = Some(c.last_seen);
         }
         series.expected_amount = c.expected_amount;
         series.amount_typed = false;
+    }
+    // Without a new payment, the due date stands: it may be the day the member typed.
+    let known = series.due_margin_days.is_some()
+        && series.next_due_date.is_some()
+        && series.last_seen_date == Some(c.last_seen)
+        && series.cadence == c.cadence;
+    if !known {
+        let typed = series
+            .next_due_date
+            .filter(|due| series.edited && (*due - c.last_seen).num_days().abs() <= SAME_DAY_DAYS);
+        // A payment on the day the member typed says they are right: the older ones no longer count.
+        series.next_due_date =
+            Some(typed.map_or(c.next_due, |due| recurring::next(c.cadence, due)));
+        series.due_margin_days = Some(c.due_margin_days);
     }
     series.edited = false;
     series.amount_min = Some(c.amount_min);
@@ -825,7 +1032,6 @@ fn observe(series: &mut Series, c: &Candidate, group: &[Transaction]) {
     series.confidence = Some(c.confidence);
     series.cadence = c.cadence;
     series.last_seen_date = Some(c.last_seen);
-    series.next_due_date = Some(c.next_due);
 }
 
 /// The detected amount is a median, which a new price moves only once paid several times. A member
@@ -1071,5 +1277,106 @@ mod tests {
         assert_eq!(groups.len(), 3);
         assert!(groups.iter().all(|g| g.len() == 1));
         assert!(groups.iter().all(|g| analyse(g).is_none()));
+    }
+
+    fn paid_on(dates: &[&str]) -> Vec<Transaction> {
+        let paid = |(id, date): (i64, &&str)| make_tx(id, date, "ACME PAYROLL", None, None);
+        (1..).zip(dates).map(paid).collect()
+    }
+
+    #[test]
+    fn the_next_payment_is_due_on_the_usual_day() {
+        for (name, dates, due, margin) in [
+            (
+                "always the same day",
+                vec!["2025-10-05", "2025-11-05", "2025-12-05"],
+                "2026-01-05",
+                0,
+            ),
+            (
+                "the first of the month, once the day before",
+                vec![
+                    "2025-09-01",
+                    "2025-10-01",
+                    "2025-11-01",
+                    "2025-12-01",
+                    "2025-12-31",
+                ],
+                "2026-02-01",
+                1,
+            ),
+            (
+                "the last day, a short month in between",
+                vec!["2025-12-31", "2026-01-31", "2026-02-28", "2026-03-31"],
+                "2026-04-30",
+                2,
+            ),
+            (
+                "every other Friday, once on Wednesday",
+                vec!["2025-10-17", "2025-10-31", "2025-11-14", "2025-11-26"],
+                "2025-12-12",
+                2,
+            ),
+            (
+                "a new day, paid once",
+                vec!["2025-09-26", "2025-10-26", "2025-11-26", "2026-01-02"],
+                "2026-01-26",
+                7,
+            ),
+            (
+                "a new day, paid twice",
+                vec![
+                    "2025-09-26",
+                    "2025-10-26",
+                    "2025-11-26",
+                    "2026-01-02",
+                    "2026-02-02",
+                ],
+                "2026-03-02",
+                4,
+            ),
+            (
+                "no usual day",
+                vec!["2025-10-02", "2025-11-08", "2025-12-14"],
+                "2026-01-14",
+                10,
+            ),
+        ] {
+            let found = analyse(&paid_on(&dates)).expect(name);
+            assert_eq!(
+                (found.next_due, found.due_margin_days),
+                (day(due), margin),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn periods_are_counted_from_the_date_itself() {
+        let end = day("2026-01-31");
+        assert_eq!(
+            recurring::after(RecurringCadence::Monthly, end, 2),
+            day("2026-03-31")
+        );
+        assert_eq!(
+            recurring::after(RecurringCadence::Biweekly, end, 2),
+            day("2026-02-28")
+        );
+    }
+
+    #[test]
+    fn a_payee_that_often_pays_twice_a_month_has_no_monthly_rhythm() {
+        let mut paid = vec![
+            "2025-08-20",
+            "2025-09-20",
+            "2025-10-20",
+            "2025-11-20",
+            "2025-12-20",
+        ];
+        paid.extend(["2025-09-02", "2025-10-02", "2025-11-02"]);
+        paid.sort_unstable();
+        let kept = without_extras(&paid_on(&paid));
+        assert_eq!(kept.len(), 7);
+        assert_eq!(analyse_with(&kept, Latitude::Income), None);
     }
 }
