@@ -208,6 +208,7 @@
       "card": "{{amount}} due on {{date}}",
       "goal": "{{name}} is falling behind",
       "goalHint": "{{amount}} a month to meet the deadline",
+      "goalHintPassed": "The deadline has passed",
       "goalHintNoAmount": "The deadline is at risk"
     },
     "month": {
@@ -224,8 +225,6 @@
     },
     "goalsCard": {
       "all": "See all",
-      "onTrack": "On track",
-      "late": "Behind",
       "progressLabel": "Progress of {{name}}",
       "progress": "{{current}} of {{target}}"
     },
@@ -3832,6 +3831,7 @@
       "netWorthHint_other": "The sum of the {{count}} accounts the household's members share.",
       "netWorthEmpty": "No account is shared in the household yet.",
       "goalOwner": "{{name}}'s goal",
+      "planOwner": "{{name}}'s scheduled investment",
       "goalOf": "of {{target}}",
       "goalProgress": "Progress of {{name}}"
     },

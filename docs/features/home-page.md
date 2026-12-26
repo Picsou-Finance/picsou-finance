@@ -1,6 +1,6 @@
 # Feature: Home page
 
-> Last updated: 2026-12-23
+> Last updated: 2026-12-26
 
 ## Context
 
@@ -51,10 +51,13 @@ Below the grid:
   first, with the amount and the share. It reads the backend's `distribution`, which leaves debts
   and money lent out; in financial mode it keeps the accounts the figure counts. A group whose
   sum is zero or negative (an overdrawn current account) is left out of the rows and the total.
-- **Goals** (`GoalsCard`): the three target goals closest to done, each with its bar, the amount
-  saved against the target and, only when the goal has a deadline, whether it keeps pace: an
-  emerald dot for « Dans les temps », a red one for « En retard » (a delay is one of red's three
-  uses). The header link counts the others.
+- **Goals** (`GoalsCard`): three rows at most, the savings targets closest to done, then the
+  scheduled investments (running, upcoming, ended). A target has its bar, the amount saved against
+  the target and the state the Goals page gives it (`savingsGoalState`): « Atteint »,
+  « Dans les temps » with an emerald dot, or « En retard » with a red one (a delay is one of red's
+  three uses), and none without a deadline. A scheduled investment has no target, so no bar: its
+  amount a month, then the account it goes into, or the date it starts or ended. The header link
+  counts the others. « Aucun objectif défini » shows only when the member has neither.
 - **Debts** (`LiabilitiesCard`), only when there is one: each debt's amount in neutral ink, a
   loan's repayment bar and the share repaid, a card's amount due and debit date
   ([dashboard-liabilities-card.md](./dashboard-liabilities-card.md)).
@@ -120,8 +123,8 @@ goalSummaries ─► GoalsCard          liabilities ─► LiabilitiesCard
 
 ## Tests
 
-- `DashboardPage.test.tsx` — modes, period, balance sheet, to-do links, goals (pace, order,
-  empty state), debts card, loading and error, lazy dialogs
+- `DashboardPage.test.tsx` — modes, period, balance sheet, to-do links, goals (state, order,
+  scheduled investments, empty state), debts card, loading and error, lazy dialogs
 - `MonthCard.test.tsx`, `ValueChart.test.tsx`, `periods.test.ts`, `home-todo.test.ts`,
   `home-allocation.test.ts`, `LiabilitiesCard.test.tsx`, `FavouriteAccounts.test.tsx`
 - `AccountsPage.test.tsx` — the property summary under Real estate, the positions under All

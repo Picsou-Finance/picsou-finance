@@ -208,6 +208,7 @@
       "card": "{{amount}} werden am {{date}} abgebucht",
       "goal": "{{name}} gerät in Verzug",
       "goalHint": "{{amount}} pro Monat, um den Termin zu halten",
+      "goalHintPassed": "Der Termin ist vorbei",
       "goalHintNoAmount": "Der Termin ist gefährdet"
     },
     "month": {
@@ -224,8 +225,6 @@
     },
     "goalsCard": {
       "all": "Alle ansehen",
-      "onTrack": "Im Plan",
-      "late": "Im Rückstand",
       "progressLabel": "Fortschritt von {{name}}",
       "progress": "{{current}} von {{target}}"
     },
@@ -3413,6 +3412,7 @@
       "netWorthHint_other": "Die Summe der {{count}} Konten, die die Mitglieder des Haushalts teilen.",
       "netWorthEmpty": "Im Haushalt ist noch kein Konto freigegeben.",
       "goalOwner": "Ziel von {{name}}",
+      "planOwner": "Sparplan von {{name}}",
       "goalOf": "von {{target}}",
       "goalProgress": "Fortschritt von {{name}}"
     },

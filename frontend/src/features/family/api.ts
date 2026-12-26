@@ -33,7 +33,11 @@ export interface SharedGoalInfo {
   id: number
   ownerName: string
   name: string
-  targetAmount: number
+  /** Absent for a scheduled investment, which has `monthlyAmount` and its dates instead. */
+  targetAmount?: number
+  monthlyAmount?: number
+  startDate?: string
+  endDate?: string
   currentTotal: number
   contributions: ContributionInfo[]
 }

@@ -208,6 +208,7 @@
       "card": "{{amount}} se cargarán el {{date}}",
       "goal": "{{name}} se está retrasando",
       "goalHint": "{{amount}} al mes para cumplir el plazo",
+      "goalHintPassed": "El plazo ha pasado",
       "goalHintNoAmount": "El plazo está en riesgo"
     },
     "month": {
@@ -224,8 +225,6 @@
     },
     "goalsCard": {
       "all": "Ver todo",
-      "onTrack": "A tiempo",
-      "late": "Con retraso",
       "progressLabel": "Progreso de {{name}}",
       "progress": "{{current}} de {{target}}"
     },
@@ -3413,6 +3412,7 @@
       "netWorthHint_other": "La suma de las {{count}} cuentas que comparten los miembros del hogar.",
       "netWorthEmpty": "Todavía no se comparte ninguna cuenta en el hogar.",
       "goalOwner": "Objetivo de {{name}}",
+      "planOwner": "Aportación programada de {{name}}",
       "goalOf": "de {{target}}",
       "goalProgress": "Progreso de {{name}}"
     },

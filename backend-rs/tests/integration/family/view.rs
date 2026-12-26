@@ -206,6 +206,40 @@ async fn shared_goals_net_linked_loans_and_list_positive_contributions_by_member
     assert_eq!(num(&goals[1]["currentTotal"]), "0");
 }
 
+/// A scheduled investment has no target: it is shared as what it is, a monthly amount and its
+/// dates, whether the household has two members or more (each reads the goals its own way).
+#[tokio::test]
+async fn a_shared_scheduled_investment_carries_its_monthly_amount_and_no_target() {
+    let app = TestApp::with_admin().await;
+    let (_, bob) = app.create_member("bob", PASSWORD).await;
+    let savings = account(&app, bob, "Savings", "SAVINGS", "500").await;
+    let bob_client = app.login("bob", PASSWORD).await;
+    let plan = bob_client
+        .post("/api/goals")
+        .json(
+            &json!({"name": "Monthly", "type": "RECURRING_INVESTMENT", "monthlyAmount": 100,
+                      "startDate": "2026-01-01", "endDate": "2030-12-31", "accountIds": [savings]}),
+        )
+        .send()
+        .await;
+    assert_eq!(plan.status, StatusCode::CREATED, "{}", plan.text());
+    share_level(&app, bob, "GOAL", "ALL").await;
+    let admin = app.login_admin().await;
+
+    for members in [2, 3] {
+        if members == 3 {
+            app.create_member("carol", PASSWORD).await;
+        }
+        let body = admin.get("/api/family/dashboard").send().await.json();
+        let goal = &body["sharedGoals"][0];
+        assert_eq!(goal["name"], "Monthly", "{members} members");
+        assert_eq!(num(&goal["monthlyAmount"]), "100.00");
+        assert_eq!(goal["startDate"], "2026-01-01");
+        assert_eq!(goal["endDate"], "2030-12-31");
+        assert_eq!(goal.get("targetAmount"), None);
+    }
+}
+
 #[tokio::test]
 async fn contributions_follow_the_owners_sharing() {
     let app = TestApp::with_admin().await;

@@ -208,6 +208,7 @@
       "card": "{{amount}} prélevés le {{date}}",
       "goal": "{{name}} prend du retard",
       "goalHint": "{{amount}} par mois pour tenir l’échéance",
+      "goalHintPassed": "L’échéance est passée",
       "goalHintNoAmount": "L’échéance est menacée"
     },
     "month": {
@@ -224,8 +225,6 @@
     },
     "goalsCard": {
       "all": "Tout voir",
-      "onTrack": "Dans les temps",
-      "late": "En retard",
       "progressLabel": "Progression : {{name}}",
       "progress": "{{current}} sur {{target}}"
     },
@@ -3832,6 +3831,7 @@
       "netWorthHint_other": "La somme des {{count}} comptes que les membres du foyer partagent.",
       "netWorthEmpty": "Aucun compte n'est encore partagé dans le foyer.",
       "goalOwner": "Objectif de {{name}}",
+      "planOwner": "Versement programmé de {{name}}",
       "goalOf": "sur {{target}}",
       "goalProgress": "Avancement de {{name}}"
     },

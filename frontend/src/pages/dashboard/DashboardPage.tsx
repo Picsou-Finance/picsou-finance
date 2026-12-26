@@ -165,13 +165,14 @@ export function DashboardPage() {
     data.liabilities.length === 0 &&
     data.totalNetWorth === 0
 
+  const today = toLocalIsoDate(now)
   const todo = buildTodo({
     banks: bankConnections,
     uncategorizedCount: uncategorized?.length,
     recurringToConfirm: recurring?.filter((s) => s.status === 'SUGGESTED').length,
     liabilities: data.liabilities,
     goals: data.goalSummaries,
-    today: toLocalIsoDate(now),
+    today,
   })
 
   // The bottom row: allocation and goals always, debts when there are any. Three cards share
@@ -235,7 +236,7 @@ export function DashboardPage() {
           properties and the investment accounts are listed. */}
       <div className={TOP_GRID}>
         <div className={bottomCell}><AllocationCard items={displayDistribution} /></div>
-        <div className={bottomCell}><GoalsCard goals={data.goalSummaries} /></div>
+        <div className={bottomCell}><GoalsCard goals={data.goalSummaries} today={today} /></div>
         {hasDebts && (
           <div className={`@2xl:col-span-2 ${bottomCell}`}>
             <LiabilitiesCard liabilities={data.liabilities} />

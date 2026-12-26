@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom/vitest'
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { FamilyDashboard } from '@/features/family/api'
@@ -69,6 +69,25 @@ describe('FamilyDashboardPage', () => {
 
     expect(screen.getByText('family.dashboard.contributions')).toBeInTheDocument()
     expect(screen.getByText('John Doe')).toBeInTheDocument()
+  })
+
+  it.each([
+    ['running', {}, null],
+    ['ended', { endDate: '2020-01-31' }, /goals\.endedOn/],
+    ['not started', { startDate: '2999-01-01' }, /goals\.startsOn/],
+  ])('shows a shared scheduled investment by its monthly amount, with no target or bar: %s', (_, dates, when) => {
+    state.data = dashboard({
+      sharedGoals: [{ id: 8, ownerName: 'Jane Doe', name: 'Monthly', monthlyAmount: 100, currentTotal: 0, contributions: [], ...dates }],
+    })
+    renderPage()
+
+    const card = screen.getByRole('heading', { name: 'Monthly' }).closest<HTMLElement>('.astryx-card')!
+    expect(card).toHaveTextContent(/100/)
+    expect(card).toHaveTextContent('goals.card.perMonth')
+    expect(card).not.toHaveTextContent('NaN')
+    expect(within(card).queryByRole('progressbar')).not.toBeInTheDocument()
+    if (when) expect(card).toHaveTextContent(when)
+    else expect(card).not.toHaveTextContent(/goals\.(endedOn|startsOn)/)
   })
 
   it('leaves the list out when the owner alone put money in, since the amount above says it', () => {
