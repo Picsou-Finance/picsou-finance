@@ -1869,11 +1869,10 @@
       "lastSync": "Última sincronización",
       "openFinary": "Abrir la página de Finary para sincronizar",
       "sessionExpired": "Sesión caducada",
-      "reconnect": "Volver a conectar desde la pestaña del proveedor",
+      "reconnect": "Reconectar con {{name}}",
       "trManualInfo": "Las sesiones de Trade Republic caducan tras unas 24 horas. Para volver a conectarte, introduce de nuevo tu PIN o contraseña; el número de teléfono se conserva.",
       "trSlowWarning": "La conexión puede tardar unos instantes, es normal.",
-      "openRevolut": "Open the Revolut page to connect",
-      "revolutManualInfo": "El inicio de sesión en Revolut no está disponible en esta instalación: «Iniciar sesión» abre la página que explica cómo activarlo.",
+      "revolutManualInfo": "El inicio de sesión en Revolut no está disponible en esta instalación: «Iniciar sesión» explica cómo activarlo.",
       "syncOne": "Sincronizar {{name}}",
       "actions": {
         "sync": "Sincronizar",

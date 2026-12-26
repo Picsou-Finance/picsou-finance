@@ -1869,11 +1869,10 @@
       "lastSync": "Letzte Synchronisierung",
       "openFinary": "Finary-Seite zum Synchronisieren öffnen",
       "sessionExpired": "Sitzung abgelaufen",
-      "reconnect": "Im Tab des Anbieters neu verbinden",
+      "reconnect": "Neu verbinden mit {{name}}",
       "trManualInfo": "Trade-Republic-Sitzungen enden nach etwa 24 Stunden. Gib zum erneuten Verbinden deine PIN oder dein Passwort ein; die Telefonnummer bleibt gespeichert.",
       "trSlowWarning": "Die Verbindung kann einen Moment dauern, das ist normal.",
-      "openRevolut": "Open the Revolut page to connect",
-      "revolutManualInfo": "Die Revolut-Anmeldung ist bei dieser Installation nicht verfügbar: „Anmelden“ öffnet die Seite, die erklärt, wie du sie aktivierst.",
+      "revolutManualInfo": "Die Revolut-Anmeldung ist bei dieser Installation nicht verfügbar: „Anmelden“ erklärt, wie du sie aktivierst.",
       "syncOne": "{{name}} synchronisieren",
       "actions": {
         "sync": "Synchronisieren",
