@@ -523,6 +523,7 @@ cp docker/.env.example docker/.env
 | `CIC_AUTH_URL` | Custom sidecar | Defaults to `http://cic-auth:8001`. Set it to reach a `cic-auth` sidecar run elsewhere (CIC online banking) |
 | `PICSOU_DOMAIN` | TLS profile | Hostname Caddy serves — see [step 3](#3-https-decide-before-the-first-launch) |
 | `HSTS_ENABLED` | Trusted cert | `true` only with a publicly-trusted certificate |
+| `APP_TELEMETRY_DSN` | Anonymous reports | Blank: the project's collector in an official release, and nothing is sent before an admin's choice ([details](docs/features/telemetry.md)). A DSN: your own collector. `off`: no reports, no question |
 | `SSO_ISSUER_URI` | Single sign-on | OIDC issuer, exactly as the IdP discovery document spells it. SSO is on when this and `SSO_CLIENT_ID` are set. No default. An invalid value logs an error and leaves SSO off. Register the redirect URI `https://<host>/login/sso/callback` at the IdP |
 | `SSO_CLIENT_ID` | Single sign-on | Client ID registered at the IdP. No default |
 | `SSO_CLIENT_SECRET` | Confidential client | Blank (default): public client, PKCE only. Set: `client_secret_basic` plus PKCE |

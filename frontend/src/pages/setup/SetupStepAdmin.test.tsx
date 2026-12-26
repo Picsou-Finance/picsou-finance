@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SetupSsoInfo, SetupStatus } from '@/features/setup/api'
@@ -44,8 +44,8 @@ const { SETUP_STATUS_KEY } = await import('@/features/setup/hooks')
 
 const SSO_ADMIN: SetupSsoInfo = { enabled: true, providerName: 'Zitadel', adminBootstrap: true }
 
-function renderStep(sso: SetupSsoInfo | undefined, entry = '/setup/admin') {
-  const status: SetupStatus = { state: 'PENDING_ADMIN', needsSetup: true, integrations: {}, ...(sso ? { sso } : {}) }
+function renderStep(sso: SetupSsoInfo | undefined, entry = '/setup/admin', extra: Partial<SetupStatus> = {}) {
+  const status: SetupStatus = { state: 'PENDING_ADMIN', needsSetup: true, integrations: {}, ...(sso ? { sso } : {}), ...extra }
   setup.getStatus.mockResolvedValue(status)
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   // SetupOnly loads the status before any wizard step renders.
@@ -144,6 +144,28 @@ describe('SetupStepAdmin', () => {
 
     expect(blue).toBeChecked()
     expect(screen.getAllByRole('radio')).toHaveLength(6)
+  })
+
+  it.each([
+    ['on when left alone', { reportsAvailable: true }, false, { shareReports: true }],
+    ['off once turned off', { reportsAvailable: true }, true, { shareReports: false }],
+    ['absent without a collector', {}, false, {}],
+  ])('sends the anonymous reports choice with the account: %s', async (_, extra, turnOff, sent) => {
+    setup.submitAdmin.mockResolvedValue({ username: 'alice', displayName: 'alice' })
+    renderStep(undefined, '/setup/admin', extra)
+    fireEvent.change(screen.getByLabelText(en.setup.admin.username), { target: { value: 'alice' } })
+    fireEvent.change(screen.getByLabelText(en.setup.admin.password), { target: { value: 'correct-horse-1' } })
+
+    const toggle = screen.queryByRole('switch', { name: en.telemetry.section.toggle })
+    expect(toggle !== null).toBe('reportsAvailable' in extra)
+    if (turnOff) fireEvent.click(toggle!)
+    fireEvent.click(screen.getByRole('button', { name: en.setup.admin.cta }))
+
+    await waitFor(() => expect(setup.submitAdmin).toHaveBeenCalledTimes(1))
+    const { username, password, displayName, avatarColor, ...rest } = setup.submitAdmin.mock.calls[0][0]
+    expect({ username, password, displayName }).toEqual({ username: 'alice', password: 'correct-horse-1', displayName: 'alice' })
+    expect(avatarColor).toMatch(/^#/)
+    expect(rest).toEqual(sent)
   })
 
   it('translates the SSO_ADMIN_REQUIRED refusal of a password admin', async () => {

@@ -12,6 +12,7 @@ import { useSetupFlowStore } from '@/stores/setup-flow-store'
 import { stashSetupCredentials } from '@/stores/setup-credentials'
 import { FieldToggle, PasswordField } from '@/components/shared/AuthFields'
 import { SetupAdminSso } from './SetupAdminSso'
+import { ReportsChoice } from './components/ReportsChoice'
 import { SetupHeader } from './components/SetupHeader'
 
 /**
@@ -57,12 +58,12 @@ export function SetupStepAdmin() {
     <div className="mx-auto flex w-full max-w-md flex-col gap-8">
       <SetupHeader title={t('setup.admin.title')}>{t('setup.admin.subtitle')}</SetupHeader>
       {ssoError && <Banner role="alert" status="error" title={ssoErrorMessage(t, ssoError)} />}
-      {sso?.adminBootstrap ? <SetupAdminSso sso={sso} /> : <AdminPasswordForm />}
+      {sso?.adminBootstrap ? <SetupAdminSso sso={sso} /> : <AdminPasswordForm reportsAvailable={Boolean(status?.reportsAvailable)} />}
     </div>
   )
 }
 
-function AdminPasswordForm() {
+function AdminPasswordForm({ reportsAvailable }: { reportsAvailable: boolean }) {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const setAdminDisplayName = useSetupFlowStore((s) => s.setAdminDisplayName)
@@ -75,6 +76,7 @@ function AdminPasswordForm() {
   const [avatarColor, setAvatarColor] = useState(
     () => AVATAR_SWATCHES[Math.floor(Math.random() * AVATAR_SWATCHES.length)].hex,
   )
+  const [shareReports, setShareReports] = useState(true)
   const [showPassword, setShowPassword] = useState(false)
   // Set by a press of Create: each field then says under itself what keeps it from being sent.
   const [submitted, setSubmitted] = useState(false)
@@ -100,7 +102,14 @@ function AdminPasswordForm() {
     if (submitAdmin.isPending) return
     const name = parsed.data.displayName?.trim() || parsed.data.username
     submitAdmin.mutate(
-      { username: parsed.data.username, password: parsed.data.password, displayName: name, avatarColor },
+      {
+        username: parsed.data.username,
+        password: parsed.data.password,
+        displayName: name,
+        avatarColor,
+        // Only an answer to a question that was on screen.
+        ...(reportsAvailable ? { shareReports } : {}),
+      },
       {
         onSuccess: () => {
           setAdminDisplayName(name)
@@ -191,6 +200,8 @@ function AdminPasswordForm() {
           })}
         </div>
       </fieldset>
+
+      {reportsAvailable && <ReportsChoice value={shareReports} onChange={setShareReports} desktop={false} />}
 
       {submitAdmin.error && (
         <Banner role="alert" status="error" title={formatSsoApiError(submitAdmin.error, t, 'setup.admin.submitError')} />

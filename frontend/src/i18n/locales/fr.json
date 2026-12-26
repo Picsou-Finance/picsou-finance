@@ -3551,28 +3551,30 @@
   "telemetry": {
     "consent": {
       "title": "Aider à améliorer Picsou ?",
-      "intro": "Partagez des rapports de plantage anonymes et des compteurs d'usage avec les développeurs de Picsou. C'est facultatif, valable pour toute l'installation, et modifiable à tout moment dans Paramètres, Diagnostics.",
+      "intro": "Partagez des rapports de plantage anonymes et des compteurs d'usage avec les développeurs de Picsou. C'est facultatif, valable pour toute l'installation, et modifiable à tout moment dans Paramètres, Espace et système.",
       "collectedTitle": "Ce qui est partagé",
       "collected1": "Rapports d'erreurs techniques (type d'erreur et emplacement dans le code, jamais les messages d'erreur)",
       "collected2": "Les écrans ouverts (gabarit de page uniquement, ex. /accounts/:id)",
       "collected3": "Les fonctionnalités utilisées (ex. une synchronisation lancée), sans détail",
       "neverTitle": "Ce qui n'est jamais partagé",
       "never1": "Comptes, soldes, transactions, montants ou IBAN",
-      "never2": "Noms, e-mails, identifiants de connexion ou adresses IP",
+      "never2": "Noms, e-mails ou identifiants de connexion",
       "never3": "Tout identifiant d'utilisateur, d'appareil ou de session",
-      "tunnel": "Les rapports passent par votre propre serveur Picsou, qui les nettoie à nouveau avant de les transmettre.",
-      "tunnelDesktop": "Les rapports sont nettoyés localement sur votre appareil avant tout envoi.",
+      "tunnel": "Les rapports passent par votre propre serveur Picsou, qui les nettoie à nouveau avant de les transmettre. Votre adresse IP n'y est pas inscrite.",
+      "tunnelDesktop": "Les rapports sont nettoyés sur votre appareil avant tout envoi. Votre adresse IP n'y est pas inscrite.",
       "enable": "Activer",
       "decline": "Non merci",
       "error": "Impossible d'enregistrer votre choix. Veuillez réessayer."
     },
+    "choice": {
+      "hint": "Ils aident à corriger les pannes. Jamais vos comptes, vos montants ni votre nom. Vous pouvez arrêter à tout moment dans Paramètres, Espace et système.",
+      "details": "Voir ce qui est partagé"
+    },
     "section": {
       "title": "Aider à améliorer Picsou",
-      "description": "Des rapports de plantage et des compteurs d'usage anonymes, envoyés aux développeurs de Picsou si vous l'acceptez. C'est désactivé au départ.",
+      "description": "Des rapports de plantage et des compteurs d'usage anonymes, envoyés aux développeurs de Picsou tant que l'option est activée.",
       "toggle": "Partager des rapports anonymes",
       "toggleHint": "Valable pour toute l'installation. Vous pouvez l'arrêter à tout moment.",
-      "unavailable": "Indisponible : cette installation n'a pas de serveur de rapports configuré.",
-      "privacy": "Seuls partent des rapports d'erreur techniques, des modèles d'adresse de page (comme /accounts/:id) et des noms de fonctionnalités. Aucune donnée financière ou personnelle, aucun identifiant : les rapports sont nettoyés dans votre navigateur, puis de nouveau sur votre serveur.",
       "error": "Le réglage n'a pas pu être modifié."
     }
   },

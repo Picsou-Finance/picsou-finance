@@ -161,6 +161,28 @@ async fn quick_start_seeds_user_categories_and_issues_working_session() {
 }
 
 #[tokio::test]
+async fn quick_start_saves_the_anonymous_reports_choice_with_the_account() {
+    for (share, consent) in [(json!(true), "ENABLED"), (json!(false), "DISABLED")] {
+        let app = TestApp::builder()
+            .env("APP_DESKTOP_MODE", "true")
+            .env("APP_TELEMETRY_DSN", "https://pub@reports.example/1")
+            .spawn()
+            .await;
+        let client = app.desktop_client();
+        let status = client.get("/api/setup/status").send().await.json();
+        assert_eq!(status["reportsAvailable"], true);
+        let quick = client
+            .post("/api/setup/desktop-quick-start")
+            .json(&json!({"shareReports": share}))
+            .send()
+            .await;
+        assert_eq!(quick.status, StatusCode::OK);
+        let config = client.get("/api/telemetry/config").send().await.json();
+        assert_eq!(config["consent"], consent);
+    }
+}
+
+#[tokio::test]
 async fn quick_start_defaults_blank_display_name_by_accept_language() {
     let app = TestApp::builder()
         .env("APP_DESKTOP_MODE", "true")

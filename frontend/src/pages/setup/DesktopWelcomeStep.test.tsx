@@ -107,6 +107,8 @@ describe('Desktop 1-step welcome onboarding', () => {
 
     expect(await screen.findByText('desktop.onboarding.title')).toBeInTheDocument()
     expect(screen.queryByText('desktop.onboarding.legacyPostgresTitle')).not.toBeInTheDocument()
+    // No collector, no question.
+    expect(screen.queryByRole('switch')).not.toBeInTheDocument()
     const input = screen.getByLabelText(/desktop\.onboarding\.nameLabel/)
     fireEvent.change(input, { target: { value: '  Camille  ' } })
     fireEvent.click(screen.getByRole('button', { name: 'desktop.onboarding.cta' }))
@@ -141,6 +143,50 @@ describe('Desktop 1-step welcome onboarding', () => {
 
     await waitFor(() => expect(screen.getByText('dashboard-landed')).toBeInTheDocument())
     expect(desktopQuickStart).toHaveBeenCalledWith({ displayName: undefined })
+  })
+
+  it.each([
+    ['on when left alone', false, true],
+    ['off once turned off', true, false],
+  ])('sends the anonymous reports choice with the account: %s', async (_, turnOff, shareReports) => {
+    getStatus.mockResolvedValue({
+      state: 'PENDING_ADMIN',
+      needsSetup: true,
+      integrations: {},
+      desktopMode: true,
+      desktopLockEnabled: false,
+      reportsAvailable: true,
+    })
+    desktopQuickStart.mockResolvedValue({ username: 'local', role: 'ADMIN', memberId: 1, displayName: 'Local' })
+
+    renderIntro()
+
+    const toggle = await screen.findByRole('switch', { name: 'telemetry.section.toggle' })
+    expect(toggle).toBeChecked()
+    expect(toggle).toHaveAccessibleDescription('telemetry.choice.hint')
+    if (turnOff) fireEvent.click(toggle)
+    fireEvent.click(screen.getByRole('button', { name: 'desktop.onboarding.cta' }))
+
+    await waitFor(() => expect(desktopQuickStart).toHaveBeenCalledWith({ displayName: undefined, shareReports }))
+  })
+
+  it('says what reports hold and never hold before anything is sent', async () => {
+    getStatus.mockResolvedValue({
+      state: 'PENDING_ADMIN',
+      needsSetup: true,
+      integrations: {},
+      desktopMode: true,
+      desktopLockEnabled: false,
+      reportsAvailable: true,
+    })
+
+    renderIntro()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'telemetry.choice.details' }))
+    expect(screen.getByText('telemetry.consent.never1')).toBeVisible()
+    expect(screen.getByText('telemetry.consent.collected1')).toBeVisible()
+    expect(screen.getByText('telemetry.consent.tunnelDesktop')).toBeVisible()
+    expect(desktopQuickStart).not.toHaveBeenCalled()
   })
 
   it('shows a calm informational notice when a legacy postgres/ folder is detected', async () => {

@@ -53,6 +53,10 @@ is expressed in (net worth, snapshots, allocation, budget). It is `EUR` on every
 another currency would only relabel EUR figures. `useSetupStatus` copies it into the app store,
 and `useMoney()` formats any amount given without a currency in it (#849).
 
+The admin step also holds the anonymous reports switch, on until the person turns it off, when the
+status says `reportsAvailable`; the choice is sent with the account as `shareReports`
+([telemetry.md](./telemetry.md)). The desktop app's one-screen setup shows the same card.
+
 `GET /api/setup/status` carries `sso: { enabled, providerName, adminBootstrap }`.
 `adminBootstrap` is `true` whenever `SSO_ADMIN_GROUP` is set. The admin step then shows no
 password form:
