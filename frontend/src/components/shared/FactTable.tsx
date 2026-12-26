@@ -15,8 +15,8 @@ import { cn } from '@/lib/utils'
  * Two columns on a phone or in a narrow panel, then as many as fit, all of one width: the cells of
  * two cards line up, and two figures stay together at the start of a wide card. `isPair` keeps the
  * two columns at every width: for a card of half a page with never more than two figures, whose
- * names wrapped in a third of it beside an empty column. In two columns, a last figure alone on its
- * line takes the whole line: its name wrapped beside an empty cell.
+ * names wrapped in a third of it beside an empty column. A figure alone in its table, or last and
+ * alone on its line in two columns, takes the whole line: its name wrapped beside an empty cell.
  */
 export function FactTable({
   children,
@@ -39,6 +39,7 @@ export function FactTable({
         className={cn(
           '-ml-[calc(1.25rem+1px)] grid grid-cols-2 gap-y-5',
           !isPair && '@min-[22rem]:grid-cols-[repeat(auto-fill,minmax(11rem,1fr))]',
+          '[&>:only-child]:col-span-full',
           // Under 31.6rem the grid has two columns: a third takes 33rem, less the shift above. A wide
           // cell takes a line of its own, so the count of cells no longer tells which one is alone.
           '@max-[31.6rem]:[&:not(:has(>.col-span-2))>:last-child:nth-child(odd)]:col-span-2',

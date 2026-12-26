@@ -43,4 +43,9 @@ describe('FactTable', () => {
     expect(widens()).toBe(false)
     expect(container.querySelector('dl')).toHaveClass('grid-cols-2')
   })
+
+  it('gives a figure alone in its table the whole line', () => {
+    const { container } = render(<FactTable><FactRow label="Capital income expected" value="40" /></FactTable>)
+    expect(container.querySelector('dl')).toHaveClass('[&>:only-child]:col-span-full')
+  })
 })
