@@ -47,6 +47,10 @@ pub struct SharedAccountInfo {
     balance: Decimal,
     #[serde(with = "crate::accounts::jdecimal")]
     balance_eur: Decimal,
+    /// What the account's logo is found by, as in `AccountResponse`.
+    provider: Option<String>,
+    logo_url: Option<String>,
+    logo_key: Option<String>,
 }
 
 #[serde_with::skip_serializing_none]
@@ -320,6 +324,9 @@ pub async fn dashboard(
                 currency: account.currency.clone(),
                 balance: account.current_balance,
                 balance_eur,
+                provider: account.provider.clone(),
+                logo_url: account.logo_url.clone(),
+                logo_key: account.logo_key.clone(),
             });
         }
 

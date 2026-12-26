@@ -206,6 +206,30 @@ async fn shared_goals_net_linked_loans_and_list_positive_contributions_by_member
     assert_eq!(num(&goals[1]["currentTotal"]), "0");
 }
 
+/// The family sees the same bank logo as the owner: the fields it is found by come along.
+#[tokio::test]
+async fn a_shared_account_carries_what_its_logo_is_found_by() {
+    let app = TestApp::with_admin().await;
+    let (_, bob) = app.create_member("bob", PASSWORD).await;
+    let checking = account(&app, bob, "Checking", "CHECKING", "2000").await;
+    exec(
+        &app,
+        &format!(
+            "UPDATE account SET provider = 'Example Bank', logo_key = 'example', \
+             logo_url = 'https://example.com/bank.png' WHERE id = {checking}"
+        ),
+    )
+    .await;
+    share_level(&app, bob, "ACCOUNT", "ALL").await;
+    let admin = app.login_admin().await;
+
+    let body = admin.get("/api/family/dashboard").send().await.json();
+    let shared = &body["sharedAccounts"][0];
+    assert_eq!(shared["provider"], "Example Bank");
+    assert_eq!(shared["logoKey"], "example");
+    assert_eq!(shared["logoUrl"], "https://example.com/bank.png");
+}
+
 #[tokio::test]
 async fn contributions_follow_the_owners_sharing() {
     let app = TestApp::with_admin().await;

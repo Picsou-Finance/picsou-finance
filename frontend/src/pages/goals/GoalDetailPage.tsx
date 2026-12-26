@@ -10,6 +10,7 @@ import { MoreMenu } from '@astryxdesign/core/MoreMenu'
 import { Skeleton } from '@astryxdesign/core/Skeleton'
 import { Text } from '@astryxdesign/core/Text'
 import { PencilSimple, Trash } from '@phosphor-icons/react'
+import { AccountMark } from '@/components/shared/AccountMark'
 import { useDeleteGoal, useGoal } from '@/features/goals/hooks'
 import { useHistory } from '@/features/history/hooks'
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog'
@@ -81,9 +82,12 @@ function IncludedAccounts({ goal }: { goal: GoalProgress }) {
             <Link
               to={`/accounts/${account.id}`}
               state={buildBackState(location)}
-              className="flex items-baseline justify-between gap-3 rounded-lg px-3 py-2 hover:bg-[var(--color-overlay-hover)]"
+              className="flex items-center justify-between gap-3 rounded-lg px-3 py-2 hover:bg-[var(--color-overlay-hover)]"
             >
-              <Text>{account.name}</Text>
+              <span className="flex min-w-0 items-center gap-2.5">
+                <AccountMark account={account} size="sm" />
+                <Text>{account.name}</Text>
+              </span>
               <Text color="secondary" hasTabularNumbers>
                 {money.amount(account.currentBalanceEur, undefined, { maximumFractionDigits: 0 })}
               </Text>

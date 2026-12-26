@@ -2511,7 +2511,8 @@ handlers.set(key('DELETE', '/family/members/:id'), (_config, { id }) => {
 handlers.set(key('GET', '/family/dashboard'), () => {
   const sharedAccounts = _demoAccounts.filter(a => a.id === 1 || a.id === 2).map(a => ({
     id: a.id, ownerName: 'Demo', name: a.name, type: a.type, currency: a.currency,
-    balance: a.currentBalance, balanceEur: a.currentBalanceEur,
+    balance: a.currentBalance, balanceEur: a.currentBalanceEur, provider: a.provider ?? undefined,
+    logoUrl: a.logoUrl ?? undefined, logoKey: a.logoKey ?? undefined,
   }))
   const sharedGoals = mockGoals.filter(g => g.id === 1).map(g => ({
     id: g.id, ownerName: 'Demo', name: g.name, targetAmount: g.targetAmount ?? 0,

@@ -27,6 +27,10 @@ export interface SharedAccountInfo {
   currency: string
   balance: number
   balanceEur: number
+  /** What its logo is found by, as for the member's own accounts. */
+  provider?: string
+  logoUrl?: string
+  logoKey?: string
 }
 
 export interface SharedGoalInfo {

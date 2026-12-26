@@ -10,11 +10,13 @@ import { Skeleton } from '@astryxdesign/core/Skeleton'
 import { Text } from '@astryxdesign/core/Text'
 import { ShareNetwork } from '@phosphor-icons/react'
 import { useMoney } from '@/hooks/use-money'
+import { AccountMark } from '@/components/shared/AccountMark'
 import { CardHeader } from '@/components/shared/CardHeader'
 import { PageHeader } from '@/components/shared/PageHeader'
 import { ErrorState } from '@/components/shared/ErrorState'
 import { useFamilyDashboard } from '@/features/family/hooks'
 import type { SharedAccountInfo, SharedGoalInfo } from '@/features/family/api'
+import type { AccountType } from '@/types/api'
 import { accountTypeLabelKey } from '@/lib/constants'
 import { formatPercent } from '@/lib/utils'
 
@@ -108,6 +110,7 @@ function SharedAccountsCard({ accounts }: { accounts: SharedAccountInfo[] }) {
           {accounts.map((account) => (
             <ListItem
               key={account.id}
+              startContent={<AccountMark account={{ ...account, type: account.type as AccountType }} />}
               label={<Text weight="medium" className="break-words">{account.name}</Text>}
               description={`${t(accountTypeLabelKey(account.type))} · ${account.ownerName}`}
               endContent={

@@ -17,6 +17,8 @@ vi.mock('@/features/family/hooks', () => ({
   useFamilyDashboard: () => ({ isLoading: false, isError: false, refetch: vi.fn(), data: state.data }),
 }))
 
+vi.mock('@/features/accounts/hooks', () => ({ useInstitutionLogoUrl: () => () => null }))
+
 const { FamilyDashboardPage } = await import('./FamilyDashboardPage')
 
 const dashboard = (overrides: Partial<FamilyDashboard> = {}): FamilyDashboard => ({
@@ -46,6 +48,15 @@ describe('FamilyDashboardPage', () => {
 
     expect(screen.getByText(/accountTypes\.livretA/)).toBeInTheDocument()
     expect(screen.queryByText(/accounts\.types\.LIVRET_A/)).not.toBeInTheDocument()
+  })
+
+  it('shows each shared account with the logo of its bank', () => {
+    state.data = dashboard({
+      sharedAccounts: [{ id: 1, name: 'Compte courant', ownerName: 'Jane Doe', type: 'CHECKING', balance: 10, balanceEur: 10, currency: 'EUR', logoUrl: 'https://example.com/bank.png' }],
+    })
+    const { container } = renderPage()
+
+    expect(container.querySelector('li img')).toHaveAttribute('src', 'https://example.com/bank.png')
   })
 
   it('leads to the sharing settings, where each member chooses what they share', () => {
