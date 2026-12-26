@@ -1,6 +1,6 @@
 # Feature: Navigation (app frame, menu and tab bar)
 
-> Last updated: 2026-12-23
+> Last updated: 2026-12-26
 
 ## Context
 
@@ -21,9 +21,9 @@ of reach there; the tab bar and the top bar answer both.
   spacing sets it on the page title's line and the first destination level with the top of the
   page's first card; `PageHeader` keeps one 24 px gap under every title for that (stack it with
   `space-y-*`, never a flex `gap-*`, which adds to its margin).
-- **Destinations**: `NAV_ITEMS` (Home, Accounts, Budget, Goals, Analysis) in a section whose
-  heading is hidden, then the **Household** group (`HOUSEHOLD_NAV_ITEMS`: Family, Settings).
-  Both lists live in `sidebar-nav-items.ts`, the one registry the tab bar also reads. A row is
+- **Destinations**: `NAV_ITEMS` (Home, Accounts, Budget, Goals, Analysis, Family) in one section
+  whose heading is hidden. The list lives in `sidebar-nav-items.ts`, the one registry the tab bar
+  also reads, beside `ACCOUNT_MENU_ITEMS`: the pages the account menu opens. A row is
   current on its path and every sub-path (`isNavActive`: `/accounts/12` lights Accounts; `/`
   only lights on itself). The current row gets Astryx's selected fill and Phosphor's drawn
   `fill` weight of its glyph (`selectedIcon`).
@@ -73,10 +73,15 @@ and what it is (a managed profile, Administrator, or "My account"). The menu hol
    `selectSwitchableMembers()`), then a divider.
 2. **Profile & Account** (`/settings?tab=profile`), always: the menu is never empty, even in an
    unlocked desktop app for a member, which has no switcher, administration or sign-out.
-3. **Administration**, for admins (in the desktop app, only in advanced mode).
-4. **Sign out**, except in an unlocked desktop app (`!desktopMode || desktopLockEnabled`).
+3. **Settings** (`/settings`), always.
+4. **Administration**, for admins (in the desktop app, only in advanced mode).
+5. **Sign out**, except in an unlocked desktop app (`!desktopMode || desktopLockEnabled`).
 
-Settings left this menu: it is a destination now, in the Household group. So did Sync: the
+On a page this menu opens (`ACCOUNT_MENU_ITEMS`: Settings, Administration), the account row is
+filled and carries `aria-current="page"`, so the menu always says where you are.
+
+Settings was a destination of its own, with Family under a "Household" heading, until 2026-12-26:
+it is about the member's account and app, not the household. Sync left this menu: the
 connections are part of Accounts, opened from its "More actions" menu
 ([accounts-overview.md](./accounts-overview.md#connections)).
 
@@ -216,7 +221,7 @@ The app shell scrolls one element: AppShell's main region (`role="main"`,
 ## Tests
 
 - `frontend/src/components/layout/AppSidebar.test.tsx` — the wordmark link, the destinations in
-  order and the Household group, the current row on sub-paths, client-side navigation, the admin
+  order, Settings in the account menu and the account row current on it, the current row on sub-paths, client-side navigation, the admin
   switcher (non-admins load no members and see no switcher, managed-profile filtering, Query
   invalidation, the reset when the impersonated member disappears), the Profile row and no
   Sync row, Accounts current on `/sync`, the eye (toggle, persistence) and the shortcut (ignored in a field
