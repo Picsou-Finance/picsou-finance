@@ -1,6 +1,6 @@
 # Feature: Recurring investment plans and the wealth projection
 
-> Last updated: 2026-12-17
+> Last updated: 2026-12-25
 
 ## Context
 
@@ -332,12 +332,26 @@ of them went through a formatter at all.
 
 ### Reading the chart
 
-The tab opens on **one sentence**: what the invested savings would reach at the horizon on the
-reference scenario, then its rate, what will have been paid in, and the range from the lowest
-scenario to the highest. The starting point follows in words, with what it counts and what it
-leaves out (property, loans, alternatives), because the member compares it with the net worth on
-the dashboard and finds a different figure. How the four scenarios are built, and each one's
-amount and blended rate, sit in a collapsed "How the projection is worked out".
+Two cards stand beside the chart, and **each figure is said once**:
+
+- **« Dans 20 ans »**: what the invested savings would reach on the reference scenario, and under
+  it the range from the lowest scenario to the highest. What it counts (it is not the net worth),
+  the reference's rate, the range's rates and the method are behind the info icon.
+- **« Vos versements »**: the amount paid in each month, what is already invested, and the total
+  at the horizon, one a line. The starting amount stays in view: under "200 € par mois" alone, a
+  total that includes it would read as what the payments make. The month adds up every running
+  plan; the other two count the safety net, equities and crypto only, as the curve does. The info
+  icon says so, because the member compares them with the month or with the net worth on the
+  dashboard and finds a different figure. So the total shows as soon as one side has something to
+  say: a plan that starts later pays nothing this month but is in the total, and a plan into a
+  property fund pays this month but leaves the total where it started. With nothing ever paid in,
+  the total would only repeat the starting point: the link to start or edit a plan takes its line.
+
+The horizon switch sits in the chart's card, under the two others on a phone. The previous horizon
+stays on screen while the next one loads (`placeholderData`), under its own number of years: an empty
+tab scrolled the page back to its top and took the switch away from the finger.
+
+Until 2026-12-25 a full-width card opened the tab with a sentence and five rows over the chart.
 
 Projected amounts are rounded to what an assumed rate can claim: the thousand from 100 000 €, the
 hundred from 10 000 €, the ten below (`projection-rounding.ts`). "About 475 633 €" read as a
@@ -351,8 +365,8 @@ comparing two curves did not mean reading through the other three, and a range h
 hide. The band is a wash of a lighter green fading downwards, with a fine edge on each side, and
 the reference line has no dot at rest (DESIGN.md "Charts"). What will have been paid in is a grey area under the curves, so
 the gap above it reads as growth; a rate the member types is a dashed ink line, applied as it is
-typed, its result written beside the field. The legend sits above the plot and names the band by
-its lowest and highest rates; the reference's rate is in the sentence, said once.
+typed, its result written beside the field. The legend sits above the plot and names the
+marks alone; the rates are behind the info icon of the projected amount.
 
 The chart is drawn like the home page's (`ValueChart`): the amounts on a right-hand axis, a solid
 grid, and a tooltip that gives the date, then the age on its own line, then one line per series.
@@ -364,7 +378,7 @@ legend under the plot.
 it. The previous ceiling rounded 641 k up to 800 k and left the top fifth of the chart empty.
 Years are labelled every two up to ten years, every five beyond (`projectionYearTicks`).
 
-The mix view stacks the tiers in steps of the same green ramp as the diversification slices,
+The mix view stacks the tiers in steps of the same green ramp as a fund's composition,
 spread over its length so neighbours stay apart, with a card-coloured edge between bands. On a
 phone, today's share moves under each tier's name so the horizon and the target stay on screen
 without a sideways scroll; a tier with no share target says so in words.
@@ -523,9 +537,9 @@ after.
   age on that date, and falls back to the date alone with no birth date or before the profile
   loads; `lib/utils.test.ts` covers `ageAt` itself (completed years, the birthday turning over,
   timezone independence, malformed input, a negative age)
-- `ProjectionSection.test.tsx` — the sentence on the reference to the thousand, the range from
-  the lowest to the highest scenario, the starting point and what it leaves out, the scenarios'
-  rates from the payload, one curve and one range in the legend, the horizon switch, a custom
+- `ProjectionSection.test.tsx` — the reference amount to the thousand, the range from the lowest
+  to the highest scenario, the payments to the euro, the starting point and what it leaves out, the
+  scenarios' rates from the payload, one curve and one range in the legend, the horizon switch, a custom
   rate applied as typed and refused out of range, the detected suggestion without a second empty
   link, an ended plan named instead of a new one offered, and **the mix renders when the API
   omits a null `targetPercent`** rather than sending it; `projection-rounding.test.ts`; `e2e/goals.spec.ts` — the two sections

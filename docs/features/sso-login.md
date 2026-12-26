@@ -1,6 +1,6 @@
 # Feature: SSO login (OIDC), alongside passwords
 
-> Last updated: 2026-12-17
+> Last updated: 2026-12-26
 
 ## Context
 
@@ -319,7 +319,8 @@ Frontend (`frontend/src/`):
   [ADR](../decisions/2026-11-04-sso-login-alongside-passwords.md#how-app-sessions-stay-bounded).
 - **Authorization Server tokens never become web cookies while SSO is on.** Refresh and the
   username change refuse to mint cookies from them, so an app token cannot outlive the window
-  through the web session.
+  through the web session. With or without SSO, `/oauth2/authorize` does not accept one as the
+  `access_token` cookie either: an app token cannot obtain the next one.
 - **`link` does not count as a sign-in.** A freshly linked identity has no `last_login_at`, so
   "turn off password login" stays disabled until it has signed in once.
 - **Back from the IdP restores the page from the bfcache.** Every "redirecting" state (login

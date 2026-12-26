@@ -66,7 +66,7 @@ initial setup.
 
 <p align="center">
   <img src="docs/screenshots/budget-recurring.png" alt="Budget page, Recurring tab, showing monthly recurring spending and income, the next 30 days and the list of subscriptions" width="49%">
-  <img src="docs/screenshots/analysis-diversification.png" alt="Analysis page, Diversification tab in the compartments view, showing sector and geographic treemaps" width="49%">
+  <img src="docs/screenshots/analysis-diversification.png" alt="Analysis page, Diversification tab, showing a score and the largest slices for sectors and for regions" width="49%">
 </p>
 
 <p align="center"><sub>The dashboard, then the recurring payments in the Budget page and the diversification by sector and region in the Analysis page. Taken in demo mode: every figure is fictional. The interface is shown in French and is also available in English, German and Spanish.</sub></p>

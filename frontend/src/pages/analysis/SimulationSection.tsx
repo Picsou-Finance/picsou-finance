@@ -5,12 +5,12 @@ import { Badge } from '@astryxdesign/core/Badge'
 import { Banner } from '@astryxdesign/core/Banner'
 import { Button } from '@astryxdesign/core/Button'
 import { Card } from '@astryxdesign/core/Card'
+import { ProgressBar } from '@astryxdesign/core/ProgressBar'
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl'
 import { Selector, type SelectorOptionType } from '@astryxdesign/core/Selector'
 import { Skeleton } from '@astryxdesign/core/Skeleton'
 import { Text } from '@astryxdesign/core/Text'
 import { CardHeader } from '@/components/shared/CardHeader'
-import { FactRow, FactTable } from '@/components/shared/FactTable'
 import { ErrorState } from '@/components/shared/ErrorState'
 import { useAllocationTargets, useProjection } from '@/features/analysis/hooks'
 import { useDashboard } from '@/features/dashboard/hooks'
@@ -36,6 +36,15 @@ import {
 import { CustomScenarioForm } from './CustomScenarioForm'
 
 const CUSTOM = 'custom'
+
+/**
+ * Presets whose name already says the whole shock ("Stocks down 20%"): what they do is not written
+ * again under the selector. "2008 financial crisis" needs it, and so does inflation, whose name
+ * does not say that cash is what loses.
+ */
+const NAMED_SHOCKS: ReadonlySet<string> = new Set(['equity20', 'equity35', 'equity50', 'cryptoCrash', 'incomeLoss'])
+
+const WHOLE = { maximumFractionDigits: 0 }
 
 type DetailView = 'class' | 'account'
 
@@ -90,67 +99,75 @@ interface ImpactRow {
 }
 
 /**
- * Today and after the shock, side by side. On a phone the "today" column folds under each name,
- * so the figure the scenario changes keeps its place without a sideways scroll. Only the change
- * takes a colour, through the same helper as every other gain or loss; a debt that does not move
- * stays in ink.
+ * One class or account after the shock, as a tier of the Balance tab: its amount over a bar, today's
+ * level marked on the same bar and the change under it. Only what moves carries a mark and a change;
+ * the change alone takes a colour, through the same helper as every other gain or loss.
+ *
+ * The bar works in shares of the scale, not in euros: Astryx copies its values into `aria-valuenow`
+ * and `aria-valuemax`, where privacy mode could not mask them.
  */
-function ImpactTable({ rows, nameHeader }: { rows: ImpactRow[]; nameHeader: string }) {
+function ImpactItem({ row, scaleEur }: { row: ImpactRow; scaleEur: number }) {
   const { t } = useTranslation()
   const money = useMoney()
-  const whole = (v: number) => money.amount(v, undefined, { maximumFractionDigits: 0 })
+  const whole = (v: number) => money.amount(v, undefined, WHOLE)
+  // A row that starts at zero (the expenses paid without income) is a change and nothing else: its
+  // own value takes the colour, and a line under it would only repeat it.
+  const isOnlyChange = row.beforeEur === 0
+  // In whole euros, as shown: a change of a few cents would print as "−0 €".
+  const change = isOnlyChange ? 0 : Math.round(row.afterEur - row.beforeEur)
+  const share = (v: number) => (v / scaleEur) * 100
+  // A debt has no bar: a length from zero can only draw what is owned.
+  const hasBar = row.afterEur >= 0
+  const hasMark = change !== 0 && hasBar && row.beforeEur > 0
+  const today = t('analysis.simulation.todayMark', { value: whole(row.beforeEur) })
 
   return (
-    <table className="w-full border-collapse">
-      <thead>
-        <tr>
-          <th scope="col" className="pb-2 text-left font-normal">
-            <Text type="supporting" color="secondary">{nameHeader}</Text>
-          </th>
-          <th scope="col" className="hidden whitespace-nowrap pb-2 pl-2 text-right font-normal sm:table-cell">
-            <Text type="supporting" color="secondary">{t('analysis.simulation.table.today')}</Text>
-          </th>
-          <th scope="col" className="whitespace-nowrap pb-2 pl-2 text-right font-normal">
-            <Text type="supporting" color="secondary">{t('analysis.simulation.table.after')}</Text>
-          </th>
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((row) => {
-          // In whole euros, as shown: a change of a few cents would print as "−0 €". A row that
-          // starts at zero (the expenses paid without income) would only repeat its own value.
-          const change = row.beforeEur === 0 ? 0 : Math.round(row.afterEur - row.beforeEur)
-          return (
-            <tr key={row.key} className="border-t border-border">
-              <th scope="row" className="py-2 pr-2 text-left align-top font-normal">
-                <span className="flex flex-col">
-                  <Text>{row.label}</Text>
-                  <Text type="supporting" color="secondary" hasTabularNumbers className="sm:hidden">
-                    {t('analysis.simulation.table.todayValue', { value: whole(row.beforeEur) })}
-                  </Text>
-                </span>
-              </th>
-              <td className="hidden py-2 pl-2 text-right align-top sm:table-cell">
-                <Text color="secondary" hasTabularNumbers>{whole(row.beforeEur)}</Text>
-              </td>
-              <td className="py-2 pl-2 text-right align-top">
-                <span className="flex flex-col items-end">
-                  <Text weight="medium" hasTabularNumbers>{whole(row.afterEur)}</Text>
-                  {change !== 0 && (
-                    <Text type="supporting" hasTabularNumbers>
-                      <span className={signedAmountClass(change)}>
-                        {change > 0 ? '+' : ''}
-                        {whole(change)}
-                      </span>
-                    </Text>
-                  )}
-                </span>
-              </td>
-            </tr>
-          )
-        })}
-      </tbody>
-    </table>
+    <li className="flex flex-col gap-2 border-b border-border py-3.5 first:pt-0 last:border-b-0 last:pb-0">
+      <div className="flex items-baseline justify-between gap-3">
+        <Text weight="medium" className="min-w-0 [overflow-wrap:anywhere]">{row.label}</Text>
+        <Text weight="semibold" hasTabularNumbers className="shrink-0">
+          <span className={isOnlyChange ? signedAmountClass(row.afterEur) : undefined}>{whole(row.afterEur)}</span>
+        </Text>
+      </div>
+      {hasBar && (
+        <ProgressBar
+          label={t('analysis.simulation.rowBar', { label: row.label })}
+          isLabelHidden
+          value={share(row.afterEur)}
+          // Read out instead of the share, which is of an internal scale.
+          formatValueLabel={() => whole(row.afterEur)}
+          marks={hasMark ? [{ value: share(row.beforeEur), label: today }] : undefined}
+        />
+      )}
+      {/* A home worth less than its loan after the shock: no bar left to mark, so it is written. */}
+      {change !== 0 && !hasMark && (
+        <Text type="supporting" color="secondary" hasTabularNumbers>{today}</Text>
+      )}
+      {change !== 0 && (
+        <Text type="supporting" hasTabularNumbers>
+          <span className={signedAmountClass(change)}>
+            {change > 0 ? '+' : ''}
+            {whole(change)}
+          </span>
+        </Text>
+      )}
+    </li>
+  )
+}
+
+function ImpactList({ rows }: { rows: ImpactRow[] }) {
+  // One scale for every bar, so they compare. A little over the largest amount: a mark at the very
+  // end of the track would stick out of its rounded edge.
+  const scaleEur = 1.02 * Math.max(1, ...rows.flatMap((row) => [row.beforeEur, row.afterEur]))
+  return (
+    <ul className="flex flex-col">
+      {rows
+        // A class the member does not hold is nothing before and nothing after.
+        .filter((row) => Math.round(row.beforeEur) !== 0 || Math.round(row.afterEur) !== 0)
+        .map((row) => (
+          <ImpactItem key={row.key} row={row} scaleEur={scaleEur} />
+        ))}
+    </ul>
   )
 }
 
@@ -181,39 +198,34 @@ function GoalsCard({ goals }: { goals: GoalImpact[] }) {
   return (
     <Card padding={5}>
       <CardHeader title={t('analysis.simulation.goals')} />
-      {goals.length === 0 ? (
-        <Text color="secondary">{t('analysis.simulation.noGoals')}</Text>
-      ) : (
-        <ul className="flex flex-col">
-          {goals.map((goal) => (
-            <li
-              key={goal.goalId}
-              className="flex flex-col gap-1 border-b border-border py-3 first:pt-0 last:border-b-0 last:pb-0"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-                <Text weight="medium" className="min-w-0">{goal.name}</Text>
-                {/* A goal pushed back is a delay to watch, not a failure: the warning badge, the theme's
-                    grey under the One Voice rule, never red. */}
-                {goal.slipMonths != null && goal.slipMonths > 0 && (
-                  <Badge variant="warning" label={t('analysis.simulation.slip', { count: goal.slipMonths })} />
-                )}
-              </div>
-              <Text color="secondary">{goalSentence(goal, t, month)}</Text>
-            </li>
-          ))}
-        </ul>
-      )}
+      <ul className="flex flex-col">
+        {goals.map((goal) => (
+          <li
+            key={goal.goalId}
+            className="flex flex-col gap-1 border-b border-border py-3 first:pt-0 last:border-b-0 last:pb-0"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+              <Text weight="medium" className="min-w-0">{goal.name}</Text>
+              {/* A goal pushed back is a delay to watch, not a failure: the warning badge, the theme's
+                  grey under the One Voice rule, never red. */}
+              {goal.slipMonths != null && goal.slipMonths > 0 && (
+                <Badge variant="warning" label={t('analysis.simulation.slip', { count: goal.slipMonths })} />
+              )}
+            </div>
+            <Text color="secondary">{goalSentence(goal, t, month)}</Text>
+          </li>
+        ))}
+      </ul>
     </Card>
   )
 }
 
 /**
- * The answer as a table: the net worth today, after the shock with the change under it, then how
- * long it would take to come back. It used to be two sentences, the figures buried in them. The
- * savings and the return the duration rests on sit behind the info icon of its row, so neither is
- * hidden and neither crowds the figures.
+ * The answer, shaped like the Balance tab's cards: the net worth after the shock, how much of it is
+ * left, and how long it takes to come back. Today's net worth and what the duration rests on (the
+ * savings, the return, the months without income) are behind the info icon.
  */
-function Conclusion({
+function AfterCard({
   beforeEur,
   afterEur,
   result,
@@ -228,26 +240,13 @@ function Conclusion({
 }) {
   const { t } = useTranslation()
   const money = useMoney()
-  const whole = (v: number) => money.amount(v, undefined, { maximumFractionDigits: 0 })
+  const whole = (v: number) => money.amount(v, undefined, WHOLE)
   const change = Math.round(afterEur - beforeEur)
-
-  if (change === 0) {
-    return (
-      <Text type="large" weight="semibold" className="text-balance">
-        {t('analysis.simulation.unchanged', { amount: whole(beforeEur) })}
-      </Text>
-    )
-  }
-
-  const signedChange = `${change > 0 ? '+' : ''}${whole(change)}`
-  // A share of a net worth at or below zero says nothing: the change keeps the amount alone.
-  const changeText =
-    beforeEur > 0 ? `${signedChange} (${formatPercent((change / beforeEur) * 100, { signed: true })})` : signedChange
 
   const rate = formatPercent(assumptions.annualReturnPercent)
   const monthly = whole(assumptions.monthlySavingsEur)
   const recovery =
-    change > 0
+    change >= 0
       ? null
       : result.recoveryMonths == null
         ? t('analysis.simulation.recovery.never', { years: MAX_MONTHS / 12 })
@@ -261,37 +260,54 @@ function Conclusion({
                 duration: duration(result.recoveryMonths, t),
               })
             : t('analysis.simulation.recovery.savings', { monthly, rate, duration: duration(result.recoveryMonths, t) })
+  const help =
+    change === 0
+      ? undefined
+      : [t('analysis.simulation.todayHelp', { value: whole(beforeEur) }), recovery].filter(Boolean).join(' ')
 
   return (
-    <FactTable label={t('analysis.simulation.facts.label')}>
-      <FactRow id="before" label={t('analysis.simulation.facts.before')} value={whole(beforeEur)} />
-      <FactRow
-        id="after"
-        label={t('analysis.simulation.table.after')}
-        value={whole(afterEur)}
-        detail={<span className={signedAmountClass(change)}>{changeText}</span>}
-      />
-      {recovery && (
-        <FactRow
-          id="recovery"
-          label={t('analysis.simulation.facts.recovery')}
-          help={{ label: t('analysis.simulation.facts.recoveryHelpLabel'), content: recovery }}
-          value={
-            result.recoveryMonths == null
-              ? t('analysis.simulation.facts.never', { years: MAX_MONTHS / 12 })
-              : duration(result.recoveryMonths, t)
-          }
-        />
-      )}
-    </FactTable>
+    <Card padding={5}>
+      <CardHeader title={t('analysis.simulation.afterTitle')} help={help} />
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-baseline gap-x-2" data-fact="after">
+          <Text type="display-3" weight="semibold" hasTabularNumbers>{whole(afterEur)}</Text>
+          {change !== 0 && (
+            <Text hasTabularNumbers>
+              <span className={signedAmountClass(change)}>
+                {change > 0 ? '+' : ''}
+                {whole(change)}
+              </span>
+            </Text>
+          )}
+        </div>
+        {/* What is left of today's net worth: only a loss leaves a part of it, and a share of a net
+            worth at or below zero says nothing. */}
+        {change < 0 && beforeEur > 0 && (
+          <ProgressBar
+            label={t('analysis.simulation.keptBar')}
+            isLabelHidden
+            value={Math.max(0, (afterEur / beforeEur) * 100)}
+          />
+        )}
+        {change === 0 && (
+          <Text type="supporting" color="secondary">{t('analysis.simulation.unchanged')}</Text>
+        )}
+        {change < 0 && (
+          <Text type="supporting" color="secondary" data-fact="recovery">
+            {result.recoveryMonths == null
+              ? t('analysis.simulation.recoveryNever', { years: MAX_MONTHS / 12 })
+              : t('analysis.simulation.recoveryIn', { duration: duration(result.recoveryMonths, t) })}
+          </Text>
+        )}
+      </div>
+    </Card>
   )
 }
 
 /**
- * Analysis → Scénarios: a shock applied to today's figures, read as one sentence on the net worth
- * the dashboard shows, then each class and account before and after, then the savings goals it
- * pushes back. Nothing is written: every figure is computed in the browser from payloads the app
- * already loads.
+ * Analysis → Scénarios: a shock applied to today's figures. The scenario and its answer in one
+ * column, with the savings goals it pushes back; every class or account it touches beside them.
+ * Nothing is written: every figure is computed in the browser from payloads the app already loads.
  */
 export function SimulationSection({
   pyramid,
@@ -344,7 +360,7 @@ export function SimulationSection({
   // The scenario starts from the net worth the dashboard shows, not from the pyramid's total: the
   // pyramid leaves out other loans, cards and money lent to relatives, so the tab used to open on
   // a figure the member had never seen. A market shock does not move those, so they are carried
-  // over unchanged as a row of their own and both tables still add up to the sentence.
+  // over unchanged as a row of their own and both views still add up to the answer.
   const restEur = result && dashboard.data ? round2(dashboard.data.totalNetWorth - result.beforeEur) : 0
   const hasRest = Math.abs(restEur) >= 0.5
 
@@ -366,7 +382,16 @@ export function SimulationSection({
     { value: CUSTOM, label: t('analysis.simulation.presets.custom'), description: t('analysis.simulation.customDescription') },
   ]
 
-  const applied = active ? describeShocks(active.scenario, t, locale) : null
+  // Under the selector only when it adds to the name chosen above it. A custom scenario is the form
+  // below, already in the member's own figures; empty, it says what to do.
+  const applied =
+    active == null || NAMED_SHOCKS.has(presetId)
+      ? null
+      : describeShocks(active.scenario, t, locale)
+  const scenarioNote =
+    presetId === CUSTOM
+      ? active != null && applied == null && t('analysis.simulation.appliedNone')
+      : applied && capitalized(applied, locale)
 
   const rowsByClass: ImpactRow[] = result
     ? [
@@ -392,7 +417,7 @@ export function SimulationSection({
           afterEur: row.afterEur,
         })),
         ...(hasRest ? [{ key: 'rest', label: t('analysis.simulation.rows.rest'), beforeEur: restEur, afterEur: restEur }] : []),
-        // Last in both tables, so each one reads down to the sentence's total.
+        // Last in both views, so each one reads down to the total.
         ...(result.incomeLossEur > 0
           ? [{ key: 'incomeLoss', label: t('analysis.simulation.rows.incomeLoss'), beforeEur: 0, afterEur: -result.incomeLossEur }]
           : []),
@@ -402,11 +427,11 @@ export function SimulationSection({
   const showResult = !loading && failed.length === 0 && active != null && result != null && !expensesMissing
 
   return (
-    <div className="flex flex-col gap-4">
-      <Card padding={5}>
-        <div className="flex flex-col gap-4">
-          <div className="flex flex-col gap-2">
-            <div className="w-full sm:w-80">
+    <div className="grid items-start gap-4 lg:grid-cols-2">
+      <div className="flex min-w-0 flex-col gap-4">
+        <Card padding={5}>
+          <div className="flex flex-col gap-4">
+            <div className="flex flex-col gap-2">
               <Selector
                 label={t('analysis.simulation.title')}
                 options={options}
@@ -415,84 +440,69 @@ export function SimulationSection({
                 presentation="adaptive"
                 width="100%"
               />
+              {scenarioNote && <Text type="supporting" color="secondary" data-fact="shock">{scenarioNote}</Text>}
             </div>
-            {active && (
-              <Text color="secondary">
-                {applied
-                  ? t('analysis.simulation.applied', { shocks: applied })
-                  : t('analysis.simulation.appliedNone')}
-              </Text>
+
+            {presetId === CUSTOM && (
+              <div className="border-t border-border pt-4">
+                <CustomScenarioForm draft={draft} defaults={defaults} onChange={setDraft} />
+              </div>
             )}
+            {active == null && <Text color="secondary">{t('analysis.simulation.custom.invalid')}</Text>}
           </div>
+        </Card>
 
-          {presetId === CUSTOM && (
-            <div className="border-t border-border pt-4">
-              <CustomScenarioForm draft={draft} defaults={defaults} onChange={setDraft} />
-            </div>
-          )}
-
-          <div className="border-t border-border pt-4">
-            {loading ? (
-              <Skeleton height={56} />
-            ) : failed.length > 0 ? (
-              <ErrorState title={t('analysis.error')} onRetry={() => failed.forEach((q) => void q.refetch())} />
-            ) : active == null ? (
-              <Text color="secondary">{t('analysis.simulation.custom.invalid')}</Text>
-            ) : expensesMissing ? (
-              <Banner
-                status="info"
-                title={t('analysis.simulation.expensesMissing')}
-                endContent={
-                  onConfigureExpenses ? (
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      label={t('analysis.simulation.configureExpenses')}
-                      onClick={onConfigureExpenses}
-                    />
-                  ) : undefined
-                }
-              />
-            ) : (
-              result && (
-                <Conclusion
-                  beforeEur={result.beforeEur + restEur}
-                  afterEur={result.afterEur + restEur}
-                  result={result}
-                  scenario={active.scenario}
-                  assumptions={active.assumptions}
-                />
-              )
-            )}
-          </div>
-        </div>
-      </Card>
-
-      {showResult && (
-        <>
-          <Card padding={5}>
-            <CardHeader
-              title={t('analysis.simulation.detailTitle')}
-              actions={
-                <SegmentedControl
-                  label={t('analysis.simulation.detailView')}
-                  value={view}
-                  onChange={(value) => setView(value as DetailView)}
+        {loading && <Skeleton height={176} index={0} />}
+        {failed.length > 0 && !loading && (
+          <ErrorState title={t('analysis.error')} onRetry={() => failed.forEach((q) => void q.refetch())} />
+        )}
+        {!loading && failed.length === 0 && expensesMissing && (
+          <Banner
+            status="info"
+            title={t('analysis.simulation.expensesMissing')}
+            endContent={
+              onConfigureExpenses ? (
+                <Button
+                  variant="secondary"
                   size="sm"
-                >
-                  <SegmentedControlItem value="class" label={t('analysis.simulation.byClass')} />
-                  <SegmentedControlItem value="account" label={t('analysis.simulation.byAccount')} />
-                </SegmentedControl>
-              }
-            />
-            {view === 'class' ? (
-              <ImpactTable rows={rowsByClass} nameHeader={t('analysis.simulation.table.class')} />
-            ) : (
-              <ImpactTable rows={rowsByAccount} nameHeader={t('analysis.simulation.table.account')} />
-            )}
-          </Card>
-          <GoalsCard goals={result.goals} />
-        </>
+                  label={t('analysis.simulation.configureExpenses')}
+                  onClick={onConfigureExpenses}
+                />
+              ) : undefined
+            }
+          />
+        )}
+        {showResult && (
+          <AfterCard
+            beforeEur={result.beforeEur + restEur}
+            afterEur={result.afterEur + restEur}
+            result={result}
+            scenario={active.scenario}
+            assumptions={active.assumptions}
+          />
+        )}
+        {showResult && result.goals.length > 0 && <GoalsCard goals={result.goals} />}
+      </div>
+
+      {loading && <Skeleton height={336} index={1} />}
+      {showResult && (
+        <Card padding={5}>
+          <CardHeader
+            title={t('analysis.simulation.detailTitle')}
+            actions={
+              <SegmentedControl
+                label={t('analysis.simulation.detailView')}
+                value={view}
+                onChange={(value) => setView(value as DetailView)}
+                size="sm"
+              >
+                <SegmentedControlItem value="class" label={t('analysis.simulation.byClass')} />
+                <SegmentedControlItem value="account" label={t('analysis.simulation.byAccount')} />
+              </SegmentedControl>
+            }
+          />
+          <ImpactList rows={view === 'class' ? rowsByClass : rowsByAccount} />
+        </Card>
       )}
     </div>
   )

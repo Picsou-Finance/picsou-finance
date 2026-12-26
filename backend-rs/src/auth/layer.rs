@@ -13,7 +13,8 @@ use crate::AppState;
 use crate::auth::cookies::{self, Cookies};
 use crate::auth::jwt::TokenType;
 use crate::auth::{
-    AuthMethod, MCP_AUDIENCE, Principal, Role, SsoRevalidate, access_key, persistent, users,
+    AuthMethod, MCP_AUDIENCE, Principal, RestoredSession, Role, SsoRevalidate, access_key,
+    persistent, users,
 };
 use crate::error::{Problem, raw};
 use crate::http::client_ip::RequestOrigin;
@@ -201,6 +202,7 @@ async fn restore_from_persistent(
             .max(0);
         cookies.persistent(value, u64::try_from(remaining).unwrap_or(0));
     }
+    request.extensions_mut().insert(RestoredSession);
     Some(Principal::session(user))
 }
 

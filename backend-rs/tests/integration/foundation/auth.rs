@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use picsou::testing::{ADMIN_PASSWORD, ADMIN_USERNAME, TestApp};
+use picsou::testing::{ADMIN_PASSWORD, ADMIN_USERNAME, Client, TestApp};
 use reqwest::StatusCode;
 use serde_json::json;
 
@@ -620,6 +620,193 @@ async fn logout_and_refresh_require_matching_persistent_secret() {
         replay.post("/api/auth/refresh").send().await.status,
         StatusCode::UNAUTHORIZED
     );
+}
+
+/// Signs the admin in with "Remember me".
+async fn remembered_admin(app: &TestApp) -> Client {
+    let client = app.client();
+    let login = client
+        .post("/api/auth/login")
+        .json(&login_body(ADMIN_USERNAME, ADMIN_PASSWORD, true))
+        .send()
+        .await;
+    assert_eq!(login.status, StatusCode::OK);
+    client
+}
+
+/// A client that holds only the named cookies of `from`, as a copy of them would.
+fn copy_of(app: &TestApp, from: &Client, names: &[&str]) -> Client {
+    let copy = app.client();
+    for name in names {
+        copy.set_cookie(name, &from.cookie(name).unwrap());
+    }
+    copy
+}
+
+/// Revokes the only remembered device of the admin, from another browser.
+async fn revoke_the_device(app: &TestApp) {
+    let elsewhere = app.login_admin().await;
+    let sessions = elsewhere.get("/api/auth/sessions").send().await.json();
+    let sessions = sessions.as_array().unwrap();
+    assert_eq!(sessions.len(), 1);
+    let revoked = elsewhere
+        .delete(&format!("/api/auth/sessions/{}", sessions[0]["id"]))
+        .send()
+        .await;
+    assert_eq!(revoked.status, StatusCode::NO_CONTENT);
+}
+
+#[tokio::test]
+async fn a_refresh_without_the_persistent_cookie_stays_bound_to_the_device() {
+    let app = TestApp::with_admin().await;
+    let owner = remembered_admin(&app).await;
+    let series = decode_claims(&owner.cookie("refresh_token").unwrap())["sid"].clone();
+    let copy = copy_of(&app, &owner, &["refresh_token"]);
+
+    let refreshed = copy.post("/api/auth/refresh").send().await;
+    assert_eq!(refreshed.status, StatusCode::OK);
+    assert_eq!(
+        decode_claims(&copy.cookie("refresh_token").unwrap())["sid"],
+        series,
+        "the new refresh token names the same device"
+    );
+    assert!(
+        refreshed
+            .set_cookies()
+            .iter()
+            .all(|c| !c.contains("Max-Age")),
+        "without the persistent cookie the cookies end with the browser session"
+    );
+
+    revoke_the_device(&app).await;
+    let refused = copy.post("/api/auth/refresh").send().await;
+    assert_eq!(refused.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(refused.json()["detail"], "Session revoked");
+}
+
+#[tokio::test]
+async fn an_access_token_alone_never_starts_a_refresh_chain() {
+    let app = TestApp::with_admin().await;
+    let owner = remembered_admin(&app).await;
+    let copy = copy_of(&app, &owner, &["access_token"]);
+    revoke_the_device(&app).await;
+
+    let refused = copy.post("/api/auth/refresh").send().await;
+    assert_eq!(refused.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(refused.json()["detail"], "No refresh token");
+}
+
+#[tokio::test]
+async fn a_username_change_stays_bound_to_the_device() {
+    let app = TestApp::with_admin().await;
+    let owner = remembered_admin(&app).await;
+    let series = decode_claims(&owner.cookie("refresh_token").unwrap())["sid"].clone();
+    let rename = |client: &Client, name: &str| {
+        client
+            .patch("/api/auth/username")
+            .json(&json!({ "newUsername": name }))
+    };
+
+    let copy = copy_of(&app, &owner, &["access_token", "refresh_token"]);
+    let renamed = rename(&copy, "renamed").send().await;
+    assert_eq!(renamed.status, StatusCode::OK);
+    assert_eq!(
+        decode_claims(&copy.cookie("refresh_token").unwrap())["sid"],
+        series
+    );
+
+    // An access token alone may still rename, but it is given no new token to live on.
+    let access_only = copy_of(&app, &owner, &["access_token"]);
+    let renamed = rename(&access_only, ADMIN_USERNAME).send().await;
+    assert_eq!(renamed.status, StatusCode::OK);
+    assert!(renamed.set_cookies().is_empty());
+
+    revoke_the_device(&app).await;
+    let refused = rename(&copy, "renamed-again").send().await;
+    assert_eq!(refused.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(refused.json()["detail"], "Session revoked");
+    app.login_admin().await;
+}
+
+#[tokio::test]
+async fn logout_without_the_persistent_cookie_ends_the_device_session() {
+    let app = TestApp::with_admin().await;
+    let owner = remembered_admin(&app).await;
+    let copy = copy_of(&app, &owner, &["refresh_token"]);
+    owner.remove_cookie("persistent_token");
+
+    let out = owner.post("/api/auth/logout").send().await;
+    assert_eq!(out.status, StatusCode::NO_CONTENT);
+    assert_eq!(
+        copy.post("/api/auth/refresh").send().await.status,
+        StatusCode::UNAUTHORIZED
+    );
+}
+
+/// Drops the previous token at each rotation, as when the grace window has already ended.
+async fn end_the_grace_window_at_once(db: &picsou::db::Db) {
+    let trigger = if db.is_sqlite() {
+        "CREATE TRIGGER no_grace AFTER UPDATE OF token_hash ON persistent_session \
+         BEGIN UPDATE persistent_session SET previous_token_hash = NULL WHERE id = NEW.id; END;"
+    } else {
+        "CREATE FUNCTION no_grace() RETURNS trigger LANGUAGE plpgsql AS \
+         $$ BEGIN NEW.previous_token_hash := NULL; RETURN NEW; END $$; \
+         CREATE TRIGGER no_grace BEFORE UPDATE OF token_hash ON persistent_session \
+         FOR EACH ROW EXECUTE FUNCTION no_grace();"
+    };
+    db.execute_batch(trigger).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_restored_device_stays_signed_in_without_a_grace_window() {
+    let app = TestApp::with_admin().await;
+    let device = remembered_admin(&app).await;
+    end_the_grace_window_at_once(&app.state.db).await;
+    for _ in 0..2 {
+        device.remove_cookie("access_token");
+        device.remove_cookie("refresh_token");
+        let restored = device.post("/api/auth/refresh").send().await;
+        assert_eq!(restored.status, StatusCode::OK, "{}", restored.text());
+        assert!(decode_claims(&device.cookie("refresh_token").unwrap())["sid"].is_string());
+    }
+    let sessions = device.get("/api/auth/sessions").send().await;
+    assert_eq!(sessions.status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn a_refresh_token_of_another_member_proves_nothing() {
+    let app = TestApp::with_admin().await;
+    app.create_member("other", "other-password").await;
+    let owner = remembered_admin(&app).await;
+    let mixed = copy_of(&app, &owner, &["refresh_token"]);
+    let other = app.login("other", "other-password").await;
+    mixed.set_cookie("access_token", &other.cookie("access_token").unwrap());
+
+    let renamed = mixed
+        .patch("/api/auth/username")
+        .json(&json!({"newUsername": "other-renamed"}))
+        .send()
+        .await;
+    assert_eq!(renamed.status, StatusCode::OK);
+    assert!(renamed.set_cookies().is_empty());
+}
+
+#[tokio::test]
+async fn a_refresh_token_from_before_a_password_change_proves_nothing() {
+    let app = TestApp::with_admin().await;
+    let device = app.login_admin().await;
+    let stale = device.cookie("refresh_token").unwrap();
+    let changed = device
+        .post("/api/auth/change-password")
+        .json(&json!({"currentPassword": ADMIN_PASSWORD, "newPassword": "a-new-password"}))
+        .send()
+        .await;
+    assert_eq!(changed.status, StatusCode::OK);
+
+    // Next to a valid access token, which alone gives no new session.
+    device.set_cookie("refresh_token", &stale);
+    let refused = device.post("/api/auth/refresh").send().await;
+    assert_eq!(refused.status, StatusCode::UNAUTHORIZED);
 }
 
 #[tokio::test]
