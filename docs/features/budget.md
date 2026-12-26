@@ -564,7 +564,19 @@ silently**, with a safety net so silent ≠ unexplained.
   `analyse(transactions)` then scores a `Candidate`:
   `confidence = 0.45·regularity + 0.35·amountStability + 0.20·volume`. Amounts are classified
   `FIXED` (≤ 0.15 spread) / `VARIABLE` (≤ 0.40) / `UNSTABLE` (rejected). A series **auto-confirms**
-  only with **≥ 3 occurrences, regular intervals, FIXED amount, and confidence ≥ 0.80**. `assign`
+  only with **≥ 3 occurrences, regular intervals, FIXED amount, and confidence ≥ 0.80**.
+  What is not regular that way gets a second look, with a `Latitude`:
+  - **Income** (every payment comes in, none is an internal transfer, or the member follows the
+    series): regular by its dates alone, whatever its amounts. A wage follows the hours worked. It is
+    `VARIABLE`, so it waits for the member's word, and its moving median makes no price step.
+  - **Followed** (an expense of a `CONFIRMED` series): one odd amount among the last four does not
+    end it. Other expenses keep the 40% limit, or the weekly shopping would look like a subscription.
+  - Both may miss one payment, and have a few extra ones (`without_extras`: one in five at most),
+    such as a bonus the employer pays apart. An extra payment is not linked to the series.
+
+  These come after the others, so they never take the name of a series regular on its own, and are
+  never confirmed silently.
+  `assign`
   gives each group its existing series: the one its payments are already linked to, else the one
   with its label and direction, case-insensitively (`recurring::by_label` /
   `(member_id, lower(label))`), or the one with its label in the other direction, when it was typed
@@ -584,6 +596,14 @@ silently**, with a safety net so silent ≠ unexplained.
   `upsert` **never resurrects an `IGNORED` series**, auto-confirms only what is still `SUGGESTED`,
   and on a price step stamps `previous_amount` + `price_changed_at`, while linking every grouped row
   via `transaction.recurring_series_id`.
+- **Due date and margin** — `next_due` asks each of the last five payments where the next one falls if
+  it keeps its day, and takes the latest day that two of them share, give or take 2. A wage paid early
+  before a holiday so leaves the next one on its usual day, while a new day counts from its second
+  payment on. Without a shared day, it is one period after the last payment. When the member typed the
+  due date and the payment came that day, their day stands. The margin (`due_margin_days`, V185,
+  SQLite V32) is how far those payments fell from the due date, up to 30% of the period: nothing is
+  set by country, employer or day of the month. Until it has passed, the series is not `LATE`, the row
+  reads "Expected since …", and the calendar counts the payment today instead of one period later.
 - **Price-change detection** — `isPriceChange(prev, curr)` fires only on a step that is **both**
   ≥ 0.01 absolute **and** > 5% relative, so cent-level drift on a "fixed" subscription stays quiet.
 - **Runtime status is computed, never stored** — `recurring_status` is a native PG enum
@@ -606,7 +626,8 @@ silently**, with a safety net so silent ≠ unexplained.
   detect/confirm/ignore/CRUD.
 - **Frontend**: the web page no longer shows the activity feed; what it said is on the rows
   themselves (`RecurringRow`). Since the 2026-12-17 design pass a row says one thing under its
-  name, when it is next due: a date, "In 3 days", "Late since …" or "Inactive since …". Its amounts
+  name, when it is next due: a date, "In 3 days", "Expected since …", "Late since …" or "Not seen
+  since …". Its amounts
   sit in one column at the end, the cadence under the amount only when it is not monthly; the range
   of a variable amount and the bank's leftover wording are behind an info icon beside it, and a
   price step is an arrow beside the amount whose tooltip reads "Went from 10.99 € to 13.49 € on
@@ -821,7 +842,8 @@ Enable Banking sync ─▶ SyncService.fetchTransactions ─▶ dedup ─▶ per
   view. Summing `currentBalance` directly mixed currencies, coin quantities and stale holding
   totals.
 - The cycle is **not** the calendar month; `cycleStartDay` 28 clamps to a short month's last day.
-- Recurring detection needs **≥3 regular occurrences** with a stable amount; auto-confirm
+- Recurring detection needs **≥3 regular occurrences** with a stable amount, or an income of any
+  amount; auto-confirm
   additionally requires a **FIXED** amount class and **confidence ≥ 0.80**. Identity resolves
   `merchant_label` → `counterparty` → `merchants::normalize(None, Some(&tx.description))`, then
   joins the identities of one payee that differ only by their references. Series are deduped
