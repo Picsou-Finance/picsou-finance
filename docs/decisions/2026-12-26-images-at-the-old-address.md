@@ -22,10 +22,12 @@ installs would stay on 1.3.17 with no error: `docker compose pull` succeeds and 
 2. **`old-address.yml` copies to `ghcr.io/cloeille/…`** after the CI run of a version tag, after each
    **Publish nightly**, and by hand. `old_address.py` compares the two addresses and copies the tags that
    differ, for the app, the demo, every connector, the shared bases and the Helm chart. It deletes nothing.
-   A version is copied for all its images or for none, since the app and its connectors must match. The list
-   of images comes from the commit the version was built from: `main` may have gained or lost a connector.
-3. **It copies what an install names**: versions, release lines, `latest`, `stable` and `nightly`. The
-   `sha-<short>` images, the layer caches and the chart's pre-releases of `main` stay at the new address.
+   The app and its connectors must match, so `latest`, `stable`, a release line or `nightly` moves only once all
+   the images it names are at the old address. The list of images comes from the commit they were built from:
+   `main` may have gained or lost a connector.
+3. **It copies what an install names**: versions, release lines, `latest`, `stable` and `nightly`, the last one
+   with the `sha-<short>` tag of its commit. The other `sha-<short>` images, the layer caches and the chart's
+   pre-releases of `main` stay at the new address.
 4. **Writing uses the `OLD_GHCR_TOKEN` secret**, a classic token of the account that owns the old packages, with
    the `write:packages` scope alone. A missing or expired token fails the run at the sign-in, before any copy.
 5. **A version's chart is copied last, and only when all its images were.** It names the images of the new address.
@@ -69,6 +71,8 @@ public gives that.
   builds the desktop apps, about 30 minutes.
 - An image that nobody can pull holds back its whole version at the old address. Installs there stay on the
   version before, which works, until the cause is fixed and the copy runs again.
+- A registry moves one tag at a time. If GHCR fails between two images while `latest` moves, the old address
+  serves two versions until the copy runs again. The run is red, and every image of the version is already there.
 - One personal token has to be renewed when it expires.
 - `sha-<short>` images and the chart's `--devel` channel no longer move at the old address. An install that
   follows them has to change its address: the changelog says so.
