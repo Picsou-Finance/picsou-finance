@@ -3132,30 +3132,28 @@
   "telemetry": {
     "consent": {
       "title": "Picsou verbessern helfen?",
-      "intro": "Teile anonyme Absturzberichte und Nutzungszähler mit den Picsou-Entwicklern. Das ist freiwillig, gilt für die ganze Installation und lässt sich jederzeit unter Einstellungen, Bereich & System ändern.",
+      "intro": "Teile anonyme Absturzberichte und Nutzungszähler mit den Picsou-Entwicklern. Das ist freiwillig, gilt für die ganze Installation und lässt sich jederzeit unter Einstellungen, Diagnose ändern.",
       "collectedTitle": "Was geteilt wird",
       "collected1": "Technische Fehlerberichte (Fehlertyp und Codestelle, niemals Fehlermeldungen)",
       "collected2": "Welche Seiten geöffnet werden (nur Seitenvorlage, z. B. /accounts/:id)",
       "collected3": "Welche Funktionen genutzt werden (z. B. eine Synchronisierung wurde gestartet), ohne Details",
       "neverTitle": "Was nie geteilt wird",
       "never1": "Konten, Kontostände, Transaktionen, Beträge oder IBANs",
-      "never2": "Namen, E-Mail-Adressen oder Benutzernamen",
+      "never2": "Namen, E-Mail-Adressen, Benutzernamen oder IP-Adressen",
       "never3": "Jegliche Kennung von Benutzer, Gerät oder Sitzung",
-      "tunnel": "Berichte laufen über deinen eigenen Picsou-Server, der sie vor der Weiterleitung erneut bereinigt. Deine IP-Adresse steht nicht darin.",
-      "tunnelDesktop": "Berichte werden vor dem Versand auf deinem Gerät bereinigt. Deine IP-Adresse steht nicht darin.",
+      "tunnel": "Berichte laufen über deinen eigenen Picsou-Server, der sie vor der Weiterleitung erneut bereinigt.",
+      "tunnelDesktop": "Berichte werden vor dem Versand lokal auf deinem Gerät bereinigt.",
       "enable": "Aktivieren",
       "decline": "Nein danke",
       "error": "Deine Auswahl konnte nicht gespeichert werden. Bitte versuche es erneut."
     },
-    "choice": {
-      "hint": "Sie helfen, Abstürze zu beheben. Niemals deine Konten, deine Beträge oder dein Name. Du kannst es jederzeit unter Einstellungen, Bereich & System beenden.",
-      "details": "Ansehen, was geteilt wird"
-    },
     "section": {
       "title": "Hilf, Picsou zu verbessern",
-      "description": "Anonyme Absturzberichte und Nutzungszähler, die an die Picsou-Entwickler gehen, solange die Option eingeschaltet ist.",
+      "description": "Anonyme Absturzberichte und Nutzungszähler, die an die Picsou-Entwickler gehen, wenn du zustimmst. Anfangs ist es aus.",
       "toggle": "Anonyme Berichte teilen",
       "toggleHint": "Gilt für die ganze Installation. Du kannst es jederzeit beenden.",
+      "unavailable": "Nicht verfügbar: Für diese Installation ist kein Berichtsserver eingerichtet.",
+      "privacy": "Gesendet werden nur technische Fehlerberichte, Seitenadressmuster (wie /accounts/:id) und Funktionsnamen. Keine Finanz- oder personenbezogenen Daten, keine Kennung: Berichte werden in deinem Browser und danach noch einmal auf deinem Server bereinigt.",
       "error": "Die Einstellung konnte nicht geändert werden."
     }
   },
