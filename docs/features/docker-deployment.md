@@ -1,6 +1,6 @@
 # Feature: Docker deployment
 
-> Last updated: 2026-12-23
+> Last updated: 2026-12-26
 
 ## Context
 
@@ -741,6 +741,23 @@ Tag scheme:
   `:latest` an image with fewer migrations than their database already ran (#553).
 - feature-branch pushes no longer publish an image (open a PR to run CI; build
   locally if you need a one-off image)
+
+### Two addresses since the move
+
+The repository moved to the `Picsou-Finance` organization on 2026-12-26. CI now publishes to
+`ghcr.io/picsou-finance/picsou-finance`, and GHCR does not redirect the old name. So
+`.github/workflows/old-address.yml` copies each release and each nightly to `ghcr.io/cloeille/picsou-finance`, with the same digests, and an install
+that names the old address keeps updating with nothing to change
+([why](../decisions/2026-12-26-images-at-the-old-address.md)).
+
+The copy starts when the CI run of a version tag or a **Publish nightly** run ends. It needs the repository secret
+`OLD_GHCR_TOKEN`: a classic personal access token of the account that owns the old packages, with the
+`write:packages` scope alone. If a run is red, its log names each package that is out of date. Fix the cause,
+then start **Actions > Copy images to the old address > Run workflow**: it copies only what is missing.
+
+A package is private when it is first published, at either address. The copy reads the new address without
+signing in, so it fails on a package that was left private there. It cannot see the visibility of the old
+address: when a new connector ships, check that its package is public there too.
 
 ### Upgrading a 1.0.x database to 1.1.0
 
