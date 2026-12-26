@@ -4536,6 +4536,7 @@
       "expensesPerMonth": "Ausgaben pro Monat",
       "incomePerMonth": "Einnahmen pro Monat",
       "lateSince": "Überfällig seit {{date}}",
+      "awaitedSince": "Erwartet seit {{date}}",
       "staleSince": "Seit {{date}} nicht mehr gesehen",
       "aboutSeries": "Zu {{name}}",
       "upcomingTotal": "Summe bis {{date}}",
