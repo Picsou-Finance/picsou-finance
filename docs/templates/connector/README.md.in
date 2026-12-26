@@ -76,10 +76,13 @@ export const @id@Api = sidecarApi<@type@SessionStatus, @type@AuthInitResponse>('
 
 // SyncAllModal.tsx — also add the icon
 useSidecarRow('@id@', '@label@'),
+
+// components/sync/connector-panels.ts, inside CONNECTOR_PANELS
+'@slug@': @type@Panel,
 ```
 
 Move the pair in `frontend/` to `frontend/src/components/sync/@key@/`.
-Mount `@type@Panel` on the sync tab and in Add account. Provide the
+Mount `@type@Panel` on the sync tab. Provide the
 `sync.@id@` translations in all four languages. Verify that every supported
 error has an explanation, a next action and an allowlisted technical code.
 Run the generated panel test and the SyncAllModal tests. Check a failed

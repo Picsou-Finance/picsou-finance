@@ -144,7 +144,7 @@ Frontend (`bunx vitest run`, `bun run test:e2e`):
   connection's sync fails, the refused-token state and its replace form, and the translated
   error codes; `WiseTab.test.tsx`
 - `SyncAllModal.test.tsx`, `AddAccountModal.test.tsx` — the Wise Jars row (a refused token opens
-  the tab instead of syncing) and the add-account entry
+  its form in the dialog instead of syncing) and the add-account entry
 - `BankSyncTab.test.tsx` — the hint under a Wise connection, its button, the connected and failed
   wordings, no Wise status request when no Wise connection exists, and the four-locale guard
   ensuring the Wise Jars hints and connector copy warn against double counting with Enable Banking
