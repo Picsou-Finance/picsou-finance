@@ -82,6 +82,12 @@ Documentation lives in `docs/` and is written in **English**:
   [`docs/templates/DECISION.md`](docs/templates/DECISION.md)).
 - Commit docs updates together with the related code.
 
+The front page is the exception: it exists in English, French, German and Spanish. Change the four
+`README*.md` together, a convention test compares their headings, lists and links. Details belong in
+[`docs/INSTALL.md`](docs/INSTALL.md), in English only. `make readme-screenshots` retakes their images
+from the demo, whose figures are fictional: run it when a page they show changes, and never replace
+one with a capture of a real instance.
+
 ## Releases
 
 `main` is the development branch. Every pull request branches from `main` and targets `main`.
