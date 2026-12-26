@@ -286,7 +286,7 @@ export function GoalDetailPage({ initialSection = 'overview' }: { initialSection
             ) : (
               <SavingsGoalSummary goal={goal} today={today} />
             )}
-            {outlookText && <Text color="secondary" className="mt-0.5">{outlookText}</Text>}
+            {outlookText && <Text color="secondary" className="mt-4">{outlookText}</Text>}
             {!isRecurring && <IncludedAccounts goal={goal} />}
           </div>
           <div className="min-w-0">{chart}</div>

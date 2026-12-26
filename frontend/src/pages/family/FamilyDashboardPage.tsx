@@ -13,6 +13,7 @@ import { useMoney } from '@/hooks/use-money'
 import { CardHeader } from '@/components/shared/CardHeader'
 import { PageHeader } from '@/components/shared/PageHeader'
 import { ErrorState } from '@/components/shared/ErrorState'
+import { FactRow, FactTable } from '@/components/shared/FactTable'
 import { useFamilyDashboard } from '@/features/family/hooks'
 import type { SharedAccountInfo, SharedGoalInfo } from '@/features/family/api'
 import { accountTypeLabelKey } from '@/lib/constants'
@@ -192,16 +193,11 @@ function SharedGoalCard({ goal }: { goal: SharedGoalInfo }) {
           </div>
         </div>
         {showsContributions && (
-          <div className="flex flex-col gap-1.5 border-t border-border pt-3">
-            <Text type="label" color="secondary">{t('family.dashboard.contributions')}</Text>
-            <dl className="flex flex-col gap-1">
-              {goal.contributions.map((c) => (
-                <div key={c.memberName} className="flex items-baseline justify-between gap-3">
-                  <dt className="min-w-0 break-words"><Text>{c.memberName}</Text></dt>
-                  <dd><Text weight="medium" hasTabularNumbers className="whitespace-nowrap">{whole(c.amount)}</Text></dd>
-                </div>
-              ))}
-            </dl>
+          <div className="flex flex-col gap-3 border-t border-border pt-4">
+            <Text weight="medium">{t('family.dashboard.contributions')}</Text>
+            <FactTable label={t('family.dashboard.contributions')}>
+              {goal.contributions.map((c) => <FactRow key={c.memberName} label={c.memberName} value={whole(c.amount)} />)}
+            </FactTable>
           </div>
         )}
       </div>

@@ -1,6 +1,6 @@
 # Feature: Real estate valuation
 
-> Last updated: 2026-12-22
+> Last updated: 2026-12-26
 
 ## Context
 
@@ -108,9 +108,8 @@ the account's type or currency deletes and redraws it (none for another type, or
   base, proxied through the backend; picking a suggestion fills the street alone, the postcode
   and the town (`streetOf` strips them from the BAN label, which carries all three)
 - `components/property/PropertyValuationCard.tsx` — how the value is obtained (manual, "not
-  estimated yet" with an "Estimate" button, or the last estimate's date and confidence, one a
-  line),
-  "Re-estimate", then the new estimate in the same table, one fact a line (estimate, range, price
+  estimated yet" with an "Estimate" button, or the last estimate's date and confidence, each in its
+  cell), "Re-estimate", then the new estimate in the same cells (`FactTable`: estimate, range, price
   per m², sample, source year, scale); an estimate the server applied is announced in a notice,
   not shown again under the page's figure
 - `components/property/PropertyFinancingCard.tsx` — the linked loans, each a link, its lender and

@@ -11,6 +11,7 @@ import { CardTitleRow } from '@/components/shared/CardTitleRow'
 import { CashflowSankey } from '@/components/shared/CashflowSankey'
 import { CurrencyDisplay } from '@/components/shared/CurrencyDisplay'
 import { ErrorState } from '@/components/shared/ErrorState'
+import { FactRow, FactTable } from '@/components/shared/FactTable'
 import { flowWithoutTransfers, hasTransferMovements } from '@/components/shared/flow-utils'
 import { useCashflowFlow, useSpendingByCategory } from '@/features/budget/hooks'
 import type { CashflowPeriod, CashflowFlowResponse, CategorySpend } from '@/types/api'
@@ -48,18 +49,17 @@ function YearSummary({ flow }: { flow: CashflowFlowResponse }) {
     { key: 'net', label: t('budget.cashflow.net'), value: flow.net, signed: true },
   ]
   return (
-    <dl className="flex flex-wrap gap-x-6 gap-y-1">
+    // A row of the wrapping line it sits on: without a basis, a container query has no width to read.
+    <FactTable className="min-w-0 flex-[1_1_20rem]">
       {parts.map((part) => (
-        <div key={part.key} className="flex items-baseline gap-1.5">
-          <dt><Text type="supporting" color="secondary">{part.label}</Text></dt>
-          <dd>
-            <Text weight="medium" hasTabularNumbers>
-              <CurrencyDisplay value={part.value} showSign={part.signed} colorBySign={part.signed ? 'inflow' : undefined} className="whitespace-nowrap" />
-            </Text>
-          </dd>
-        </div>
+        <FactRow
+          key={part.key}
+          id={part.key}
+          label={part.label}
+          value={<CurrencyDisplay value={part.value} showSign={part.signed} colorBySign={part.signed ? 'inflow' : undefined} className="whitespace-nowrap" />}
+        />
       ))}
-    </dl>
+    </FactTable>
   )
 }
 
