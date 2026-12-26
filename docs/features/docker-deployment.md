@@ -415,13 +415,13 @@ moment setup completes:
 | Order | Result |
 |---|---|
 | TLS on **before** the wizard | Everything derives to `https://…` on its own. Zero manual configuration |
-| TLS on **after** the wizard | Three rows still hold the HTTP values, and `.env` cannot override them — they must be corrected via Admin → Integrations and Admin → Security |
+| TLS on **after** the wizard | Three rows still hold the HTTP values, and `.env` cannot override them — they must be corrected in Settings → Banks & Integrations and in Settings → Members & Access |
 
 Concretely, an install set up over HTTP leaves rows like
 `enablebanking.redirect-uri = http://localhost:8080/sync/callback` and
 `cors.allowed-origins = http://localhost:8080,…`, plus `app.secure-cookies = false`. The operator
 symptom is a `REDIRECT_URI_NOT_ALLOWED` that "ignores" the corrected `ENABLEBANKING_REDIRECT_URI`
-in `.env`. README step 3f documents the recovery path.
+in `.env`. The [installation guide](../INSTALL.md#add-https-to-an-install-already-set-up) documents the recovery path.
 
 ### HSTS is opt-in (`HSTS_ENABLED`, default off)
 

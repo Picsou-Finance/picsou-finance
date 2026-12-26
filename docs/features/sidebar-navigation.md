@@ -128,7 +128,7 @@ a fresh prompt. Reloading the page allows a new prompt.
 If the prompt expires or the browser offers none, `InstallPicsouButton.tsx` shows instructions
 for Safari, Edge, or Chrome. An insecure context shows the HTTPS requirement instead.
 
-The [installation guide](../../README.md#install-the-web-app-on-iphone-or-windows) covers server
+The [installation guide](../INSTALL.md#install-the-web-app-on-a-phone-or-a-computer) covers server
 access. The installed web app still connects to that server.
 
 ### First visit to a page
