@@ -1,6 +1,6 @@
 # Feature: Crypto Tracking
 
-> Last updated: 2026-11-24
+> Last updated: 2026-12-26
 
 ## Context
 
@@ -45,8 +45,8 @@ address is sent without the spaces or line break a paste brings.
 
 ### Kraken adapter
 
-`Kraken` (`backend-rs/src/sync/exchanges/kraken.rs`) calls `POST /0/private/Balance` with a form
-body `nonce=<epoch ms>` and the headers `API-Key` and `API-Sign`: base64 of HMAC-SHA512, keyed by
+`Kraken` (`backend-rs/src/sync/exchanges/kraken.rs`) calls `POST /0/private/Balance`, then
+`POST /0/private/Earn/Allocations` for the vaults, each with a form body `nonce=<epoch ms>` and the headers `API-Key` and `API-Sign`: base64 of HMAC-SHA512, keyed by
 the base64-decoded secret, over the URI path followed by the SHA-256 of nonce + body. The key needs
 the **Query Funds** permission only. A secret that is not base64 is refused before any call.
 
@@ -54,13 +54,39 @@ Kraken answers HTTP 200 with an `error` array. `EAPI:Invalid key`, `EAPI:Invalid
 `EGeneral:Permission denied` read as a rejected key, shown to the user with the permission to
 check; any other error, a missing `result` or an amount that is not a number fails the sync.
 
-`Balance` lists spot and earn balances under one map. Legacy codes are renamed (`XXBT` and `XBT`
+`Balance` lists spot, staking and Auto Earn balances under one map. Legacy codes are renamed (`XXBT` and `XBT`
 to `BTC`, `XETH` and `ETH2` to `ETH`, `XXDG` to `DOGE`, `ZEUR` to `EUR`...). A suffixed key (`DOT.S`,
 `KSM.P`, `XBT.M`, `SOL.B`, `USDC.F`) is a `STAKING` position of its base asset, summed per asset;
 `.HOLD` stays `SPOT`. Any other suffix (`.T`, Kraken's tokenized assets) is skipped with a warning
 in the log: it is not a crypto position, and failing the sync for it would hide the rest. Tests point `KRAKEN_BASE_URL` at a stub, like `BINANCE_BASE_URL`.
 [Kraken REST authentication](https://docs.kraken.com/api/docs/guides/spot-rest-auth),
 [Get Account Balance](https://docs.kraken.com/api/docs/rest-api/get-account-balance)
+
+**Vaults** are not in `Balance`. `Earn/Allocations` lists them, but next to the staking and Auto Earn
+amounts that `Balance` already counts, and no field says which is which. A vault is therefore an
+allocation that has no `payout` and that `Earn/Strategies` does not list. Kraken documents neither
+sign as proof, so the staked balance (every earn suffix but `.F`) checks them, per asset:
+
+    vault = allocations with neither sign - staked balance the other allocations do not explain
+
+A staking strategy that Kraken stopped listing is still in `Balance`, so it is not counted twice.
+Auto Earn (`lock_type` `flex`) counts on neither side, because it earns on the spot balance. A vault
+is a `LENDING` position: its yield comes from on-chain lending markets, and Kraken sets it apart from
+staking. `total_rewarded` is a lifetime figure that can be negative, so principal and interest are
+unset. `Earn/Strategies` is read only when an allocation that holds something has no `payout`.
+
+A failed or unreadable Earn read fails the sync, so an outage never records a balance without the
+vaults. The exception is `EGeneral:Permission denied` on `Earn/Allocations`: `Balance` was just read
+with the same key, so the account has no access to Earn and syncs without it. Kraken documents no
+paging for allocations, but its example answer has a `next_cursor`: it is followed until a page
+brings nothing new, up to ten pages.
+
+This rule was checked on one account, with nothing bonding or unbonding. If Kraken starts to list
+its vaults or to give them a `payout`, they go missing from the balance again. A move between spot
+and a vault during the sync can be counted twice or missed until the next one.
+[List Earn Allocations](https://docs.kraken.com/api/docs/rest-api/list-allocations),
+[List Earn Strategies](https://docs.kraken.com/api/docs/rest-api/list-strategies),
+[Bitcoin Vault](https://support.kraken.com/articles/bitcoin-vault)
 
 ### Meria adapter
 
@@ -357,7 +383,8 @@ Upsert Account (type=CRYPTO, no ticker)
 > BIP32 derivation has no dedicated `BitcoinKeyUtilsTest`.
 
 - `backend-rs/tests/integration/sync/exchanges.rs` covers credential validation, sync failures,
-  unsupported exchanges, unpriced holdings and deleted accounts.
+  unsupported exchanges, unpriced holdings and deleted accounts. For Kraken it also covers vaults
+  next to staking and Auto Earn, a whole asset moved into a vault, failed Earn reads and paging.
 - `CryptoExchangePositionRepositoryTest` -- the delete-then-reinsert rewrite against the real `uq_crypto_exchange_position`, the exact quantities it leaves behind, a product no longer held disappearing, and — with a second seeded account — that the bulk delete filters by account rather than emptying the table
 - `MeriaAdapterTest` -- aggregation across wallets/stakings/lendings per currency, staking counted as `amount` with accrued interest **not** added on top, a contract with no reward fields at all, a reward above the quantity or below zero reported with no decomposition at all (and a merge with one such contract staying undecomposed), symbols upper-cased under a forced Turkish locale, zero/blank entries dropped; and the all-or-nothing contract: every endpoint × {401, 403, 404, 429, 500} throws, as do `success:false` on HTTP 200, a reactor-wrapped timeout and a non-JSON (Cloudflare) body — while `data: []` **and an empty body on a 2xx** both yield an empty list without throwing. Also pins that only an `API-KEY` header is sent (no `Authorization`, no `X-MBX-APIKEY`, no `signature` query), that the secret argument is ignored, and that no message or log line contains the API key
 - `MeriaAdapterWiringTest` -- Spring picks the production constructor with and without `app.meria.base-url` set, and the production client reads a staking payload larger than the framework's default buffer (served over a real socket — the `ExchangeFunction` fixtures decode with the stub's strategies and cannot see that configuration)

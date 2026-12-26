@@ -9,7 +9,7 @@ use picsou::sync::exchanges;
 use picsou::testing::{Client, TestApp, epoch};
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
-use wiremock::matchers::{header, method, path, query_param};
+use wiremock::matchers::{body_string_contains, header, method, path, query_param};
 use wiremock::{Mock, MockServer, Request, ResponseTemplate};
 
 const EXCHANGE: &str = "/api/crypto/exchange";
@@ -99,13 +99,113 @@ fn balances(entries: Value) -> ResponseTemplate {
 /// Kraken issues base64 secrets; this one decodes to "synthetic-kraken-secret".
 const KRAKEN_SECRET: &str = "c3ludGhldGljLWtyYWtlbi1zZWNyZXQ=";
 
-async fn kraken(server: &MockServer, response: Value) {
+const KRAKEN_BALANCE: &str = "/0/private/Balance";
+const KRAKEN_ALLOCATIONS: &str = "/0/private/Earn/Allocations";
+const KRAKEN_STRATEGIES: &str = "/0/private/Earn/Strategies";
+
+async fn kraken_answers(server: &MockServer, endpoint: &str, response: Value) {
     Mock::given(method("POST"))
-        .and(path("/0/private/Balance"))
+        .and(path(endpoint))
         .and(header("API-Key", KEY))
         .respond_with(ResponseTemplate::new(200).set_body_json(response))
         .mount(server)
         .await;
+}
+
+/// The answer to the balance read, on an account that never used Kraken Earn.
+async fn kraken(server: &MockServer, response: Value) {
+    kraken_answers(server, KRAKEN_BALANCE, response).await;
+    kraken_answers(server, KRAKEN_ALLOCATIONS, earn_page(json!([]))).await;
+}
+
+/// An account with these balances, Earn allocations and listed Earn strategies.
+async fn kraken_earn(server: &MockServer, balances: Value, allocations: Value, listed: Value) {
+    let balances = json!({"error": [], "result": balances});
+    kraken_answers(server, KRAKEN_BALANCE, balances).await;
+    kraken_answers(server, KRAKEN_ALLOCATIONS, earn_page(allocations)).await;
+    kraken_answers(server, KRAKEN_STRATEGIES, earn_page(listed)).await;
+}
+
+fn earn_page(items: Value) -> Value {
+    json!({"error": [], "result": {"items": items}})
+}
+
+/// Staking and Auto Earn allocations: the amount is in Balance too.
+fn allocation(id: &str, asset: &str, native: &str) -> Value {
+    let mut item = vault(id, asset, native);
+    item["payout"] = json!({"period_end": "2026-01-20T00:00:00Z"});
+    item
+}
+
+/// A vault allocation: no payout period, and the amount is not in Balance.
+fn vault(id: &str, asset: &str, native: &str) -> Value {
+    json!({
+        "strategy_id": id,
+        "native_asset": asset,
+        "amount_allocated": {"total": {"native": native, "converted": "1.0000"}},
+        "total_rewarded": {"native": "0", "converted": "0"}
+    })
+}
+
+fn strategy(id: &str, lock_type: &str) -> Value {
+    json!({"id": id, "lock_type": {"type": lock_type}})
+}
+
+async fn add_kraken(client: &Client) -> picsou::testing::Response {
+    add(
+        client,
+        json!({"type": "KRAKEN", "apiKey": KEY, "apiSecret": KRAKEN_SECRET}),
+    )
+    .await
+}
+
+/// Syncs the only exchange connection again.
+async fn resync(app: &TestApp, client: &Client) -> picsou::testing::Response {
+    let id: i64 = picsou::db::query_scalar("SELECT id FROM crypto_exchange_session")
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap();
+    client.post(&format!("{EXCHANGE}/{id}/sync")).send().await
+}
+
+/// The account page's lines, as "PRODUCT TICKER quantity".
+async fn position_lines(client: &Client, account_id: i64) -> Vec<String> {
+    let positions = format!("/api/accounts/{account_id}/positions");
+    let response = client.get(&positions).send().await.json();
+    let line = |line: &Value| {
+        let quantity = d(&line["quantity"].to_string()).normalize();
+        let [product, ticker] = ["product", "ticker"].map(|key| line[key].as_str().unwrap());
+        format!("{product} {ticker} {quantity}")
+    };
+    let mut lines: Vec<String> = response.as_array().unwrap().iter().map(line).collect();
+    lines.sort();
+    lines
+}
+
+async fn requested_paths(server: &MockServer) -> Vec<String> {
+    let requests = server.received_requests().await.unwrap();
+    requests.iter().map(|r| r.url.path().to_owned()).collect()
+}
+
+/// Every request signs its own path and body, and no nonce repeats or goes back.
+async fn assert_signed_with_rising_nonces(server: &MockServer) {
+    let mut last = 0;
+    for request in server.received_requests().await.unwrap() {
+        let body = String::from_utf8_lossy(&request.body).into_owned();
+        let nonce = body
+            .strip_prefix("nonce=")
+            .and_then(|rest| rest.split('&').next())
+            .expect("a nonce first");
+        let signature =
+            exchanges::kraken_signature(KRAKEN_SECRET, request.url.path(), nonce, &body);
+        assert_eq!(
+            request.headers["API-Sign"].to_str().ok(),
+            signature.as_deref()
+        );
+        let nonce: i64 = nonce.parse().unwrap();
+        assert!(nonce > last, "Kraken refuses a nonce that does not rise");
+        last = nonce;
+    }
 }
 
 async fn add(client: &Client, body: Value) -> picsou::testing::Response {
@@ -1275,6 +1375,7 @@ async fn kraken_signs_the_balance_read_and_splits_spot_from_staking() {
         })))
         .mount(&server)
         .await;
+    kraken_answers(&server, KRAKEN_ALLOCATIONS, earn_page(json!([]))).await;
     let app = app_with(&server).await;
     price(&app, "BTC", "40000").await;
     price(&app, "DOT", "5").await;
@@ -1318,15 +1419,12 @@ async fn kraken_signs_the_balance_read_and_splits_spot_from_staking() {
         ]
         .map(|(p, t, q)| (p.to_owned(), t.to_owned(), q.to_owned()))
     );
-    let nonces: Vec<String> = server
-        .received_requests()
-        .await
-        .unwrap()
-        .iter()
-        .map(|r| String::from_utf8_lossy(&r.body).into_owned())
-        .collect();
-    assert_eq!(nonces.len(), 2, "a connection test, then the sync");
-    assert_ne!(nonces[0], nonces[1], "Kraken refuses a repeated nonce");
+    assert_eq!(
+        requested_paths(&server).await,
+        [KRAKEN_BALANCE, KRAKEN_BALANCE, KRAKEN_ALLOCATIONS],
+        "a connection test, then the sync"
+    );
+    assert_signed_with_rising_nonces(&server).await;
 }
 
 #[tokio::test]
@@ -1468,6 +1566,239 @@ async fn a_kraken_nano_holding_synced_before_the_xno_rename_keeps_its_cost_basis
         )],
         "the NANO holding carries over to XNO with the member's cost basis"
     );
+}
+
+/// SOL's Auto Earn has no payout period and DOT's staking is no longer listed either: only the
+/// listing, then the staked balance, tell them from a vault.
+#[tokio::test]
+async fn kraken_vaults_are_added_once_and_staking_and_auto_earn_never_twice() {
+    let server = MockServer::start().await;
+    kraken_earn(
+        &server,
+        json!({
+            "XXBT": "0.1", "USDC": "0", "XETH": "1", "ETH2.S": "2", "SOL": "3", "SOL.S": "4",
+            "DOT": "1", "DOT.S": "2", "USDC.F": "50"
+        }),
+        json!([
+            vault("vault-btc", "BTC", "0.5"),
+            vault("vault-usdc", "USDC", "100"),
+            allocation("auto-usdc", "USDC", "50"),
+            allocation("staked-eth", "ETH", "2"),
+            allocation("auto-eth", "ETH", "1"),
+            allocation("staked-sol", "SOL", "4"),
+            vault("auto-sol", "SOL", "3"),
+            vault("vault-sol", "SOL", "5"),
+            vault("retired-dot", "DOT", "2"),
+        ]),
+        json!([
+            strategy("staked-eth", "bonded"),
+            strategy("auto-eth", "flex"),
+            strategy("staked-sol", "instant"),
+            strategy("auto-sol", "flex"),
+            strategy("auto-usdc", "flex"),
+        ]),
+    )
+    .await;
+    let app = app_with(&server).await;
+    for (ticker, eur) in [("BTC", "40000"), ("ETH", "2000"), ("SOL", "100")] {
+        price(&app, ticker, eur).await;
+    }
+    price(&app, "USDC", "1").await;
+    price(&app, "DOT", "5").await;
+    let client = app.login_admin().await;
+
+    let response = add_kraken(&client).await;
+
+    assert_eq!(response.status, 200, "{}", response.text());
+    assert_eq!(response.json()["currentBalance"].to_string(), "31365.00");
+    let account_id = response.json()["id"].as_i64().unwrap();
+    assert_eq!(
+        position_lines(&client, account_id).await,
+        [
+            "LENDING BTC 0.5",
+            "LENDING SOL 5",
+            "LENDING USDC 100",
+            "SPOT BTC 0.1",
+            "SPOT DOT 1",
+            "SPOT ETH 1",
+            "SPOT SOL 3",
+            "STAKING DOT 2",
+            "STAKING ETH 2",
+            "STAKING SOL 4",
+            "STAKING USDC 50",
+        ]
+    );
+    assert_signed_with_rising_nonces(&server).await;
+}
+
+#[tokio::test]
+async fn an_asset_moved_whole_into_a_kraken_vault_keeps_its_holding_and_cost_basis() {
+    let server = MockServer::start().await;
+    kraken(&server, json!({"error": [], "result": {"XXBT": "2"}})).await;
+    let app = app_with(&server).await;
+    price(&app, "BTC", "40000").await;
+    let client = app.login_admin().await;
+    let account_id = add_kraken(&client).await.json()["id"].as_i64().unwrap();
+    let edited = client
+        .put(&format!("/api/accounts/{account_id}/holdings/BTC"))
+        .json(&json!({"quantity": 2, "averageBuyIn": 10000}))
+        .send()
+        .await;
+    assert_eq!(edited.status, 200, "{}", edited.text());
+    let holding = async || -> (i64, Decimal, Option<Decimal>) {
+        picsou::db::query_as("SELECT id, quantity, average_buy_in FROM account_holding")
+            .fetch_one(&app.state.db)
+            .await
+            .unwrap()
+    };
+    let before = holding().await;
+    assert_eq!((before.1, before.2), (d("2"), Some(d("10000"))));
+
+    server.reset().await;
+    let moved = json!([vault("vault-btc", "BTC", "2")]);
+    kraken_earn(&server, json!({"XXBT": "0"}), moved, json!([])).await;
+    let response = resync(&app, &client).await;
+
+    assert_eq!(response.status, 200, "{}", response.text());
+    assert_eq!(response.json()["currentBalance"].to_string(), "80000.00");
+    assert_eq!(holding().await, before, "the same line, at the same cost");
+    let lines = position_lines(&client, account_id).await;
+    assert_eq!(lines, ["LENDING BTC 2"]);
+}
+
+#[tokio::test]
+async fn kraken_strategies_are_only_read_for_a_live_allocation_without_payout() {
+    let server = MockServer::start().await;
+    let staked = allocation("staked-dot", "DOT", "2");
+    let allocations = json!([staked, vault("emptied", "BTC", "0")]);
+    kraken_earn(&server, json!({"DOT.S": "2"}), allocations, json!([])).await;
+    let app = app_with(&server).await;
+    price(&app, "DOT", "5").await;
+    let client = app.login_admin().await;
+
+    let response = add_kraken(&client).await;
+
+    assert_eq!(response.status, 200, "{}", response.text());
+    assert_eq!(response.json()["currentBalance"].to_string(), "10.00");
+    assert_eq!(
+        requested_paths(&server).await,
+        [KRAKEN_BALANCE, KRAKEN_BALANCE, KRAKEN_ALLOCATIONS]
+    );
+}
+
+#[tokio::test]
+async fn a_failed_kraken_earn_read_fails_the_sync_and_keeps_the_previous_balance() {
+    let server = MockServer::start().await;
+    let held = json!([vault("vault-btc", "BTC", "2")]);
+    kraken_earn(&server, json!({"XXBT": "1"}), held.clone(), json!([])).await;
+    let app = app_with(&server).await;
+    price(&app, "BTC", "40000").await;
+    let client = app.login_admin().await;
+    let account_id = add_kraken(&client).await.json()["id"].as_i64().unwrap();
+
+    let outage = json!({"error": ["EService:Unavailable"]});
+    let refused = json!({"error": ["EGeneral:Permission denied"]});
+    let without = |field: &str| {
+        let mut item = vault("vault-btc", "BTC", "2");
+        item.as_object_mut().unwrap().remove(field);
+        earn_page(json!([item]))
+    };
+    let not_a_number = earn_page(json!([vault("vault-btc", "BTC", "lots")]));
+    let later = "Could not sync your KRAKEN account. Please try again later.";
+    let unreadable = "Kraken returned an unreadable response for /0/private/Earn/Allocations.";
+    let rejected = "Kraken rejected the API key. Check that it is active and has the \"Query Funds\" permission.";
+    for (endpoint, answer, message) in [
+        (KRAKEN_ALLOCATIONS, outage.clone(), later),
+        (KRAKEN_ALLOCATIONS, json!({"error": []}), unreadable),
+        (KRAKEN_ALLOCATIONS, earn_page(Value::Null), unreadable),
+        (KRAKEN_ALLOCATIONS, without("strategy_id"), unreadable),
+        (KRAKEN_ALLOCATIONS, without("native_asset"), unreadable),
+        (KRAKEN_ALLOCATIONS, without("amount_allocated"), unreadable),
+        (KRAKEN_ALLOCATIONS, not_a_number, unreadable),
+        (KRAKEN_STRATEGIES, outage, later),
+        (KRAKEN_STRATEGIES, refused, rejected),
+    ] {
+        server.reset().await;
+        kraken_answers(&server, endpoint, answer.clone()).await;
+        kraken_earn(&server, json!({"XXBT": "1"}), held.clone(), json!([])).await;
+
+        let response = resync(&app, &client).await;
+
+        let case = format!("{endpoint}: {answer}");
+        assert_eq!(response.status, 422, "{case}");
+        assert_eq!(detail(&response), message, "{case}");
+        let kept = holdings(&app, account_id).await;
+        assert_eq!(kept, [("BTC".to_owned(), d("3"))], "{case}");
+    }
+}
+
+/// The balance was just read with the same key: the refusal is about Earn, not about the key.
+#[tokio::test]
+async fn a_kraken_account_refused_by_earn_still_syncs_its_balance() {
+    let server = MockServer::start().await;
+    let refused = json!({"error": ["EGeneral:Permission denied"]});
+    kraken_answers(&server, KRAKEN_ALLOCATIONS, refused).await;
+    kraken(&server, json!({"error": [], "result": {"XXBT": "1"}})).await;
+    let app = app_with(&server).await;
+    price(&app, "BTC", "40000").await;
+    let client = app.login_admin().await;
+
+    let response = add_kraken(&client).await;
+
+    assert_eq!(response.status, 200, "{}", response.text());
+    assert_eq!(response.json()["currentBalance"].to_string(), "40000.00");
+}
+
+/// Kraken documents no paging for allocations, yet its example answer carries a cursor.
+#[tokio::test]
+async fn kraken_allocation_pages_are_all_read_each_once_and_never_without_end() {
+    let page = |id: &str, next: Value| {
+        let items = json!([vault(id, "BTC", "1")]);
+        json!({"error": [], "result": {"items": items, "next_cursor": next}})
+    };
+    let first = page("vault-1", json!("a b&c"));
+    for (case, next, reads, balance) in [
+        (
+            "a last page",
+            Some(page("vault-2", Value::Null)),
+            2,
+            "80000.00",
+        ),
+        ("the cursor is ignored", Some(first.clone()), 2, "40000.00"),
+        ("always a new page", None, 10, ""),
+    ] {
+        let server = MockServer::start().await;
+        Mock::given(path(KRAKEN_ALLOCATIONS))
+            .and(body_string_contains("&cursor="))
+            .respond_with(move |request: &Request| {
+                let body = String::from_utf8_lossy(&request.body);
+                let answer = next.clone().unwrap_or_else(|| page(&body, json!("more")));
+                ResponseTemplate::new(200).set_body_json(answer)
+            })
+            .mount(&server)
+            .await;
+        kraken_answers(&server, KRAKEN_ALLOCATIONS, first.clone()).await;
+        kraken(&server, json!({"error": [], "result": {}})).await;
+        kraken_answers(&server, KRAKEN_STRATEGIES, earn_page(json!([]))).await;
+        let app = app_with(&server).await;
+        price(&app, "BTC", "40000").await;
+        let client = app.login_admin().await;
+
+        let response = add_kraken(&client).await;
+
+        let status = if balance.is_empty() { 422 } else { 200 };
+        assert_eq!(response.status, status, "{case}: {}", response.text());
+        if status == 200 {
+            let total = response.json()["currentBalance"].to_string();
+            assert_eq!(total, balance, "{case}");
+        }
+        let mut paths = requested_paths(&server).await;
+        paths.retain(|path| path == KRAKEN_ALLOCATIONS);
+        assert_eq!(paths.len(), reads, "{case}");
+        let second = &server.received_requests().await.unwrap()[3];
+        assert!(second.body.ends_with(b"&cursor=a+b%26c"), "{case}");
+        assert_signed_with_rising_nonces(&server).await;
+    }
 }
 
 #[tokio::test]
