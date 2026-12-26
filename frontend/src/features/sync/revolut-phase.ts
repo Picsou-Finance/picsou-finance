@@ -4,7 +4,7 @@ import type { RevolutSessionStatus, SyncProgress } from '@/types/api'
 /**
  * Whether Revolut can quick-sync without another interactive login: an active desktop WebView
  * session. Never in remote-browser mode (Docker/server): the sidecar hands the harvested data
- * over once, so every sync is a new login. Shared between `RevolutTab` and `SyncAllModal` so the
+ * over once, so every sync is a new login. Shared between `RevolutPanel` and `SyncAllModal` so the
  * two surfaces agree on readiness.
  */
 export function isRevolutReady(status: RevolutSessionStatus | undefined): boolean {
@@ -12,7 +12,7 @@ export function isRevolutReady(status: RevolutSessionStatus | undefined): boolea
 }
 
 /**
- * Human-readable label for the current Revolut sync phase, shared between `RevolutTab`
+ * Human-readable label for the current Revolut sync phase, shared between `RevolutPanel`
  * (full form) and `SyncAllModal` (compact row) so the two surfaces never drift.
  * Falls back to a generic "syncing" label for an unrecognized/missing phase — the sidecar
  * only ever reports CHECKING_SESSION | LOGGING_IN | AWAITING_APPROVAL | HARVESTING today,

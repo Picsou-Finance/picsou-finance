@@ -1,6 +1,6 @@
 import { Children, useEffect, useRef, type ReactNode } from 'react'
 import {
-  ArrowsClockwise, DeviceMobile, EnvelopeSimple, Key, Lock, ShieldCheck, SignOut, type Icon as PhosphorIcon,
+  ArrowsClockwise, DeviceMobile, EnvelopeSimple, Key, Lock, ShieldCheck, SignIn, SignOut, type Icon as PhosphorIcon,
 } from '@phosphor-icons/react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@astryxdesign/core/Button'
@@ -150,6 +150,8 @@ interface SessionActionsProps {
   disconnecting: boolean
   /** A remembered identifier can be removed even when there is no session to sync. */
   onSync?: () => void
+  /** Set after a failure: a new login replaces the session, with nothing to disconnect first. */
+  onSignInAgain?: () => void
   onDisconnect: () => void
   disconnectLabel?: string
   children?: ReactNode
@@ -160,7 +162,7 @@ interface SessionActionsProps {
  * quiet one, confirmed in its own dialog.
  */
 export function ConnectorSessionActions({
-  translationPrefix, syncing, disconnecting, onSync, onDisconnect, disconnectLabel, children,
+  translationPrefix, syncing, disconnecting, onSync, onSignInAgain, onDisconnect, disconnectLabel, children,
 }: SessionActionsProps) {
   const { t } = useTranslation()
   return (
@@ -177,6 +179,16 @@ export function ConnectorSessionActions({
         />
       )}
       {children}
+      {onSignInAgain && (
+        <Button
+          type="button"
+          label={t('sync.all.actions.reconnect')}
+          icon={<Icon icon={SignIn} />}
+          variant="secondary"
+          isDisabled={syncing || disconnecting}
+          onClick={onSignInAgain}
+        />
+      )}
       <Button
         type="button"
         label={disconnectLabel ?? t(`${translationPrefix}.clearSession`)}
@@ -185,6 +197,16 @@ export function ConnectorSessionActions({
         isDisabled={disconnecting}
         onClick={onDisconnect}
       />
+    </div>
+  )
+}
+
+/** Under a form that signs in again over an open session: keeps that session instead. */
+export function ConnectorSignInCancel({ onCancel }: { onCancel: () => void }) {
+  const { t } = useTranslation()
+  return (
+    <div className="flex">
+      <Button type="button" label={t('common.cancel')} variant="secondary" onClick={onCancel} />
     </div>
   )
 }
