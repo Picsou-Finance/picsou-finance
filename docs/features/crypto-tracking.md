@@ -46,9 +46,9 @@ address is sent without the spaces or line break a paste brings.
 ### Kraken adapter
 
 `Kraken` (`backend-rs/src/sync/exchanges/kraken.rs`) calls `POST /0/private/Balance`, then
-`POST /0/private/Earn/Allocations` for the vaults, each with a form body `nonce=<epoch ms>` and the headers `API-Key` and `API-Sign`: base64 of HMAC-SHA512, keyed by
-the base64-decoded secret, over the URI path followed by the SHA-256 of nonce + body. The key needs
-the **Query Funds** permission only. A secret that is not base64 is refused before any call.
+`POST /0/private/Earn/Allocations` for the vaults, each with a form body `nonce=<epoch ms>` and the
+headers `API-Key` and `API-Sign`: base64 of HMAC-SHA512, keyed by the base64-decoded secret, over the
+URI path followed by the SHA-256 of nonce + body. The key needs the **Query Funds** permission only. A secret that is not base64 is refused before any call.
 
 Kraken answers HTTP 200 with an `error` array. `EAPI:Invalid key`, `EAPI:Invalid signature` and
 `EGeneral:Permission denied` read as a rejected key, shown to the user with the permission to
@@ -77,13 +77,22 @@ unset. `Earn/Strategies` is read only when an allocation that holds something ha
 
 A failed or unreadable Earn read fails the sync, so an outage never records a balance without the
 vaults. The exception is `EGeneral:Permission denied` on `Earn/Allocations`: `Balance` was just read
-with the same key, so the account has no access to Earn and syncs without it. Kraken documents no
-paging for allocations, but its example answer has a `next_cursor`: it is followed until a page
-brings nothing new, up to ten pages.
+with the same key, so only Earn is refused, and the sync goes on without the vaults and logs a
+warning. Kraken's reference asks for **Query Funds** there, but its
+[API key page](https://docs.kraken.com/exchange/guides/rest/api-keys) files the call under **Earn**.
+Picsou does not ask for that one: it also lets a key allocate and deallocate funds.
 
-This rule was checked on one account, with nothing bonding or unbonding. If Kraken starts to list
-its vaults or to give them a `payout`, they go missing from the balance again. A move between spot
-and a vault during the sync can be counted twice or missed until the next one.
+Kraken documents no paging for allocations, but its example answer has a `next_cursor`: it is
+followed until a page brings nothing new, and the sync fails after ten pages.
+
+The vault rule was checked on one account, with nothing bonding or unbonding. Its known limits:
+
+- if Kraken starts to list its vaults or to give them a `payout`, they go missing from the balance;
+- a staked balance that `Earn/Allocations` does not report hides all or part of a vault of the same
+  asset, with a warning in the log;
+- an Auto Earn allocation neither listed nor paid would be counted twice;
+- a move between spot and a vault during the sync can be counted twice or missed until the next one.
+
 [List Earn Allocations](https://docs.kraken.com/api/docs/rest-api/list-allocations),
 [List Earn Strategies](https://docs.kraken.com/api/docs/rest-api/list-strategies),
 [Bitcoin Vault](https://support.kraken.com/articles/bitcoin-vault)

@@ -1577,7 +1577,7 @@ async fn kraken_vaults_are_added_once_and_staking_and_auto_earn_never_twice() {
         &server,
         json!({
             "XXBT": "0.1", "USDC": "0", "XETH": "1", "ETH2.S": "2", "SOL": "3", "SOL.S": "4",
-            "DOT": "1", "DOT.S": "2", "USDC.F": "50"
+            "DOT": "1", "DOT.S": "1.5", "DOT.P": "0.5", "USDC.F": "50"
         }),
         json!([
             vault("vault-btc", "BTC", "0.5"),
@@ -1732,7 +1732,7 @@ async fn a_failed_kraken_earn_read_fails_the_sync_and_keeps_the_previous_balance
     }
 }
 
-/// The balance was just read with the same key: the refusal is about Earn, not about the key.
+/// The balance was just read with the same key, so only Earn is refused.
 #[tokio::test]
 async fn a_kraken_account_refused_by_earn_still_syncs_its_balance() {
     let server = MockServer::start().await;

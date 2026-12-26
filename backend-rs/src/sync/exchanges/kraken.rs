@@ -252,7 +252,7 @@ impl<'a> Kraken<'a> {
             .earn_items(credentials, ALLOCATIONS_PATH, "strategy_id")
             .await;
         let items = match items {
-            // Balance was just read with this key: an account without Earn has no vault either.
+            // Balance was just read with this key, so only Earn is refused.
             Err(CallError::Kraken(code)) if code == PERMISSION_DENIED => {
                 tracing::warn!("Kraken: Earn refused the key, synced without the vaults");
                 return Ok(BTreeMap::new());
@@ -329,7 +329,12 @@ fn vaults_of(
     };
     for (symbol, amount) in &mut candidates {
         let unexplained = of(staked, symbol) - of(&explained, symbol);
-        *amount -= unexplained.max(Decimal::ZERO);
+        if unexplained > Decimal::ZERO {
+            tracing::warn!(
+                "Kraken: an unlisted {symbol} allocation reads as staking, at least in part"
+            );
+            *amount -= unexplained;
+        }
     }
     candidates.retain(|_, amount| *amount > Decimal::ZERO);
     Ok(candidates)
@@ -525,36 +530,22 @@ mod tests {
             ("auto".into(), json!({"lock_type": {"type": "flex"}})),
         ]);
         let (vault, staking, auto) = (("vault", 5, false), ("staking", 3, true), ("auto", 9, true));
-        let retired = ("retired", 2, false);
+        let (paid, retired) = (("retired", 2, true), ("retired", 2, false));
         for (case, held, staked, expected) in [
             ("a vault alone", vec![vault], 0, 5),
+            ("a vault among all", vec![vault, staking, paid, auto], 5, 5),
             (
-                "next to staking and Auto Earn",
-                vec![vault, staking, auto],
-                3,
-                5,
-            ),
-            ("Auto Earn without a payout", vec![("auto", 9, false)], 0, 0),
-            (
-                "staking without a payout",
-                vec![("staking", 3, false)],
-                3,
-                0,
-            ),
-            ("staking not listed", vec![("retired", 2, true)], 2, 0),
-            ("staking with neither", vec![retired], 2, 0),
-            (
-                "the same next to a vault",
+                "a vault, retired staking",
                 vec![vault, staking, retired],
                 5,
                 5,
             ),
-            (
-                "a reward paid between the reads",
-                vec![vault, staking],
-                2,
-                5,
-            ),
+            ("unlisted but paid", vec![vault, paid], 1, 5),
+            ("paid between the reads", vec![vault, staking], 2, 5),
+            ("staking, no payout", vec![("staking", 3, false)], 2, 0),
+            ("Auto Earn, no payout", vec![("auto", 9, false)], 0, 0),
+            ("retired staking", vec![retired], 2, 0),
+            ("retired, Auto Earn", vec![auto, retired], 2, 0),
         ] {
             let allocations: Vec<Allocation> = held
                 .iter()
