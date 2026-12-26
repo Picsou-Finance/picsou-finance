@@ -26,7 +26,7 @@ Security target: high. Self-hosted with no support team, so the design must be s
 - A user with 2FA enabled cannot be authenticated by password alone — TOTP or a recovery code is required.
 - Recovery codes (10 × 8-digit) are generated once at enrollment and shown only once.
 - "Remember Me" extends session persistence to 90 days using a rotating cookie token (no JWT extension).
-- "Trust this device for 30 days" (shown only on the MFA challenge step, after TOTP success) lets a device skip the TOTP step on subsequent logins.
+- "Trust this device for 90 days" (shown only on the MFA challenge step, after TOTP success) lets a device skip the TOTP step on subsequent logins.
 - Sessions can be listed and revoked individually from `/settings/`.
 - An admin can force-disable 2FA for any other member from `/admin`.
 - All sensitive credentials at rest are encrypted (TOTP secret) or hashed (recovery codes, persistent tokens).
@@ -337,7 +337,7 @@ message never makes the card jump. Their password and code fields come from
   and so is a wrong one (« Ce code est incorrect. »), cleared as soon as the code changes; an
   expired session, too many tries or a network failure go in a banner.
 - Link "Utiliser un code de secours" toggles to a single-line input.
-- Checkbox `☐ Faire confiance à cet appareil pendant 30 jours` (only shown if `requires2fa=true && rememberMe=true` from the original login).
+- Checkbox `☐ Faire confiance à cet appareil pendant 90 jours` (only shown if `requires2fa=true && rememberMe=true` from the original login).
 - « Revenir à la connexion » returns to `/login` (clears `mfa_challenge` cookie via a `POST /api/auth/logout`-equivalent).
 
 **Enroll dialog (4 steps, modal):**
@@ -369,7 +369,7 @@ All UIs are mobile-responsive (per repo convention).
 - `SecurityConfig.java` — register `PersistentTokenAuthFilter`; permit `/api/auth/mfa/verify`, `/api/auth/mfa/enroll/init`, `/api/auth/mfa/status` after authentication; permit `/api/auth/mfa/verify` with anonymous (uses challenge cookie).
 - `backend-rs/src/auth/jwt.rs` — add `generateMfaChallengeToken`, `isMfaChallengeToken`, `getMfaChallengeExpirySeconds`.
 - `backend-rs/src/http/rate_limit.rs` — add `mfaVerifyBuckets`, `mfaEnrollBuckets` beans.
-- `application.yml` — `app.jwt.mfa-challenge-expiry-minutes: 5`, `app.persistent-session.expiry-days: 90`, `app.persistent-session.trust-days: 30`.
+- `backend-rs/src/config.rs` — `APP_JWT_MFA_CHALLENGE_EXPIRY_MINUTES` (5) and `APP_PERSISTENT_SESSION_EXPIRY_DAYS` (90).
 - `pom.xml` — add `dev.samstevens.totp:totp-spring-boot-starter`.
 
 **Frontend (new):**

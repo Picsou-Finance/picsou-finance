@@ -1,6 +1,6 @@
 # Feature: Admin Page (instance settings)
 
-> Last updated: 2026-12-17 (automatic categorisation as a summary and a dialog, the request logs in a side panel, the telemetry switch)
+> Last updated: 2026-12-26
 
 ## Context
 
@@ -104,9 +104,6 @@ Frontend:
   [Enable Banking call log](#enable-banking-call-log).
 - `frontend/src/pages/admin/sections/TelemetrySection.tsx` — « Aider à améliorer Picsou », the
   instance-wide telemetry switch: see [telemetry.md](./telemetry.md).
-- `frontend/src/pages/admin/sections/IntegrationsSection.tsx` — five hardcoded keys
-  (`enablebanking, boursobank, traderepublic, finary, crypto`) toggled via
-  `useToggleIntegration`.
 - `frontend/src/pages/admin/sections/MembersSection.tsx` — Astryx card whose header holds
   « Ajouter un membre »; the add dialog (`DialogForm`, a `RadioList` for own access vs
   managed profile); one row per member (`MemberSummary`: avatar, name, status badge, login,
@@ -130,7 +127,7 @@ Frontend:
   `{ path: 'admin', element: <SuspensePage><RequireAdmin><AdminPage /></RequireAdmin></SuspensePage> }`,
   now the redirect.
 - `frontend/src/components/layout/AppSidebar.tsx` — admin-only `DropdownMenuItem`
-  with the `Shield` icon, before Logout, opening Settings → Members and access.
+  with the `Shield` icon, before Logout, opening Settings → Members & Access.
 - `frontend/src/pages/settings/settings-sections.ts` — Administration's sections
   in the Settings list, for an administrator in advanced mode.
 - `frontend/src/i18n/locales/{fr,en,de,es}.json` — `admin.*` namespace + `nav.admin`.

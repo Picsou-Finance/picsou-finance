@@ -1,6 +1,6 @@
 # Feature: First-launch Setup Wizard
 
-> Last updated: 2026-12-17 (screens redesigned in Astryx)
+> Last updated: 2026-12-26
 
 ## Context
 
@@ -351,19 +351,18 @@ future work):
 
 ## Running without Docker
 
-Bare-metal installs (`mvn spring-boot:run`) set `PICSOU_SECRETS_DIR`. The app generates
-`JWT_SECRET` and `CRYPTO_ENCRYPTION_KEY` there on first start and reuses them afterwards. The
-Maven project is `backend/` (there is no root `pom.xml`), so the path is relative to it, and
-`backend/.local/` is gitignored:
+Bare-metal installs set `PICSOU_SECRETS_DIR`. The app generates `JWT_SECRET` and
+`CRYPTO_ENCRYPTION_KEY` there on first start and reuses them afterwards. The path is relative to
+the folder it starts from, and `backend-rs/.local/` is gitignored:
 
 ```bash
-cd backend
-export PICSOU_SECRETS_DIR=.local/secrets
-mvn spring-boot:run
+cd backend-rs
+export PICSOU_SECRETS_DIR=.local/secrets SPA_LOCATION=../frontend/dist
+cargo run --release
 ```
 
-Spring does not read `.env`: export every variable you set, `PICSOU_SECRETS_DIR` included, in the
-shell that starts Maven.
+The binary does not read `.env`: export every variable you set, `PICSOU_SECRETS_DIR` included, in
+the shell that starts it. `SPA_LOCATION` is the built frontend (`make deps`, then `bun run build` in `frontend/`).
 
 The app never generates the database password, because it cannot change the database's own.
 It stays `picsou`, which matches the PostgreSQL container in

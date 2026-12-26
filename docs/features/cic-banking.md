@@ -1,6 +1,6 @@
 # Feature: CIC and Crédit Mutuel online-banking sync (livrets)
 
-> Last updated: 2026-12-17
+> Last updated: 2026-12-26
 
 ## Context
 
@@ -275,7 +275,7 @@ timed-out one. A login or SMS-code submission is never sent twice; after the lon
 code the closed connection is already out of the pool, so only the 2 s poll cadence races it.
 
 The current account also comes from Enable Banking when that connection exists: hide one of the
-two in Settings → Accounts.
+two in Settings → Sync, under Shown accounts.
 
 ## Regression coverage
 

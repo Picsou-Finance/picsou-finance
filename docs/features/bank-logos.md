@@ -1,6 +1,6 @@
 # Feature: Logos on Account Cards
 
-> Last updated: 2026-12-16
+> Last updated: 2026-12-26
 
 ## Context
 
@@ -22,7 +22,7 @@ There are three logo sources, in priority order:
 2. **A provider-supplied URL on the account** (`Account.logoUrl`), from the institution catalog. Three paths write it, all server-side and all through `BankLogoResolver`: a **connected** account inherits it from the requisition it was created under, a **manual** account gets it from the bank named in its form (see [The bank a manual account names](#the-bank-a-manual-account-names)), and a **Banque Populaire** sidecar account gets it from its regional bank's name (see [Banque Populaire accounts](#banque-populaire-accounts)). Only **Enable Banking** supplies that catalog — it's the sole active `BankConnectorPort` implementation that returns logos (see [bank-sync.md](./bank-sync.md)). Powens (disabled, experimental) hardcodes `logoUrl = null`.
 3. **A bundled brand asset**, matched on `Account.provider` when neither of the above applies. Currently `MERIA`, Amundi, BoursoBank, La Banque Postale, Trade Republic, CORUM (its SCPI and CORUM Life accounts alike), Natixis Interépargne and Louve Invest.
 
-Properties take none of the three: they have no `provider` to key on, no connector to ask, and no logo key of their own, so `AccountCard` marks them with the glyph for their `propertyKind` instead — see [accounts-overview.md](./accounts-overview.md#account-card-anatomy). The kind is picked in the property form, so that mark follows a user choice too, but it is chosen as a property attribute rather than from a logo picker.
+Properties take none of the three: they have no `provider` to key on, no connector to ask, and no logo key of their own, so `AccountCard` marks them with the glyph for their `propertyKind` instead — see [accounts-overview.md](./accounts-overview.md#account-list). The kind is picked in the property form, so that mark follows a user choice too, but it is chosen as a property attribute rather than from a logo picker.
 
 Everything else — Binance, Bourse Direct, Finary, and any manual account whose bank the catalog does not list — still shows the color fallback. The user-editable visual fields are `color`, the bank a manual account names, and, on a wallet, that logo key: there is still no free-form logo upload, and no account ever takes a logo URL a client supplied.
 

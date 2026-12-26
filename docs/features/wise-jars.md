@@ -1,6 +1,6 @@
 # Feature: Wise jars
 
-> Last updated: 2026-11-26
+> Last updated: 2026-12-26
 
 ## Context
 
@@ -122,22 +122,11 @@ by `V131__wise_connection.sql`.
 
 ## Tests
 
-Backend (`mvn test`):
-- `WiseClientTest` — profiles then jars per profile, bearer header on every request and never in
-  the URI, `totalWorth` then `amount`, unreadable rows skipped, 401/403 give `SESSION_EXPIRED`,
-  429 and other statuses fail, malformed tokens send nothing
-- `WiseSyncServiceTest` — connect stores the encrypted token only after Wise accepts it; sync
-  creates `SAVINGS` jars, keeps a member's name and type, never resurrects a deleted jar, skips
-  currencies with no minor unit; a refused token marks `REAUTH_REQUIRED`, other failures `ERROR`; `resyncReporting` maps a refused token
-  to `NEEDS_REAUTH`; status masks the token
-- `WiseControllerTest` — member from `UserContext`, validation, shared per-IP limit, errors
-  without the token
-- `WiseConnectionTest` — JSON serialization never includes the token
-- `WiseConnectionPersistenceTest` (H2 slice) — a sync's status write keeps a token a concurrent
-  connect stored meanwhile; `markError` and `markReauthRequired` survive the sync's rollback
-- `BoundedUtf8BodyTest` — the capped reader moved out of `SimplefinClient`
-- `AccountConnectionServiceTest`, `SyncStatusServiceTest`, `MemberSyncServiceTest`,
-  `SourceSyncResultTest`, `SyncToolsTest` — the wiring above
+Backend (`make integration-backend TEST=wise`): `backend-rs/tests/integration/sync/wise.rs` covers
+the token (stored encrypted, only once Wise accepts it, replaced in place, never shown again), the
+jars (every profile's, a kept name and type, no return of a deleted jar, unusable ones skipped), the
+failures (each status with its code and message, a refused token asking to connect again), the
+limit per address, and each endpoint acting for the signed-in member only.
 
 Frontend (`bunx vitest run`, `bun run test:e2e`):
 - `WisePanel.test.tsx` — including the badge turning to the failure state when a healthy

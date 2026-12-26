@@ -1,10 +1,10 @@
 # Feature: Contributors page
 
-> Last updated: 2026-12-17
+> Last updated: 2026-12-26
 
 ## Context
 
-Settings → System → About links to `/settings/contributors`, a page that credits everyone who
+Settings → Workspace & System → About links to `/settings/contributors`, a page that credits everyone who
 contributed to Picsou: a top-three podium, then the full ranking (#696). It must load instantly,
 work offline and self-hosted, and make no request to GitHub at runtime.
 
