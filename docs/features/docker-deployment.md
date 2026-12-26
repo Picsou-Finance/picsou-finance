@@ -752,12 +752,15 @@ that names the old address keeps updating with nothing to change
 
 The copy starts when the CI run of a version tag or a **Publish nightly** run ends. It needs the repository secret
 `OLD_GHCR_TOKEN`: a classic personal access token of the account that owns the old packages, with the
-`write:packages` scope alone. If a run is red, its log names each package that is out of date. Fix the cause,
-then start **Actions > Copy images to the old address > Run workflow**: it copies only what is missing.
+`write:packages` scope alone. If a run is red, its log says whether the token was refused, or which package
+stopped which version. A version is copied for all its images or for none. Fix the cause, then start
+**Actions > Copy images to the old address > Run workflow** on `main`: it copies only what is missing.
 
-A package is private when it is first published, at either address. The copy reads the new address without
-signing in, so it fails on a package that was left private there. It cannot see the visibility of the old
-address: when a new connector ships, check that its package is public there too.
+A new package may start private, at either address. The copy reads both without signing in, and fails with the
+name of a package that was left private.
+
+The `sha-<short>` images of commits made after the move are only at the new address. To run one with
+`PICSOU_TAG`, change the address of the images in the Compose file too.
 
 ### Upgrading a 1.0.x database to 1.1.0
 

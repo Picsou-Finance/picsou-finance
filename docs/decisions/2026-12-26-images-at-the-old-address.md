@@ -22,11 +22,15 @@ installs would stay on 1.3.17 with no error: `docker compose pull` succeeds and 
 2. **`old-address.yml` copies to `ghcr.io/cloeille/…`** after the CI run of a version tag, after each
    **Publish nightly**, and by hand. `old_address.py` compares the two addresses and copies the tags that
    differ, for the app, the demo, every connector, the shared bases and the Helm chart. It deletes nothing.
+   A version is copied for all its images or for none, since the app and its connectors must match. The list
+   of images comes from the commit the version was built from: `main` may have gained or lost a connector.
 3. **It copies what an install names**: versions, release lines, `latest`, `stable` and `nightly`. The
    `sha-<short>` images, the layer caches and the chart's pre-releases of `main` stay at the new address.
 4. **Writing uses the `OLD_GHCR_TOKEN` secret**, a classic token of the account that owns the old packages, with
-   the `write:packages` scope alone. A missing or expired token fails the run and names what is out of date.
-5. **The chart is copied last, and only when every image was.** It names the images of the new address.
+   the `write:packages` scope alone. A missing or expired token fails the run at the sign-in, before any copy.
+5. **A version's chart is copied last, and only when all its images were.** It names the images of the new address.
+6. **Both addresses are read without signing in**, as a user reads them. A package left private at either one
+   fails the run, by name.
 
 ## Alternatives considered
 
@@ -57,18 +61,21 @@ installs would stay on 1.3.17 with no error: `docker compose pull` succeeds and 
 ## Reasoning
 
 The old address must never be able to block or alter a release. A separate workflow that reads what is already
-public gives that, and reading without signing in also proves that a user can pull the new packages.
+public gives that.
 
 ## Trade-offs accepted
 
-- The old address follows a few minutes after the new one, once the whole run has ended. A tag's CI run also builds the
-  desktop apps, so those minutes include them.
+- The old address follows a few minutes after the new one, once the whole run has ended. A nightly's run also
+  builds the desktop apps, about 30 minutes.
+- An image that nobody can pull holds back its whole version at the old address. Installs there stay on the
+  version before, which works, until the cause is fixed and the copy runs again.
 - One personal token has to be renewed when it expires.
-- `sha-<short>` images and the chart's `--devel` channel no longer move at the old address.
+- `sha-<short>` images and the chart's `--devel` channel no longer move at the old address. An install that
+  follows them has to change its address: the changelog says so.
 
 ## Consequences
 
-- A new package is private until its owner makes it public, once at each address
+- A new package may start private. Its owner then makes it public, once at each address
   ([how to check](../features/docker-deployment.md#two-addresses-since-the-move)).
 - The Compose files, the chart's defaults and the documentation still name the old address. They change once a
   release exists at the new one.

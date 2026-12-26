@@ -16,11 +16,11 @@ permissions: {}
 
 jobs:
   copy:
-    # A fork publishes under its own name and has no old address. Of the CI runs, only a tag's
-    # publishes something to copy. The conclusion does not matter: a job that publishes nothing (a
-    # desktop build) can fail a run whose images are out.
+    # A fork publishes under its own name and has no old address. A manual run may name another branch,
+    # whose script must not meet the token. Of the CI runs, only a tag's publishes something to copy. The
+    # conclusion does not matter: a nightly whose desktop build failed has its images out.
     if: >-
-      github.repository == 'Picsou-Finance/picsou-finance' &&
+      github.repository == 'Picsou-Finance/picsou-finance' && github.ref == 'refs/heads/main' &&
       (github.event_name == 'workflow_dispatch' ||
       github.event.workflow_run.path == '.github/workflows/nightly.yml' ||
       (github.event.workflow_run.path == '.github/workflows/ci.yml' &&
@@ -37,8 +37,9 @@ jobs:
       OLD_OWNER: cloeille
     steps:
       # The default branch, never the commit of the run that started this one: the token below can write.
+      # The full history, to read which connectors the commit of each release had.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: {persist-credentials: false}
+        with: {persist-credentials: false, fetch-depth: 0}
       # GITHUB_TOKEN lost its access to these packages with the transfer. This is a classic token of
       # the account that owns them, with the `write:packages` scope alone.
       - name: Sign in to the old address
@@ -49,7 +50,10 @@ jobs:
             echo "::error::The OLD_GHCR_TOKEN secret is missing: installs that pull ghcr.io/$OLD_OWNER do not get this version"
             exit 1
           fi
-          printf '%s' "$TOKEN" | skopeo login ghcr.io --username "$OLD_OWNER" --password-stdin
+          if ! printf '%s' "$TOKEN" | skopeo login ghcr.io --username "$OLD_OWNER" --password-stdin; then
+            echo "::error::GHCR refused OLD_GHCR_TOKEN, which may have expired: installs that pull ghcr.io/$OLD_OWNER do not get this version"
+            exit 1
+          fi
       - name: Copy what changed
         run: |
           owner=$(echo "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')
