@@ -18,9 +18,12 @@ export function useCreateAccessKey() {
   })
 }
 
+// Revoking and deleting refresh the list even when they fail: a key deleted in another tab answers
+// 404, and its row would otherwise stay on screen and refuse every new try.
 export function useRevokeAccessKey() {
   return useInvalidatingMutation({
     mutationFn: (id: number) => accessKeysApi.revoke(id),
+    when: 'settled',
     invalidates: [['accessKeys']],
     awaitRefresh: true,
   })
@@ -29,6 +32,7 @@ export function useRevokeAccessKey() {
 export function useDeleteRevokedAccessKey() {
   return useInvalidatingMutation({
     mutationFn: (id: number) => accessKeysApi.deleteRevoked(id),
+    when: 'settled',
     invalidates: [['accessKeys']],
     awaitRefresh: true,
   })
