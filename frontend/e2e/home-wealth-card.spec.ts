@@ -69,11 +69,13 @@ for (const width of [1440, 375]) {
       expect(cell.valueHeight).toBeLessThan(32)
     }
     // Two amounts on one line: level, apart, and a hairline where the second cell starts.
-    const [first, second] = cells
+    const [first, second, third] = cells
     expect(second.top).toBe(first.top)
     expect(Math.abs(second.valueTop - first.valueTop)).toBeLessThan(1)
     expect(second.left).toBeGreaterThanOrEqual(first.right)
     expect(second.hairline).toBeGreaterThan(0)
+    // Alone under them on a phone, the third takes the whole line rather than half of it.
+    if (width === 375) expect(third.right).toBeCloseTo(second.right, 0)
     // The first label stands on the card's 20 px edge, its own hairline out of sight.
     expect(Math.round(first.labelLeft)).toBe(20)
   })
