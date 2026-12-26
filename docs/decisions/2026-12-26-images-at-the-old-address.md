@@ -24,7 +24,8 @@ installs would stay on 1.3.17 with no error: `docker compose pull` succeeds and 
    differ, for the app, the demo, every connector, the shared bases and the Helm chart. It deletes nothing.
    The app and its connectors must match, so `latest`, `stable`, a release line or `nightly` moves only once all
    the images it names are at the old address. The list of images comes from the commit they were built from:
-   `main` may have gained or lost a connector.
+   `main` may have gained or lost a connector. If a rewritten history no longer has that commit, the git tag
+   stands for it.
 3. **It copies what an install names**: versions, release lines, `latest`, `stable` and `nightly`, the last one
    with the `sha-<short>` tag of its commit. The other `sha-<short>` images, the layer caches and the chart's
    pre-releases of `main` stay at the new address.

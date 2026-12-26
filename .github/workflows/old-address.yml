@@ -45,6 +45,8 @@ jobs:
       - name: Sign in to the old address
         env:
           TOKEN: ${{ secrets.OLD_GHCR_TOKEN }}
+          # skopeo's default place depends on a user session, which a runner may not have.
+          REGISTRY_AUTH_FILE: ${{ runner.temp }}/old-address.json
         run: |
           if [ -z "$TOKEN" ]; then
             echo "::error::The OLD_GHCR_TOKEN secret is missing: installs that pull ghcr.io/$OLD_OWNER do not get this version"
@@ -55,6 +57,8 @@ jobs:
             exit 1
           fi
       - name: Copy what changed
+        env:
+          REGISTRY_AUTH_FILE: ${{ runner.temp }}/old-address.json
         run: |
           owner=$(echo "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')
           python3 .github/scripts/old_address.py "ghcr.io/$owner" "ghcr.io/$OLD_OWNER" picsou-finance

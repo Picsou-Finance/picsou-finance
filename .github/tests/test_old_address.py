@@ -106,6 +106,8 @@ class OldAddressTest(unittest.TestCase):
     def publish(self, *tags, images=None, chart=True, commit=None):
         """What docker.yml pushes for one commit: the same tags on every image, then the chart."""
         commit = commit or self.commit
+        if tags[0][0].isdigit():
+            git(self.repository, "tag", "-f", tags[0], commit)  # a release starts with the push of its tag
         manifest = f"{tags[0]}@{commit}"
         for image in images or self.images():
             self.packages.setdefault(image, {}).update({tag: manifest for tag in (*tags, f"sha-{commit[:7]}")})
@@ -169,6 +171,19 @@ class OldAddressTest(unittest.TestCase):
         # The copy may run days later: main has dropped a connector, and has one that no run published.
         self.publish("1.4.0", "latest")
         commit(self.repository, {"amex-auth": "python", "new-auth": "camoufox"})
+        result = self.run_copy()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertCopied(("1.4.0", "latest"), self.images())
+
+    def test_a_release_is_copied_after_the_history_was_rewritten(self):
+        # A data leak is removed that way: the tag moves to a new commit, and the one the images name is gone.
+        self.publish("1.4.0", "latest")
+        git(self.repository, "commit", "-q", "--amend", "--allow-empty", "-m", "rewritten")
+        git(self.repository, "tag", "-f", "1.4.0")
+        git(self.repository, "reflog", "expire", "--expire=now", "--all")
+        git(self.repository, "gc", "-q", "--prune=now")
+        self.assertNotEqual(subprocess.run(["git", "-C", str(self.repository), "cat-file", "-e", self.commit],
+                                           capture_output=True).returncode, 0)
         result = self.run_copy()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertCopied(("1.4.0", "latest"), self.images())
@@ -355,7 +370,10 @@ class OldAddressWorkflowTest(unittest.TestCase):
 
     def test_signing_in_needs_the_secret_and_keeps_it_off_the_command_line(self):
         step = next(step for step in self.job["steps"] if "TOKEN" in step.get("env", {}))
-        self.assertEqual(step["env"], {"TOKEN": "${{ secrets.OLD_GHCR_TOKEN }}"})
+        # skopeo refuses to sign in when neither this file nor a user session tells it where to keep the token.
+        sign_in = {"REGISTRY_AUTH_FILE": "${{ runner.temp }}/old-address.json"}
+        self.assertEqual(step["env"], {"TOKEN": "${{ secrets.OLD_GHCR_TOKEN }}", **sign_in})
+        self.assertEqual(self.job["steps"][-1]["env"], sign_in)
         with tempfile.TemporaryDirectory() as directory:
             log, skopeo = Path(directory) / "log", Path(directory) / "skopeo"
             skopeo.write_text(f'#!/bin/sh\ntoken=$(cat)\necho "$*" >> "{log}"\necho "stdin $token" >> "{log}"\n'

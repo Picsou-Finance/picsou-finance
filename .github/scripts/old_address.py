@@ -49,12 +49,15 @@ def commit_of(app, tag):
     return config["config"]["Labels"]["org.opencontainers.image.revision"]
 
 
-def images(app, commit):
-    """The images that were published for a commit.
+def images(app, commit, tag):
+    """The images that were published for a commit, under a version or as a nightly.
 
     Not those of the checkout: `main` may have dropped a connector since, or have one with no image yet.
     """
-    found = run("git", "grep", "-E", "^ARG SIDECAR_BASE=", commit, "--", "services/*-auth/Dockerfile").decode()
+    # Removing leaked data rewrites the history: the commit an image names is then gone, and its git tag moved.
+    known = subprocess.run(["git", "cat-file", "-e", commit], capture_output=True).returncode == 0
+    revision = commit if known else f"refs/tags/{tag}"
+    found = run("git", "grep", "-E", "^ARG SIDECAR_BASE=", revision, "--", "services/*-auth/Dockerfile").decode()
     connectors = [{"service": service, "base": base} for service, base in CONNECTOR.findall(found)]
     return [entry["image"] for entry in publish_matrix(app, connectors)] + [
         f"{app}/sidecar-{base}" for base in sorted({connector["base"] for connector in connectors})]
@@ -112,7 +115,8 @@ def main(new_owner, old_owner, repository):
         versions = {manifest: tag for tag, manifest in zip(app_tags, manifests) if VERSION.fullmatch(tag)}
         for tag, manifest in zip(app_tags, manifests):
             commit = manifest and attempt(f"{tag} is not copied: its commit is unknown.", commit_of, app, tag)
-            packages = commit and attempt(f"{tag} is not copied: its list of images is unknown.", images, app, commit)
+            packages = commit and attempt(f"{tag} is not copied: its list of images is unknown.",
+                                          images, app, commit, versions.get(manifest, tag))
             if not packages:
                 done[tag] = False
                 continue
