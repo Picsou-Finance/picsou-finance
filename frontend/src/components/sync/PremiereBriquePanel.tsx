@@ -10,6 +10,9 @@ const webview = {
   start: premiereBriqueApi.startWebview,
   getStatus: premiereBriqueApi.getWebviewStatus,
   cancel: premiereBriqueApi.cancelWebview,
+  // The first successful live check on Picsou Desktop removes it, with the warning that opens
+  // docs/features/la-premiere-brique.md.
+  unverified: true,
 }
 
 /**

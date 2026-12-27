@@ -1,6 +1,10 @@
 # Feature: La Première Brique connector (`premiere-brique-auth`)
 
 > Last updated: 2026-12-27
+>
+> **Unverified on Picsou Desktop**: nobody has run its sign-in window and its Rust reader on a real
+> account yet, and the panel says so there. Docker and Kubernetes are not concerned. The first
+> successful live check removes this warning and `unverified` in `PremiereBriquePanel.tsx`.
 
 ## Context
 

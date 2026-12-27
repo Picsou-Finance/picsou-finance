@@ -60,6 +60,18 @@ describe('PremiereBriquePanel', () => {
 
     expect(await screen.findByLabelText(/sync\.premiereBrique\.login/)).toBeInTheDocument()
     expect(screen.queryByText('sync.premiereBrique.webview.connect')).toBeNull()
+    expect(screen.queryByText('sync.unverifiedConnector')).toBeNull()
+  })
+
+  it('says on Picsou Desktop, signed in or not, that no real account has run it yet', async () => {
+    mockApi([ON_DESKTOP, { ...ON_DESKTOP, isActive: true }], { status: 'SYNCING' })
+    renderPanel()
+
+    expect(await screen.findByText('sync.unverifiedConnector')).toBeInTheDocument()
+    fireEvent.click(screen.getByText('sync.premiereBrique.webview.connect'))
+
+    expect(await screen.findByText('sync.premiereBrique.sessionActive', {}, { timeout: 4000 })).toBeInTheDocument()
+    expect(screen.getByText('sync.unverifiedConnector')).toBeInTheDocument()
   })
 
   it('opens the sign-in window on Picsou Desktop, with nothing to type, and closes it on cancel', async () => {
