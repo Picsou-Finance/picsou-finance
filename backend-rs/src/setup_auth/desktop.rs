@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use subtle::ConstantTimeEq;
 
 use crate::AppState;
+use crate::admin::telemetry;
 use crate::auth::{AppUser, Auth, Role, cookies, password, users};
 use crate::db::AsDbHandle;
 use crate::error::{AppError, AppResult};
@@ -228,6 +229,8 @@ async fn maybe_issue_bootstrap_session(
 #[serde(rename_all = "camelCase")]
 pub struct DesktopQuickStartRequest {
     display_name: Option<String>,
+    /// The anonymous reports choice of the same screen; absent when it was not offered.
+    share_reports: Option<bool>,
 }
 
 impl Validate for DesktopQuickStartRequest {
@@ -358,6 +361,7 @@ pub async fn quick_start(
         state.clock.now(),
     )
     .await?;
+    telemetry::save_first_choice(&state, &mut tx, req.share_reports).await?;
     tx.commit().await?;
     tracing::info!("setup.admin.created role=ADMIN");
     setup::mark_complete_cached(&state);

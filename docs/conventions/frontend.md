@@ -118,7 +118,9 @@ copying hooks. For a standard provider:
 6. In `components/sync/SyncAllModal.tsx`, add the icon and one unconditional
    `useSidecarRow('<id>', 'Display name')` call. Supply a third argument if the
    account provider differs from the display name. The connector slug is the tab id.
-   The hook handles status, polling, retries and batch dispatch.
+   The hook handles status, polling, retries and batch dispatch. Add the panel to
+   `CONNECTOR_PANELS` in `components/sync/connector-panels.ts`: Add account and signing in
+   again from Sync all both take it from there.
 7. For a new error, check the code allowlist in `lib/connector-report.ts` and the
    message and recovery action in `features/sync/sidecar-errors.ts`. Use
    `useSidecarErrors` and `ConnectorErrorCard` for custom sidecar panels. Test a

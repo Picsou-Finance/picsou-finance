@@ -12,6 +12,7 @@ import { TextInput } from '@astryxdesign/core/TextInput'
 import { ArrowLeft, Eye, EyeSlash } from '@phosphor-icons/react'
 import { CurrencyDisplay } from '@/components/shared/CurrencyDisplay'
 import { ColorPicker } from '@/components/shared/ColorPicker'
+import { FactRow, FactTable } from '@/components/shared/FactTable'
 import { FileDropZone } from '@/components/shared/FileDropZone'
 import { useMoney } from '@/hooks/use-money'
 import { ACCOUNT_TYPES, accountTypeLabelKey } from '@/lib/constants'
@@ -394,16 +395,10 @@ export function FinaryResultStep({
 
   return (
     <div className="flex flex-col gap-5">
-      {/* Counts, not money: one ink for all four, the labels say which is which. Rows rather
-          than tiles, so a label that wraps on a phone never pushes its number out of line. */}
-      <dl className="flex flex-col divide-y divide-border">
-        {stats.map(({ label, value }) => (
-          <div key={label} className="flex items-baseline justify-between gap-3 py-2 first:pt-0">
-            <dt><Text color="secondary">{label}</Text></dt>
-            <dd><Text weight="semibold" hasTabularNumbers>{value}</Text></dd>
-          </div>
-        ))}
-      </dl>
+      {/* Counts, not money: one ink for all four, the labels say which is which. */}
+      <FactTable>
+        {stats.map(({ label, value }) => <FactRow key={label} label={label} value={value} />)}
+      </FactTable>
 
       {result.importedAccounts.length > 0 && (
         <div className="flex flex-col gap-2">

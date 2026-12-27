@@ -70,12 +70,21 @@ describe('buildTodo', () => {
       ...base,
       goals: [goal(), goal({ id: 4, isOnTrack: true }), goal({ id: 5, type: 'RECURRING_INVESTMENT', targetAmount: null })],
     })
-    expect(items).toEqual([{ kind: 'goal', key: 'goal-3', goalId: 3, name: 'Voyage', monthlyNeeded: 250 }])
+    expect(items).toEqual([{ kind: 'goal', key: 'goal-3', goalId: 3, name: 'Voyage', monthlyNeeded: 250, deadlinePassed: false }])
   })
 
   it('makes one line of the recurring payments to confirm', () => {
     expect(buildTodo({ ...base, recurringToConfirm: 3 })).toEqual([{ kind: 'recurring', key: 'recurring', count: 3 }])
     expect(buildTodo({ ...base, recurringToConfirm: 0 })).toEqual([])
+  })
+
+  it.each([
+    ['2026-11-30', true],
+    ['2026-12-01', false],
+    [null, false],
+  ])('knows a goal whose deadline %s is behind it: %s', (deadline, deadlinePassed) => {
+    const [item] = buildTodo({ ...base, banks: [], goals: [goal({ deadline })] })
+    expect(item).toMatchObject({ kind: 'goal', deadlinePassed })
   })
 
   it('orders the lines by urgency: bank, categorising, recurring payments, cards, goals', () => {

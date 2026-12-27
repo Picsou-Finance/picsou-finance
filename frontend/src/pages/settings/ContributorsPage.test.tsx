@@ -67,9 +67,10 @@ describe('ContributorsPage', () => {
     const removed = within(dave).getByText(/^−34$/)
     expect(added).toBeVisible()
     expect(added.className).toContain('emerald')
-    // Removing code is no failure: red is kept for those, so removed lines stay grey.
-    expect(removed.className).toContain('text-muted-foreground')
-    expect(removed.className).not.toContain('destructive')
+    // The pair every diff is read in: green for what was added, red for what was removed.
+    expect(removed.className).toContain('destructive')
+    // On a narrow screen the four figures share a line: a hairline before each parts them.
+    expect(dave.querySelectorAll('p .border-l')).toHaveLength(4)
     // Without a picture, the avatar draws the name's initial (in CSS) instead of an image.
     expect(dave.querySelector('img')).toBeNull()
   })

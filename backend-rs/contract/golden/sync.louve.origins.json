@@ -5,7 +5,7 @@
     {
       "body": {
         "code": "ORIGIN_NOT_ALLOWED",
-        "detail": "Add this Picsou address to the allowed origins in Administration > Security, then connect Louve Invest again.",
+        "detail": "Add this Picsou address to the allowed addresses in Administration (Members & Access, Site access), then connect Louve Invest again.",
         "instance": "/api/louve/auth/start",
         "status": 400,
         "title": "Bad Request",

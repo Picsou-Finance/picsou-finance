@@ -22,7 +22,7 @@ import desktop_release  # noqa: E402
 WORKFLOW_PATH = ROOT / ".github/workflows/desktop-release.yml"
 CI_WORKFLOW_PATH = ROOT / ".github/workflows/ci.yml"
 MAKEFILE_PATH = ROOT / "Makefile"
-README_PATH = ROOT / "README.md"
+READMES = sorted(ROOT.glob("README*.md"))
 LATEST_DOWNLOAD_RE = re.compile(r"releases/latest/download/([^\s)\"'<>]+)")
 SAMPLE_RELEASE_ASSETS = (
     "Picsou_1.3.0_aarch64.dmg",
@@ -34,6 +34,15 @@ SAMPLE_RELEASE_ASSETS = (
     "Picsou.app.tar.gz.sig",
     "latest.json",
 )
+
+
+def _telemetry_dsn_users(node):
+    """Every string of a workflow that reads the report collector's repository variable."""
+    if isinstance(node, dict):
+        return [found for value in node.values() for found in _telemetry_dsn_users(value)]
+    if isinstance(node, list):
+        return [found for value in node for found in _telemetry_dsn_users(value)]
+    return [node] if isinstance(node, str) and "vars.PICSOU_TELEMETRY_DSN" in node else []
 
 
 def _publish_run_script():
@@ -93,6 +102,22 @@ def _readme_download_names(readme_text):
 
 
 class DesktopReleaseTest(unittest.TestCase):
+    def test_both_releases_carry_the_report_collector(self):
+        # Without it a build offers no anonymous reports at all, and nothing else would say so.
+        desktop = yaml.safe_load(WORKFLOW_PATH.read_text(encoding="utf-8"))
+        docker = yaml.safe_load(
+            (ROOT / ".github/workflows/docker.yml").read_text(encoding="utf-8")
+        )
+        self.assertEqual(len(_telemetry_dsn_users(desktop)), 1)
+        [build_args] = _telemetry_dsn_users(docker)
+        self.assertIn("matrix.name == 'app' && format('PICSOU_TELEMETRY_DSN={0}'", build_args)
+        dockerfile = (ROOT / "docker/Dockerfile").read_text(encoding="utf-8")
+        self.assertLess(
+            dockerfile.index("ARG PICSOU_TELEMETRY_DSN="),
+            # The last of the two: the first only compiles the dependencies.
+            dockerfile.rindex("cargo build --release --locked --bin picsou"),
+        )
+
     def test_only_a_semver_tag_is_a_release(self):
         self.assertEqual(desktop_release.version("1.3.0"), "1.3.0")
         self.assertEqual(desktop_release.version("v1.3.0"), "1.3.0")
@@ -483,9 +508,9 @@ class DesktopDownloadLinksTest(unittest.TestCase):
         }
         self.assertEqual(uploaded_copies, created)
 
-        readme_links = _readme_download_names(README_PATH.read_text(encoding="utf-8"))
-        self.assertTrue(readme_links, "README.md must link to at least one stable installer")
-        self.assertEqual(readme_links, uploaded_copies)
+        for readme in READMES:
+            with self.subTest(readme=readme.name):
+                self.assertEqual(_readme_download_names(readme.read_text(encoding="utf-8")), uploaded_copies)
 
     def test_mismatched_readme_link_is_detected(self):
         copy_block = _extract_copy_block(_publish_run_script())

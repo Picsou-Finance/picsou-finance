@@ -1,6 +1,6 @@
 # Feature: CORS & Cookie Security
 
-> Last updated: 2026-12-13 (security headers on early responses)
+> Last updated: 2026-12-26 (app tokens as cookies, logout by `sid`)
 
 ## Context
 
@@ -139,8 +139,11 @@ The authorization-server cookie bridge checks this window on authorization GETs 
 an expired SSO cookie anonymous, so the entry point redirects to login. Consent POSTs are
 not re-checked: they finish the authorization already admitted by a GET. While SSO is enabled,
 refresh and the username change never turn an Authorization Server token into web cookies.
+With or without SSO, neither the GET nor the consent POST accepts such a token as the
+`access_token` cookie.
 
-Logout always revokes the presented persistent series and clears local auth cookies. With
+Logout always revokes the presented persistent series, or the one named by the refresh token's
+`sid`, and clears local auth cookies. With
 `SSO_IDP_LOGOUT=true`, an SSO session and an available discovered `end_session_endpoint`,
 it returns 200 with `endSessionUrl`, containing encoded `client_id` and
 `post_logout_redirect_uri` (the request's context URL plus `/login`). Discovery is lazy, so

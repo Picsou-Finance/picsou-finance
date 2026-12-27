@@ -41,7 +41,7 @@ services:
       POSTGRES_PASSWORD: peer-test-only
       SPRING_PROFILES_ACTIVE: prod
       # Telemetry off: this is a throwaway instance.
-      APP_TELEMETRY_DSN: ""
+      APP_TELEMETRY_DSN: "off"
       APP_TELEMETRY_ENVIRONMENT: test
     depends_on:
       db:

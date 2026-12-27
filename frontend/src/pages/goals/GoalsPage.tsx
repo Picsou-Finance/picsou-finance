@@ -7,7 +7,7 @@ import { useMemberProfile } from '@/features/profile/hooks'
 import { GoalForm } from './GoalForm'
 import { emptyGoalForm, type GoalFormState } from './goal-form-state'
 import { RecurringPlanCard, SavingsGoalCard } from './GoalCards'
-import { planSchedule, planStatus, type PlanStatus } from './plan-math'
+import { planSchedule, plansByStatus } from './plan-math'
 import { SavingsRateSummary } from './SavingsRateSummary'
 import { parseGoalEditParam, parseRecurringGoalPrefill } from '@/pages/analysis/projection-inflow'
 import { Button } from '@astryxdesign/core/Button'
@@ -270,12 +270,7 @@ export function GoalsPage() {
   // Two shapes, two sections: a savings target has a percentage and a deadline, a recurring plan
   // has neither, and one list would have to render an empty progress bar for half its rows.
   const savingsTargets = goalList.filter((g) => g.type !== 'RECURRING_INVESTMENT')
-  // Running plans first: an ended one stays on the page as a record, below what is paying in.
-  const statusOrder: Record<PlanStatus, number> = { active: 0, upcoming: 1, ended: 2 }
-  const recurringPlans = goalList
-    .filter((g) => g.type === 'RECURRING_INVESTMENT')
-    .map((goal) => ({ goal, status: planStatus(goal, today) }))
-    .sort((a, b) => statusOrder[a.status] - statusOrder[b.status])
+  const recurringPlans = plansByStatus(goalList, today)
 
   return (
     // A container, so the cards go two by two from the page's own width, not the window's: the

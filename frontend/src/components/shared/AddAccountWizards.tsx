@@ -5,6 +5,7 @@ import { Button } from '@astryxdesign/core/Button'
 import { Heading } from '@astryxdesign/core/Heading'
 import { Icon } from '@astryxdesign/core/Icon'
 import { Text } from '@astryxdesign/core/Text'
+import { BackButton } from '@/components/shared/BackButton'
 import { TradeRepublicLogin } from '@/components/sync/TradeRepublicLogin'
 import { CryptoWalletForm } from '@/components/sync/CryptoWalletForm'
 import { CryptoExchangeForm } from '@/components/sync/CryptoExchangeForm'
@@ -43,7 +44,6 @@ import {
 } from '@/features/desktop/enable-banking'
 import { useAppStore } from '@/stores/app-store'
 import {
-  ArrowLeft,
   CheckCircle,
   ArrowsClockwise,
   Bank,
@@ -51,18 +51,8 @@ import {
 
 
 // ---------------------------------------------------------------------------
-// Shared: Back button + Success state
+// Shared: success state
 // ---------------------------------------------------------------------------
-
-export function BackButton({ onClick }: { onClick: () => void }) {
-  const { t } = useTranslation()
-  return (
-    // Pulled left by its own inset, so the arrow lines up with the content under it.
-    <div className="-ml-2 self-start">
-      <Button label={t('common.back')} variant="ghost" size="sm" icon={<Icon icon={ArrowLeft} />} onClick={onClick} />
-    </div>
-  )
-}
 
 export function SuccessState({ message }: { message: string }) {
   return (

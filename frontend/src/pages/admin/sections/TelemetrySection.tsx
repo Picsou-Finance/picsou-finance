@@ -2,22 +2,26 @@ import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { Card } from '@astryxdesign/core/Card'
+import { Collapsible } from '@astryxdesign/core/Collapsible'
 import { Switch } from '@astryxdesign/core/Switch'
 import { Text } from '@astryxdesign/core/Text'
 import { CardHeader } from '@/components/shared/CardHeader'
+import { ReportsDisclosure } from '@/components/shared/ReportsDisclosure'
 import { useUpdateTelemetry } from '@/features/admin/hooks'
 import { shutdownTelemetry } from '@/lib/telemetry'
+import { useAppStore } from '@/stores/app-store'
 import type { TelemetrySettings } from '@/types/api'
 
 /**
- * Settings → Diagnostics: the instance-wide consent to anonymous crash reports and usage counts.
- * The switch saves as it moves; it cannot move while no report server is configured, since the
- * server refuses a consent with nowhere to send.
+ * Settings → Space and system: the instance-wide consent to anonymous crash reports and usage
+ * counts. The switch saves as it moves. The caller leaves the card out while the installation has
+ * nowhere to send reports: it held a switch nobody could move.
  */
 export function TelemetrySection({ settings }: { settings: TelemetrySettings }) {
   const { t } = useTranslation()
   const update = useUpdateTelemetry()
   const hintId = useId()
+  const desktopMode = useAppStore((s) => s.desktopMode)
 
   // The switch shows the new position while the change travels and stays busy until the
   // settings come back (the mutation awaits their refetch), then settles on what was saved:
@@ -40,21 +44,22 @@ export function TelemetrySection({ settings }: { settings: TelemetrySettings }) 
           <div className="flex min-w-0 flex-col gap-1">
             <Text weight="medium">{t('telemetry.section.toggle')}</Text>
             <Text id={hintId} type="supporting" color="secondary">
-              {settings.available ? t('telemetry.section.toggleHint') : t('telemetry.section.unavailable')}
+              {t('telemetry.section.toggleHint')}
             </Text>
           </div>
           <Switch
             label={t('telemetry.section.toggle')}
             isLabelHidden
             aria-describedby={hintId}
-            value={settings.available && settings.consent === 'ENABLED'}
-            isDisabled={!settings.available}
+            value={settings.consent === 'ENABLED'}
             changeAction={onToggle}
           />
         </div>
-        <Text type="supporting" color="secondary" className="border-t border-border pt-4">
-          {t('telemetry.section.privacy')}
-        </Text>
+        <Collapsible trigger={<Text type="supporting" weight="medium">{t('telemetry.choice.details')}</Text>} defaultIsOpen={false}>
+          <div className="pt-3">
+            <ReportsDisclosure desktop={desktopMode} />
+          </div>
+        </Collapsible>
       </div>
     </Card>
   )

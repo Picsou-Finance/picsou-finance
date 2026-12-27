@@ -1,6 +1,6 @@
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query'
 import { useInvalidatingMutation } from '@/hooks/use-invalidating-mutation'
 import { analysisApi } from './api'
 import { useMemberProfile } from '@/features/profile/hooks'
@@ -68,6 +68,9 @@ export function useProjection(years: number) {
     queryKey: ['analysis', 'projection', years],
     queryFn: () => analysisApi.projection(years),
     staleTime: QUERY_STALE_TIMES.analysis,
+    // The horizon switch sits inside what it reloads: an empty tab in between would scroll the page
+    // back to its top and move the switch away. Read `data.years`, not the years asked for.
+    placeholderData: keepPreviousData,
   })
 }
 

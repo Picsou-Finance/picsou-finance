@@ -1,6 +1,6 @@
 # Feature: CSV transaction import (trades and bank/card statements)
 
-> Last updated: 2026-12-16
+> Last updated: 2026-12-26
 
 ## Context
 
@@ -147,7 +147,7 @@ Shares `manual_transactions::recompute_derived_state` with the hand-typed lines:
 - A synced account that later syncs the same period can hold a line twice (once from the CSV, once
   from the provider): the duplicate check runs at import time only, and provider labels rarely
   match the CSV's word for word.
-- Multipart limit was raised to **10 MB** (`application.yml`) for multi-year histories; the endpoint
+- The upload limit is **10 MB** (`MAX_UPLOAD_BYTES`, `backend-rs/src/transfer/upload.rs`) for multi-year histories; the endpoint
   is member-scoped and throttled.
 - Demo mode returns `{}` for unhandled endpoints — UI consumers must guard accordingly.
 
