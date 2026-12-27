@@ -98,8 +98,8 @@ an internal CA, a wildcard Secret.
 - **Open the wizard on the final `https://` address.** It stores the Enable
   Banking callback URL, the allowed origins and the secure cookie flag derived
   from the address it is opened on, and these database values win over the
-  environment afterwards ([README step 3f](../../README.md#3f-adding-https-to-an-install-that-is-already-set-up)
-  explains how to fix them).
+  environment afterwards (the
+  [installation guide](../../docs/INSTALL.md#add-https-to-an-install-already-set-up) explains how to fix them).
 - **`HSTS_ENABLED`** (`app.env.HSTS_ENABLED: "true"`) only with a certificate
   every browser that opens Picsou trusts.
 - **Client addresses: `PICSOU_PROXY_IP`.** The app takes the client address from
@@ -550,7 +550,7 @@ The test pod uses `global.imagePullSecrets` and the app's `nodeSelector`,
   the owner remains root until you `chown -R 1000:1000 /data` as root (for example in a
   one-off pod), which is optional.
 - **No Ollama.** Run it separately if you want local AI categorization and set
-  its URL in Admin → Settings.
+  its URL in Settings → AI & Categorization.
 
 The app has a startup probe on `/actuator/health/liveness` (every 10 s, 30 failures:
 five minutes for the migrations). They run during startup, so a database that is

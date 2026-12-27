@@ -60,6 +60,21 @@ impl Env {
     }
 }
 
+/// The project's report collector, stamped into official builds only (`PICSOU_TELEMETRY_DSN` at
+/// compile time, a repository variable). A build from source or a fork has none, so it can never
+/// report to a server its owner did not choose.
+const BUILT_IN_TELEMETRY_DSN: Option<&str> = option_env!("PICSOU_TELEMETRY_DSN");
+
+/// The operator's own collector, else the build's. Compose always passes the variable, empty when
+/// unset, so blank means "not configured"; any other value that is no DSN, such as `off`, leaves
+/// the instance without a collector and the feature inert.
+fn telemetry_dsn(configured: &str, built_in: Option<&str>) -> String {
+    match configured.trim() {
+        "" => built_in.unwrap_or_default().trim().to_owned(),
+        own => own.to_owned(),
+    }
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum ConfigError {
     #[error("{0}")]
@@ -611,6 +626,7 @@ pub struct Config {
     pub mcp_enabled: bool,
     pub mcp_protocol: crate::mcp::ProtocolMode,
     pub mcp_keep_alive_interval: String,
+    /// Where consented anonymous reports go; see [`telemetry_dsn`]. Not an address: no reports.
     pub telemetry_dsn: String,
     pub telemetry_environment: String,
     pub valuation_enabled: bool,
@@ -1154,7 +1170,7 @@ impl Config {
             mcp_protocol: crate::mcp::ProtocolMode::parse(env.or("MCP_PROTOCOL", "AUTO"))
                 .map_err(invalid)?,
             mcp_keep_alive_interval: env.or("MCP_KEEP_ALIVE_INTERVAL", "60s").to_owned(),
-            telemetry_dsn: env.or("APP_TELEMETRY_DSN", "").to_owned(),
+            telemetry_dsn: telemetry_dsn(env.or("APP_TELEMETRY_DSN", ""), BUILT_IN_TELEMETRY_DSN),
             telemetry_environment: env.or("APP_TELEMETRY_ENVIRONMENT", "production").to_owned(),
             valuation_enabled: bool_or(env, "VALUATION_ENABLED", true)?,
             cerema_api_url: env
@@ -1271,6 +1287,19 @@ mod tests {
         let mut env = base_env();
         env.set("PICSOU_ARCHIVE_MAX_UPLOAD_BYTES", "4096");
         assert_eq!(Config::load(&env).unwrap().archive_max_upload_bytes, 4096);
+    }
+
+    #[test]
+    fn the_operators_collector_wins_over_the_build_and_off_leaves_none() {
+        let built_in = Some("https://pub@reports.example/1");
+        assert_eq!(telemetry_dsn("", built_in), "https://pub@reports.example/1");
+        assert_eq!(telemetry_dsn("  ", None), "");
+        assert_eq!(
+            telemetry_dsn(" https://own@home.example/2 ", built_in),
+            "https://own@home.example/2"
+        );
+        let off = telemetry_dsn("off", built_in);
+        assert!(crate::admin::telemetry::envelope::Dsn::parse(&off).is_none());
     }
 
     #[test]

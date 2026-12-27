@@ -61,8 +61,9 @@ export function CustomScenarioForm({
         </div>
       </fieldset>
       {/* Side by side only once each column holds its hint on one line ("Leer lassen, um
-          1 850 € zu behalten." is the longest); stacked, the fields keep a readable width. */}
-      <div className="grid max-w-sm items-start gap-3 @4xl:max-w-none @4xl:grid-cols-3">
+          1 850 € zu behalten." is the longest). Stacked, they end where the fields above do, and in
+          a wider card they keep a readable width. */}
+      <div className="grid items-start gap-3 @xl:max-w-sm @4xl:max-w-none @4xl:grid-cols-3">
         <NumericField
           label={t('analysis.simulation.custom.incomeLossMonths')}
           description={t('analysis.simulation.custom.monthsHint')}

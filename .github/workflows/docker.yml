@@ -301,6 +301,7 @@ jobs:
           # Empty lines are dropped. A sidecar gets its base by digest, never a tag.
           build-args: |
             ${{ matrix.versioned && format('APP_VERSION={0}', needs.base.outputs.app-version) || '' }}
+            ${{ matrix.name == 'app' && format('PICSOU_TELEMETRY_DSN={0}', vars.PICSOU_TELEMETRY_DSN) || '' }}
             ${{ matrix.base && format('SIDECAR_BASE={0}', needs.base.outputs[matrix.base]) || '' }}
           # Only app and demo keep a layer cache; sidecars inherit their digest-pinned base
           # and add only 2-3 tiny layers. App also imports release-smoke (built earlier

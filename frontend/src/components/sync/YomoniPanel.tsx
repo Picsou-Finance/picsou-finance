@@ -3,7 +3,9 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { Text } from '@astryxdesign/core/Text'
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog'
-import { ConnectorField, ConnectorNote, ConnectorSessionActions, ConnectorStatus, ConnectorSubmit } from './ConnectorControls'
+import {
+  ConnectorField, ConnectorNote, ConnectorSessionActions, ConnectorSignInCancel, ConnectorStatus, ConnectorSubmit,
+} from './ConnectorControls'
 import { ConnectorErrorCard } from './ConnectorDiagnostic'
 import {
   useYomoniStatus,
@@ -11,6 +13,7 @@ import {
   useSyncYomoni,
   useDisconnectYomoni,
 } from '@/features/sync/hooks'
+import { useSignInAgain } from '@/features/sync/sign-in-again'
 import { formatYomoniError } from '@/lib/errors'
 import { formatDateTime } from '@/lib/utils'
 
@@ -34,6 +37,7 @@ export function YomoniPanel({ onConnected }: YomoniPanelProps = {}) {
   const isConnected = status?.connected ?? false
   const needsReauth = status?.status === STATUS_REAUTH_REQUIRED
   const lastSyncFailed = status?.status === STATUS_ERROR
+  const signIn = useSignInAgain(isConnected)
 
   const connectMutation = useConnectYomoni()
   const syncMutation = useSyncYomoni()
@@ -47,6 +51,7 @@ export function YomoniPanel({ onConnected }: YomoniPanelProps = {}) {
       onSuccess: (result) => {
         setPassword('')
         toast.success(t('sync.yomoni.syncedToast', { count: result.contracts }))
+        signIn.done()
         onConnected?.()
       },
       onError: (err) => setError(formatYomoniError(err, t, 'sync.yomoni.errors.connectFailed')),
@@ -80,7 +85,7 @@ export function YomoniPanel({ onConnected }: YomoniPanelProps = {}) {
       />
       <ConnectorSubmit
         busy={connectMutation.isPending}
-        label={t(needsReauth ? 'sync.yomoni.reconnect' : 'sync.yomoni.connect')}
+        label={t(isConnected ? 'sync.yomoni.reconnect' : 'sync.yomoni.connect')}
       />
     </form>
   )
@@ -106,9 +111,13 @@ export function YomoniPanel({ onConnected }: YomoniPanelProps = {}) {
 
       {error && <ConnectorErrorCard message={error} />}
 
-      {(!isConnected || needsReauth) && loginForm}
+      {(!signIn.connected || needsReauth) && loginForm}
 
-      {isConnected && (
+      {signIn.cancel && !needsReauth && !connectMutation.isPending && (
+        <ConnectorSignInCancel onCancel={() => { setError(null); signIn.close() }} />
+      )}
+
+      {signIn.connected && (
         // Signing in again is the form's job; removing the connection stays possible meanwhile.
         <ConnectorSessionActions
           translationPrefix="sync.yomoni"
@@ -122,6 +131,7 @@ export function YomoniPanel({ onConnected }: YomoniPanelProps = {}) {
             },
             onError: (err: unknown) => setError(formatYomoniError(err, t, 'sync.yomoni.errors.syncFailed')),
           })}
+          onSignInAgain={!needsReauth && (error || lastSyncFailed) ? () => { setError(null); signIn.start() } : undefined}
           onDisconnect={() => setShowDisconnectConfirm(true)}
         />
       )}

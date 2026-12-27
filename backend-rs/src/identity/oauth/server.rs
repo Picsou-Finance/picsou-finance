@@ -81,10 +81,13 @@ async fn cookie_principal(
     enforce_sso_window: bool,
 ) -> Option<AppUser> {
     let token = cookies::read(headers, cookies::ACCESS)?;
-    if enforce_sso_window
-        && let Ok(claims) = state.jwt.parse(&token)
-        && let Some(sso_at) = claims.sso_authenticated_at()
-    {
+    let claims = state.jwt.parse(&token).ok()?;
+    // Only a web sign-in authorizes an app. An app token put in the cookie would get the next app
+    // token before it expires, and that chain would outlive the revocation of the device.
+    if claims.is_authorization_server_token() {
+        return None;
+    }
+    if enforce_sso_window && let Some(sso_at) = claims.sso_authenticated_at() {
         let window = chrono::Duration::from_std(state.config.sso.session_revalidate_after)
             .unwrap_or_default();
         if !crate::identity::sso::Settings::new(state).enabled()

@@ -122,6 +122,7 @@
 | 2026-12-23 | [Five banks run in the app by default, with one release to go back](./decisions/2026-12-23-native-banks-by-default.md) | ✅ Active |
 | 2026-12-23 | [One CI run of `main` at a time, macOS once a night](./decisions/2026-12-23-one-main-ci-run-at-a-time.md) | ✅ Active |
 | 2026-12-23 | [Two release channels, `stable` and `nightly`](./decisions/2026-12-23-stable-and-nightly-channels.md) | ✅ Active |
+| 2026-12-26 | [The first screen asks about anonymous reports, with two equal buttons](./decisions/2026-12-26-anonymous-reports-on-the-first-screen.md) | ✅ Active |
 
 ## Feature notes
 

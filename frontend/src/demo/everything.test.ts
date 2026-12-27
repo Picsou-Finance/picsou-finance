@@ -54,6 +54,13 @@ describe('the everything-on demo', () => {
     expect(methods.identities).toHaveLength(1)
   })
 
+  it('fails a bank session until the member signs in again', async () => {
+    const call = await demo(true)
+    expect(await call('POST', '/bnp/sync')).toMatchObject({ isActive: true, syncStatus: 'FAILED' })
+    await call('POST', '/bnp/auth/complete')
+    expect(await call('POST', '/bnp/sync')).toMatchObject({ isActive: true, syncStatus: 'SUCCESS' })
+  })
+
   it('raises an update, two bank-service issues and a failed connection', async () => {
     const call = await demo(true)
     const status = await call<{ update: unknown; issues: { code: string }[] }>('GET', '/admin/instance-status')

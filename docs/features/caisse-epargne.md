@@ -1,7 +1,7 @@
 # Feature: Caisse d'Epargne sync
 
-> Last updated: 2026-12-14
-> Status: sidecar, backend and frontend are in the codebase. `docker/docker-compose.yml` runs the `caisse-epargne-auth` sidecar; `application.yml` gives the backend its URL. The user connects from the Sync page (Caisse d'Epargne tab) or the add-account modal: the bank's virtual keypad replaces the sign-in form, the user clicks their own digits, then approves in Sécur'Pass. There is no keypad table: the sidecar never maps a key image to a digit. Scheduled imports reuse the approved session while it remains valid. Tested offline only: no test covers a full login against the real bank, and the card-transaction `accountIds` is still unverified live (see the sidecar README).
+> Last updated: 2026-12-26
+> Status: sidecar, backend and frontend are in the codebase. `docker/docker-compose.yml` runs the `caisse-epargne-auth` sidecar; `backend-rs/src/sidecars.tsv` gives the backend its URL. The user connects from the Sync page (Caisse d'Epargne tab) or the add-account modal: the bank's virtual keypad replaces the sign-in form, the user clicks their own digits, then approves in Sécur'Pass. There is no keypad table: the sidecar never maps a key image to a digit. Scheduled imports reuse the approved session while it remains valid. Tested offline only: no test covers a full login against the real bank, and the card-transaction `accountIds` is still unverified live (see the sidecar README).
 
 ## Scheduled imports
 

@@ -1,6 +1,6 @@
 # Feature: Embedded MCP server + scoped access-keys
 
-> Last updated: 2026-12-25
+> Last updated: 2026-12-26
 
 ## Context
 
@@ -88,7 +88,7 @@ source without a connector, with an `accounts:write` key. See [Snapshot hook](./
 
 **Frontend**
 - `frontend/src/features/accessKeys/{api,hooks,scopes,snippets,status,transport}.ts` — TanStack Query layer + scope/status/snippet helpers; `transport.ts` tells whether the page is plain HTTP off this computer.
-- `frontend/src/pages/settings/sections/AccessKeysSection.tsx` + `McpQuickConnect.tsx` + `scope-summary.ts` — the Settings → Applications UI (key list, create dialog, one-time secret reveal, multi-client quick-connect block, revoke, delete once revoked), in Astryx.
+- `frontend/src/pages/settings/sections/AccessKeysSection.tsx` + `McpQuickConnect.tsx` + `scope-summary.ts` — the Settings → Apps UI (key list, create dialog, one-time secret reveal, multi-client quick-connect block, revoke, delete once revoked), in Astryx.
 - `i18n/locales/{fr,en,de,es}.json` — the `accessKeys.*` namespace.
 
 **Deployment — reverse proxy** (the public `https://<host>/mcp` path; see Gotchas)

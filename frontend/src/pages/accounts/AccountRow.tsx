@@ -3,28 +3,10 @@ import { useTranslation } from 'react-i18next'
 import { Badge } from '@astryxdesign/core/Badge'
 import { ListItem } from '@astryxdesign/core/List'
 import { Text } from '@astryxdesign/core/Text'
-import {
-  Bank,
-  ArrowsClockwise,
-  ChartLineUp,
-  Coins,
-  CreditCard,
-  CurrencyBtc,
-  Buildings,
-  HandCoins,
-  PiggyBank,
-  Receipt,
-  UsersThree,
-  Wallet,
-  Warning,
-  type Icon as PhosphorIcon,
-} from '@phosphor-icons/react'
+import { ArrowsClockwise, Warning } from '@phosphor-icons/react'
+import { AccountMark } from '@/components/shared/AccountMark'
 import { useMoney } from '@/hooks/use-money'
-import { useInstitutionLogoUrl } from '@/features/accounts/hooks'
-import { ASSET_GROUP_OF, type AssetGroup } from '@/features/accounts/asset-groups'
 import { SYNC_FRESHNESS_BOUNDS_MS, VALUATION_FRESHNESS_BOUNDS_MS, accountTypeLabelKey } from '@/lib/constants'
-import { logoKeyUrl, providerLogoUrl } from '@/lib/provider-logos'
-import { PROPERTY_KIND_ICONS } from '@/lib/property-icons'
 import {
   cn,
   FRESHNESS_TEXT_CLASS,
@@ -33,65 +15,8 @@ import {
   formatSince,
   freshnessLevel,
 } from '@/lib/utils'
-import type { Account, AccountType, PeerLoanOverviewEntry } from '@/types/api'
+import type { Account, PeerLoanOverviewEntry } from '@/types/api'
 import { listedAmount } from './account-list'
-
-/**
- * The mark of an account with no logo: what kind of money it holds, never a colour of its own.
- * The positions card draws a holding without a mark the same way.
- */
-export const GROUP_ICON: Record<AssetGroup, PhosphorIcon> = {
-  CHECKING: Bank,
-  SAVINGS: PiggyBank,
-  STOCKS: ChartLineUp,
-  CRYPTO: CurrencyBtc,
-  METALS: Coins,
-  REAL_ESTATE: Buildings,
-  CROWDFUNDING: UsersThree,
-  RECEIVABLES: HandCoins,
-  OTHER: Wallet,
-  DEBTS: Receipt,
-}
-const TYPE_ICON: Partial<Record<AccountType, PhosphorIcon>> = {
-  CREDIT_CARD: CreditCard,
-}
-
-/**
- * The account's logo when it has one: the key the member picked, the connector's logo, the
- * brand asset bundled for its provider, then the bank behind a bridge. Otherwise a neutral disc
- * with the kind of property or the family of the account. The old cards fell back to the
- * account's own colour, a hue that meant nothing.
- */
-function AccountMark({ account }: { account: Account }) {
-  const institutionLogoUrl = useInstitutionLogoUrl()
-  // The address that failed, not a flag: a flag would latch, and hide a logo that arrives later
-  // (a backfilled bank logo, a new logo key) behind the glyph for good.
-  const [failedSrc, setFailedSrc] = useState<string | null>(null)
-  const kind = account.type === 'REAL_ESTATE' ? (account.realEstate?.propertyKind ?? null) : null
-  const src = kind
-    ? null
-    : (logoKeyUrl(account.logoKey) ??
-      account.logoUrl ??
-      providerLogoUrl(account.provider) ??
-      institutionLogoUrl(account))
-
-  if (src && src !== failedSrc) {
-    return (
-      <span className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-full border border-border bg-white">
-        <img src={src} alt="" className="size-full object-contain p-1" onError={() => setFailedSrc(src)} />
-      </span>
-    )
-  }
-  const Glyph = kind ? PROPERTY_KIND_ICONS[kind] : (TYPE_ICON[account.type] ?? GROUP_ICON[ASSET_GROUP_OF[account.type]])
-  return (
-    <span
-      aria-hidden
-      className="flex size-10 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground"
-    >
-      <Glyph className="size-5" data-account-mark={kind ?? account.type} />
-    </span>
-  )
-}
 
 /**
  * How old the figure is. A connected account always says when it last synced, in muted ink while

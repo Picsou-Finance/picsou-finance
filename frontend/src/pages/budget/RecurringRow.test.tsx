@@ -152,6 +152,11 @@ describe('RecurringRow', () => {
     expect(screen.getByText(/^budget\.recurring\.lateSince:Dec 10$/)).toBeInTheDocument()
   })
 
+  it('says since when a payment is awaited while it is not late yet', () => {
+    renderRow(series({ runtimeStatus: 'DUE_SOON', nextDueDate: '2026-12-10' }))
+    expect(screen.getByText(/^budget\.recurring\.awaitedSince:Dec 10$/)).toBeInTheDocument()
+  })
+
   it('says a series stopped coming, and when it was last seen', () => {
     renderRow(series({ runtimeStatus: 'STALE', lastSeenDate: '2026-08-01' }))
     expect(screen.getByText(/^budget\.recurring\.staleSince:Aug 1$/)).toBeInTheDocument()

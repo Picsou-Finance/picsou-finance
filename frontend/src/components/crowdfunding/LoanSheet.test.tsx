@@ -76,8 +76,9 @@ describe('LoanSheet', () => {
     const bonus = screen.getByText(/crowdfunding\.sheet\.ofWhichBonus/)
     expect(bonus).toHaveTextContent(/5\.00/)
     expect(bonus).not.toHaveTextContent('crowdfunding.sheet.ofWhichPenalty')
-    expect(bonus.parentElement).toHaveTextContent(/55\.00/)
-    expect(bonus.parentElement).not.toHaveTextContent(/60\.00/)
+    const interest = bonus.closest('dd')
+    expect(interest).toHaveTextContent(/55\.00/)
+    expect(interest).not.toHaveTextContent(/60\.00/)
     // The holdings' chart, drawn as steps, the past only, one tap away from the repayments.
     fireEvent.click(screen.getByText('crowdfunding.sheet.capitalCurve'))
     const chart = screen.getByTestId('capital-chart')
@@ -286,7 +287,7 @@ describe('LoanSheet', () => {
       loan = MANUAL
       render(<LoanSheet accountId={3} loanId={30} open onClose={vi.fn()} canRecord />)
 
-      expect(screen.getByText('crowdfunding.manual.accrued').nextElementSibling).toHaveTextContent(/1\.02/)
+      expect(screen.getByText('crowdfunding.manual.accrued').closest('dt')?.nextElementSibling).toHaveTextContent(/1\.02/)
       expect(screen.getByText('crowdfunding.manual.accruedHint')).toBeInTheDocument()
       // Its own status word reads as ours, never "SCHEDULED".
       expect(screen.queryByText('SCHEDULED')).not.toBeInTheDocument()
