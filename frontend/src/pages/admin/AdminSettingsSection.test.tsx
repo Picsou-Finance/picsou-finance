@@ -16,7 +16,6 @@ vi.mock('./sections/SyncScheduleSection', () => ({ SyncScheduleSection: () => <p
 vi.mock('./sections/AiCategorizationSection', () => ({ AiCategorizationSection: () => <p>ai providers</p> }))
 vi.mock('./sections/AiActivitySection', () => ({ AiActivitySection: () => <p>ai activity</p> }))
 vi.mock('./sections/EnableBankingDebugSection', () => ({ EnableBankingDebugSection: () => <p>bank calls</p> }))
-vi.mock('./sections/TelemetrySection', () => ({ TelemetrySection: () => <p>telemetry</p> }))
 
 const { AdminSettingsSection } = await import('./AdminSettingsSection')
 
@@ -45,7 +44,6 @@ describe('AdminSettingsSection', () => {
 
     rerender(<AdminSettingsSection section="diagnostics" />)
     expect(screen.getByText('bank calls')).toBeInTheDocument()
-    expect(screen.getByText('telemetry')).toBeInTheDocument()
   })
 
   it('leaves the sign-in policy out of the desktop app, which has one member', () => {

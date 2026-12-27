@@ -31,8 +31,8 @@ interface PropertyValuationCardProps {
  * value, so a toast announces it rather than a sentence that stays; one it did not apply (manual
  * mode) is a different figure, shown for comparison.
  *
- * Every fact is a line of one table, the estimate's details included: they used to come as a row
- * of four columns under two lines of prose, and the reliability was said twice.
+ * Every fact is a cell of one table, the estimate's details included: they used to come under two
+ * lines of prose, and the reliability was said twice.
  */
 export function PropertyValuationCard({ accountId, metadata, confidence }: PropertyValuationCardProps) {
   const money = useMoney()
@@ -43,7 +43,7 @@ export function PropertyValuationCard({ accountId, metadata, confidence }: Prope
   const isManual = metadata.valuationMode === 'MANUAL'
   const valued = metadata.lastValuedAt != null
   // A property just added has no estimate yet, and a manual one is not estimated: a line under
-  // the title says which. An estimated one gets its date and reliability as lines of the table.
+  // the title says which. An estimated one gets its date and reliability in the table.
   const status = isManual ? t('property.valuation.manualMode') : valued ? null : t('property.valuation.never')
   const estimate = result?.status === 'OK' ? result : null
   // The new estimate's reliability once there is one, so the table never says it twice.
@@ -113,6 +113,8 @@ export function PropertyValuationCard({ accountId, metadata, confidence }: Prope
             <FactRow
               id="range"
               label={t('property.valuation.rangeLabel')}
+              // Two amounts: on a phone they wrap at the dash, never inside a figure.
+              wide
               value={`${money.amount(estimate.lowValue)} – ${money.amount(estimate.highValue)}`}
             />
           )}
@@ -141,26 +143,22 @@ export function PropertyValuationCard({ accountId, metadata, confidence }: Prope
                 {/* Stated plainly: these coefficients encode market intuition, not a model
                     fitted on the open data, which records none of these features. */}
                 <Text type="supporting" color="secondary">{t('property.valuation.methodDisclaimer')}</Text>
-                <ul className="flex flex-col divide-y divide-border text-sm">
+                <FactTable className="mt-2">
                   {estimate.adjustments.map(adj => (
-                    <li key={adj.code} className="flex items-center justify-between gap-2 py-1.5">
-                      <Text>{t(`property.adjustments.${adj.code}`, { defaultValue: adj.code })}</Text>
-                      <Text color="secondary" hasTabularNumbers>
-                        {adj.factor != null
-                          ? formatPercent(adj.factor * 100, { signed: true }, locale)
-                          : adj.sqm != null
-                            ? `+${adj.sqm} m²`
-                            : ''}
-                      </Text>
-                    </li>
+                    <FactRow
+                      key={adj.code}
+                      label={t(`property.adjustments.${adj.code}`, { defaultValue: adj.code })}
+                      value={adj.factor != null
+                        ? formatPercent(adj.factor * 100, { signed: true }, locale)
+                        : adj.sqm != null
+                          ? `+${adj.sqm} m²`
+                          : ''}
+                    />
                   ))}
                   {estimate.reindexRatio != null && (
-                    <li className="flex items-center justify-between gap-2 py-1.5">
-                      <Text>{t('property.valuation.reindexed')}</Text>
-                      <Text color="secondary" hasTabularNumbers>×{formatDecimal(estimate.reindexRatio, 3, locale)}</Text>
-                    </li>
+                    <FactRow label={t('property.valuation.reindexed')} value={`×${formatDecimal(estimate.reindexRatio, 3, locale)}`} />
                   )}
-                </ul>
+                </FactTable>
               </div>
             </Collapsible>
           )}

@@ -141,7 +141,7 @@ session is gone a few minutes after the last login, so it almost always ends in 
 - PR 3 (backend and frontend): `backend-rs/src/connectors/revolut` uses `/remote` when the sidecar
   is not native. The `remote_view` relay is shared with AMEX. A migration drops the stored
   credentials, and the scheduler stops calling the sidecar (it reports `NeedsReauth` when a session
-  exists). `RevolutTab` shows
+  exists). `RevolutPanel` shows
   `RemoteBrowserView`, and the phone and passcode form goes away.
 - PR 4 (cleanup, done): the request fields (`phoneNumber`, `passcode`, `allowLogin`, `remember`), the
   `remembered` status field and the stored-credentials code are deleted from the backend, the

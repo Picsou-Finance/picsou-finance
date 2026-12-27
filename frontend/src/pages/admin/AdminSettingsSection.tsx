@@ -9,7 +9,6 @@ import { EnableBankingDebugSection } from './sections/EnableBankingDebugSection'
 import { EnableBankingSection } from './sections/EnableBankingSection'
 import { MembersSection } from './sections/MembersSection'
 import { SecuritySection } from './sections/SecuritySection'
-import { TelemetrySection } from './sections/TelemetrySection'
 
 export type AdminSettingsSectionId = 'members' | 'integrations' | 'ai' | 'diagnostics'
 
@@ -44,12 +43,9 @@ export function AdminSettingsSection({ section }: { section: AdminSettingsSectio
           {isAdvancedMode && <AiActivitySection />}
         </>
       )}
-      {section === 'diagnostics' && (
-        <>
-          {isAdvancedMode && <EnableBankingDebugSection />}
-          <TelemetrySection settings={data.telemetry} />
-        </>
-      )}
+      {/* The anonymous reports live in Space and system, which the desktop app always shows: this
+          section waits for advanced mode there, and turning them off must not. */}
+      {section === 'diagnostics' && isAdvancedMode && <EnableBankingDebugSection />}
     </div>
   )
 }
