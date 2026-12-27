@@ -33,6 +33,7 @@ use crate::ledger::purchase_history;
 use crate::ledger::sync_values::java_is_blank;
 use crate::ledger::valuation;
 use crate::routes::Routes;
+use crate::sync::after_import;
 use crate::transfer::preview_store::PreviewStore;
 use crate::transfer::upload::{MAX_UPLOAD_BYTES, MultipartForm};
 
@@ -592,6 +593,7 @@ async fn execute(
         });
     }
     tx.commit().await?;
+    after_import::detect_recurring(state, member_id);
     Ok(result)
 }
 

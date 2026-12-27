@@ -587,6 +587,16 @@ silently**, with a safety net so silent ≠ unexplained.
   via `transaction.recurring_series_id`.
 - **Price-change detection** — `isPriceChange(prev, curr)` fires only on a step that is **both**
   ≥ 0.01 absolute **and** > 5% relative, so cent-level drift on a "fixed" subscription stays quiet.
+- **When it runs** (`backend-rs/src/sync/after_import.rs`) — after every sync, every file import (CSV,
+  HomeBank, Actual Budget, Finary, Trade Republic's export) and every snapshot pushed over MCP,
+  whichever connector stored the rows. `run` chains the dividends, the PayPal copies, the transfer
+  pairing and `detect_recurring`; a path that does not pair calls `detect_recurring` alone. That one
+  only queues the detection on a single background worker: the sync neither waits for it nor fails
+  with it. The job stops there when the member has no new transaction since the last detection of
+  the day (`repo::detectable_rows`, kept in memory). A row entered by hand, or sent alone over MCP,
+  waits for the next of these runs or for `POST /api/recurring/detect`.
+  `tests/integration/foundation/after_import.rs` fails for a module that stores transactions without
+  ending there.
 - **Runtime status is computed, never stored** — `recurring_status` is a native PG enum
   (append-only), so `LATE` / `DUE_SOON` / `SCHEDULED` / **`STALE`** are derived in
   `RecurringSeriesResponse.from(s, today)` from `nextDueDate` (DUE_SOON window = 7 days). **`STALE`**
@@ -703,7 +713,7 @@ visually indistinguishable from "this brand has no logo".
 **Recurring v2** (M3): `RecurringSeries.java` (+ `confidence`, `amountMin/Max`, `variable`,
 `previousAmount`, `priceChangedAt`, `autoConfirmed`); `backend-rs/src/budget/detection.rs`
 (identity/auto-confirm rewrite), `backend-rs/src/budget/recurring.rs` (activity + undo +
-runtime mapping), `backend-rs/src/budget/recurring.rs`; DTOs `RecurringSeriesResponse` (extended),
+runtime mapping), `backend-rs/src/sync/after_import.rs` (when the detection runs); DTOs `RecurringSeriesResponse` (extended),
 **new** `RecurringActivityResponse`, `RecurringActivityType`, `RecurringRuntimeStatus`;
 `RecurringSeriesRepository.java`; migration `V40__recurring_v2.sql`.
 

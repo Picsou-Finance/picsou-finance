@@ -105,6 +105,25 @@ fn member_range(columns: &str) -> String {
     )
 }
 
+/// How many rows detection may read for the member, whatever their date, and the newest of them.
+pub type DetectableRows = (i64, Option<i64>);
+
+/// Changes whenever a sync or an import adds a transaction. The newest id alone would miss a row
+/// that PostgreSQL commits after one with a higher id.
+pub async fn detectable_rows<'e>(
+    db: impl DbExec<'e>,
+    member_id: i64,
+) -> sqlx::Result<DetectableRows> {
+    crate::db::query_as(&format!(
+        "SELECT COUNT(*), MAX(t.id) {} WHERE a.member_id = $1 AND a.hidden = false \
+         AND t.budget_neutral = false",
+        member_join()
+    ))
+    .bind(member_id)
+    .fetch_one(db)
+    .await
+}
+
 pub async fn member_between<'e>(
     db: impl DbExec<'e>,
     member_id: i64,

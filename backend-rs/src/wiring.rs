@@ -50,9 +50,7 @@ use crate::market::openfigi::OpenFigi;
 use crate::market::page_prices::one_at_a_time;
 use crate::market::prices::PriceService;
 use crate::market::yahoo::YahooFinance;
-use crate::sync::enable_banking::hooks::{
-    AccountResponses as EbAccountResponses, RecurringDetection,
-};
+use crate::sync::enable_banking::hooks::AccountResponses as EbAccountResponses;
 use crate::sync::exchanges::seams::{AccountResponder as ExchangeAccountResponder, CryptoLogos};
 use crate::sync::finary::IsinLookup as FinaryIsinLookup;
 use crate::sync::ibkr::seams::{
@@ -156,7 +154,6 @@ pub(crate) fn wire_all(inner: &mut Inner) -> StateRef {
 
     // 3. Track T5 (sync)
     inner.sync.set_sidecars(Arc::new(ConnectorSidecars));
-    inner.sync.enable_banking.recurring = Arc::new(BudgetRecurringDetection);
     inner.sync.enable_banking.accounts = account_responses.clone();
     inner.sync.exchanges.accounts = account_responses.clone();
     inner.sync.ibkr.account_responses = account_responses.clone();
@@ -1501,7 +1498,7 @@ impl HistorySource for AccountsHistorySource {
 }
 
 // ---------------------------------------------------------------------------
-// Track T5 sync seams (T6 sidecars, T3 recurring, T4 prices/SCPI, T2 identities)
+// Track T5 sync seams (T6 sidecars, T4 prices/SCPI, T2 identities)
 // ---------------------------------------------------------------------------
 
 struct ConnectorSidecars;
@@ -1563,17 +1560,6 @@ impl SidecarSources for ConnectorSidecars {
                 message: "Unknown sync source".to_owned(),
             },
         }
-    }
-}
-
-struct BudgetRecurringDetection;
-
-#[async_trait]
-impl RecurringDetection for BudgetRecurringDetection {
-    async fn detect(&self, state: &AppState, member_id: i64, today: NaiveDate) -> AppResult<()> {
-        crate::budget::detection::detect(state, member_id, today)
-            .await
-            .map(|_| ())
     }
 }
 

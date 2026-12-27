@@ -24,6 +24,7 @@ use crate::ledger::snapshots;
 use crate::ledger::sync_values::java_is_blank;
 use crate::ledger::transactions;
 use crate::ledger::valuation;
+use crate::sync::after_import;
 use crate::transfer::preview_store::PreviewStore;
 
 const MAX_ACCOUNT_NAME: usize = 100;
@@ -1083,6 +1084,7 @@ pub async fn execute(
     match outcome {
         Ok(counts) => {
             store.complete(token, &entry);
+            after_import::detect_recurring(state, member_id);
             Ok(counts)
         }
         Err(e) => {

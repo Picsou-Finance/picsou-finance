@@ -42,6 +42,24 @@ pub async fn settle(app: &TestApp) {
     app.state.connectors.jobs.wait_idle().await;
 }
 
+/// Days of a monthly payment that recurring detection finds at the TestApp epoch.
+pub const MONTHLY: [&str; 4] = ["2025-10-05", "2025-11-05", "2025-12-05", "2026-01-05"];
+
+/// The labels of the member's recurring series, sorted, once every queued job has run. In capitals:
+/// a connector that recognises the merchant writes its brand name.
+pub async fn series(app: &TestApp, client: &Client) -> Vec<String> {
+    settle(app).await;
+    let found = client.get("/api/recurring").send().await.json();
+    let mut labels: Vec<String> = found
+        .as_array()
+        .expect("series")
+        .iter()
+        .map(|s| s["label"].as_str().expect("label").to_uppercase())
+        .collect();
+    labels.sort();
+    labels
+}
+
 pub async fn session_of(
     app: &TestApp,
     bank: SidecarBank,

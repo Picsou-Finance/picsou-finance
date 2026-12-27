@@ -11,6 +11,7 @@ use reqwest::StatusCode;
 use serde_json::{Value, json};
 
 use super::snapshot_hook::{d, envelope, points, push};
+use crate::connectors::support::{MONTHLY, series};
 
 struct Fixture {
     app: TestApp,
@@ -1674,4 +1675,16 @@ async fn what_a_position_paid_outside_the_contract_names_its_field() {
             .unwrap_or_default();
         assert!(message.contains(word), "{field}: {answer}");
     }
+}
+
+#[tokio::test]
+async fn the_operations_of_a_snapshot_reach_the_recurring_series() {
+    let f = fixture().await;
+    let monthly = MONTHLY
+        .iter()
+        .map(|date| operation(date, date, "-10.00", "OTHER", "SPOTIFY"))
+        .collect();
+    push_wallet(&f, Value::Array(monthly)).await;
+
+    assert_eq!(series(&f.app, &f.alice).await, ["SPOTIFY"]);
 }
