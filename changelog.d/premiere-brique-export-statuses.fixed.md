@@ -1,4 +1,4 @@
 - **La Première Brique says sooner when an export fails.** On Docker and Kubernetes, a sync now stops as
-  soon as the site reports an error, instead of waiting 90 seconds. A member with nothing to export yet
-  can sync. If the site says so to a member who has loans, the sync fails and the loans stay as they
+  soon as the site reports an error, instead of waiting 90 seconds. An answer that there is nothing to
+  export is no longer waited out either: if you already have loans, the sync fails and they stay as they
   were.

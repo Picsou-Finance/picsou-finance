@@ -568,12 +568,17 @@ class EndpointTest(unittest.TestCase):
                 patch.object(main, "_download_export", AsyncMock(side_effect=exports)):
             return self.post("/portfolio", {"sessionState": '{"cookies": []}'})
 
-    def test_an_empty_wallet_export_next_to_a_loan_or_money_is_an_unread_one(self):
+    def test_a_wallet_export_without_operations_is_an_unread_one(self):
         # Read as "no subscription", it would take the ones still collecting out of the account.
         no_loan = workbook({OPERATION_SHEET: [[NOTE], OPERATION_HEADER], SCHEDULE_SHEET: [SCHEDULE_HEADER]})
-        for reason, balance, portfolio in (("a loan", "0", export_bytes()), ("money", "20.00", no_loan)):
+        for reason, balance, portfolio, wallet in (
+            ("next to a loan", "0", export_bytes(), None),
+            ("next to money", "20.00", no_loan, None),
+            ("nothing anywhere: a new member, or all is still collecting", "0", None, None),
+            ("a file without a line", "0", None, wallet_export()),
+        ):
             with self.subTest(reason=reason):
-                response = self.read_exports(balance, portfolio, None)
+                response = self.read_exports(balance, portfolio, wallet)
                 self.assertEqual(response.status_code, 200)
                 body = response.json()
                 for field in ("walletOperations", "walletOperationsTotalEur", "pendingSubscriptions",
@@ -585,7 +590,6 @@ class EndpointTest(unittest.TestCase):
         subscribed = wallet_export(movement("Crédit du compte", "500,00 €"),
                                    movement("Souscription au projet Projet Alpha", "-300,00 €"))
         for balance, wallet, pending in (
-            ("0", None, []),  # a new member: nothing in either export
             ("200.05", subscribed, ["Projet Alpha"]),  # within LPB's rounding
             ("20.00", wallet_export(  # a repayment that failed says nothing about a loan paid back
                 movement("Crédit du compte", "20,00 €"),

@@ -630,13 +630,12 @@ async fn write_loans(
     // answer. The sidecar cannot tell: it does not know what is stored, and a wallet at 0 looks the
     // same for a new member and for one who lent everything.
     let had_loans = held.iter().any(|h| portfolio::is_loan(&h.ticker))
-        || existing.is_none()
-            && retired.iter().any(|a| {
-                a.current_balance > Decimal::ZERO
-                    && a.external_account_id
-                        .as_deref()
-                        .is_some_and(|id| id.starts_with(RETIRED_LOAN_PREFIX))
-            });
+        || retired.iter().any(|a| {
+            a.current_balance > Decimal::ZERO
+                && a.external_account_id
+                    .as_deref()
+                    .is_some_and(|id| id.starts_with(RETIRED_LOAN_PREFIX))
+        });
     if snapshot.loans.is_empty() && had_loans {
         return Err(error(
             SidecarErrorCode::PortfolioIncomplete,

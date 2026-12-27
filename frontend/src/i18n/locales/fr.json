@@ -2822,7 +2822,7 @@
         "captchaBlocked": "La vérification anti-robot de La Première Brique a bloqué l'accès (connexion ou lecture du portefeuille). Réessayez plus tard.",
         "appValidationTimeout": "La connexion n'a pas été confirmée à temps. Recommencez.",
         "sessionExpired": "La session La Première Brique a expiré. Veuillez vous reconnecter.",
-        "portfolioIncomplete": "Les prêts et l'échéancier de La Première Brique ne concordent pas. Vos données existantes ont été conservées.",
+        "portfolioIncomplete": "La Première Brique a renvoyé un portefeuille incomplet. Vos données existantes ont été conservées.",
         "formatChanged": "Le format du site La Première Brique a changé. Vos données existantes ont été conservées.",
         "invalidData": "La Première Brique a renvoyé des données incohérentes. Vos données existantes ont été conservées.",
         "serverError": "Impossible de joindre La Première Brique. Veuillez réessayer."

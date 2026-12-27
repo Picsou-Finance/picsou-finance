@@ -829,11 +829,6 @@ async def portfolio(req: SessionRequest) -> dict | RenewalOnly:
         if not snapshot.pop("scheduleMatches"):
             raise PortfolioFormatError("PORTFOLIO_INCOMPLETE")
         operations = await _wallet_operations(page, context)
-        # No operation at all, next to a loan or to money in the wallet: LPB's answer is wrong. Read
-        # as a failed export, since "no subscription" would take the ones collecting out.
-        if operations == [] and (snapshot["loans"] or wallet > WALLET_TOLERANCE_EUR):
-            log.warning("LPB exported no wallet operation to a member who has some")
-            operations = None
         operations_total = (
             sum((op["amountEur"] for op in operations if op["succeeded"]), Decimal("0.00"))
             if operations is not None else None
@@ -846,6 +841,11 @@ async def portfolio(req: SessionRequest) -> dict | RenewalOnly:
         if portfolio_file is None and not (reconciled and _never_repaid(operations)):
             log.warning("LPB exported no loan to a member who may have some")
             raise PortfolioFormatError("PORTFOLIO_INCOMPLETE")
+        # No operation at all: a new member, or a wrong answer. Sent as an export not read, which
+        # changes nothing for the first and keeps the second's subscriptions (even a cancelled one
+        # leaves its operations, so they never go this way).
+        if not operations:
+            operations = operations_total = reconciled = None
         snapshot.update(
             walletEur=wallet,
             walletOperations=operations,

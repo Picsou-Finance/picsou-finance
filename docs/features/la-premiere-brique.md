@@ -66,7 +66,9 @@ away from market quotes (`providers::is_fund_code`) and from the weekly security
 
 LPB's export keeps repaid loans, so a read that lists no loan is refused (`PORTFOLIO_INCOMPLETE`) while
 the account holds a loan's line, or while an old account per loan with money in it is still to migrate:
-nothing is written. A member whose loans account holds another LPB account's loans deletes it first.
+nothing is written, the wallet included. A member who signs in to another LPB account, still without a
+loan, is refused until it has one; its loans then replace the lines. Deleting the loans account is no
+way out: a deleted account is never written again.
 
 A subscription whose project already has a loan is that loan: the collection closed. When the
 sidecar could not read the wallet export, or the wallet's operations do not add up to its balance
@@ -372,14 +374,15 @@ runs a headful Camoufox (Firefox, `humanize` on) under the shared Xvfb entrypoin
    the account opened. A redirect back to the sign-in page is `SESSION_EXPIRED`.
 
    LPB can push a `status` in place of the URL. `empty` means nothing to export: no operation for the
-   wallet, and no loan for the portfolio, but only when the wallet's successful operations add up to
+   wallet, and no loan for the portfolio, but the latter only when the wallet's successful operations add up to
    the balance and none is a repayment. Otherwise the read is `PORTFOLIO_INCOMPLETE`, since importing
    no loan would take every line out of the account. The backend refuses it too for a member who
-   already has loans, which the sidecar cannot know. A wallet without any operation next to a loan, or
-   to money in the wallet, counts as a failed wallet export. Any other status is an error and fails
-   that export at once (`UPSTREAM_UNAVAILABLE`), not after the 90 s wait; a status pushed before the
-   export was asked for is ignored. Both were read in LPB's public script; neither has been seen on a
-   live account.
+   already has loans, which the sidecar cannot know. A wallet without any operation is returned as a
+   failed wallet export (`pendingSubscriptions` null): a new member has nothing to lose by it, and an
+   answer that is wrong takes no subscription out. Any other status is an error and fails that export
+   at once (`UPSTREAM_UNAVAILABLE`), not after the 90 s wait; a status pushed before the export was
+   asked for is ignored. Both were read in LPB's public script; neither has been seen on a live
+   account.
 
 The export has three sheets, each a note line, a header line, then rows; columns are found by header:
 
