@@ -569,33 +569,28 @@ pub async fn upcoming(
     });
     let mut occurrences = Vec::new();
     let followed = series_of_member(&state.db, member_id, Some(RecurringStatus::Confirmed)).await?;
-    let awaited = |s: &&Series| {
-        s.next_due_date
-            .is_some_and(|due| due < today && awaited_until(due, s.due_margin_days) >= today)
-    };
-    let awaited: Vec<&Series> = followed.iter().filter(awaited).collect();
-    let received = detection::received(state, member_id, &awaited, today).await?;
+    let received = detection::received(state, member_id, &followed, today).await?;
     for s in &followed {
-        let Some(mut due) = s.next_due_date else {
+        let Some(due) = s.next_due_date else {
             continue;
         };
         if is_stale(Some(due), Some(today), s.cadence) {
             continue;
         }
-        if received.contains(&s.id) {
-            due = next(s.cadence, due);
-        }
-        while awaited_until(due, s.due_margin_days) < today {
-            due = next(s.cadence, due);
-        }
-        let mut guard = 0;
-        while due.max(today) <= end && guard < 400 {
+        // Counted from the due date itself, or the 31st would stay on the 28th after February.
+        let dues = (0..)
+            .map(|periods| after(s.cadence, due, periods))
+            .skip(usize::from(received.contains(&s.id)))
+            .skip_while(|due| awaited_until(*due, s.due_margin_days) < today)
+            .map(|due| due.max(today))
+            .take_while(|due| *due <= end);
+        for due_date in dues.take(400) {
             occurrences.push(RecurringOccurrenceResponse {
                 series_id: s.id,
                 label: s.label.clone(),
                 counterparty: s.counterparty.clone(),
                 expected_amount: s.expected_amount,
-                due_date: due.max(today),
+                due_date,
                 category_id: s.category_id,
                 category_name: s.category_name.clone(),
                 category_color: s.category_color.clone(),
@@ -603,11 +598,6 @@ pub async fn upcoming(
                 reward_points: None,
                 credit_card_payment: false,
             });
-            if due == NaiveDate::MAX {
-                break;
-            }
-            due = next(s.cadence, due);
-            guard += 1;
         }
     }
     for account in accounts::find_all_by_member(&state.db, member_id).await? {

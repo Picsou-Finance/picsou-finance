@@ -575,10 +575,16 @@ silently**, with a safety net so silent ≠ unexplained.
     end it. Other expenses keep the 40% limit, or the weekly shopping would look like a subscription.
   - Both may miss one payment, and have a few extra ones (`without_extras`: one in five at most),
     such as a bonus the employer pays apart. An extra payment is not linked to the series, nor is
-    what a followed payee pays back.
-  - An odd amount before the usual day is left undecided (`without_undecided`): expenses paid back by
-    the employer do not stand for the wage, which is still due. Once that day has passed without
-    another payment, it was the payment of that period.
+    what a followed payee pays back, however often: the payments already linked tell the direction.
+  - An odd amount before the usual day, even the day before, is left undecided (`without_undecided`):
+    expenses paid back by the employer do not stand for the wage, which is still due. Once that day has
+    passed without another payment, it was the payment of that period, and stays linked if the wage
+    comes later still.
+  - An income whose references start to change while its amount varies is still one series, when the
+    payments of its payee go on after those regular alone.
+
+  This second look adds series and removes none. Money of a fixed amount received on a loan or a card, or
+  moved between two accounts of the member, was already listed, and still is.
 
   These come after the others, so they never take the name of a series regular on its own, and are
   never confirmed silently.
@@ -606,15 +612,17 @@ silently**, with a safety net so silent ≠ unexplained.
   it keeps its day, and takes the latest day that two of them share, give or take 2. A wage paid early
   before a holiday so leaves the next one on its usual day, while a new day counts from its second
   payment on. A payment on the last day of a month may stand for any later day: 28 February does not
-  turn the 31st into the 28th. Without a shared day, or when the payments count the days instead (every
-  28 days), it is one period after the last payment. When the member typed the due date and the payment
-  came that day, their day stands. The margin (`due_margin_days`, V185, SQLite V32) is how late those
+  turn the 31st into the 28th. Without a shared day, it is one period after the last payment. When the
+  payments count the days instead (every 28 days), it is that many days after it. A day the member typed
+  stands until a payment comes, and after it when it came on that day. The margin (`due_margin_days`, V185, SQLite V32) is how late those
   payments came, up to 30% of the period; coming early gives no more time, and nothing is set by
   country, employer or day of the month. It is `NULL`, which counts as 0, around a date the member
   typed. Until it has passed, the series is not `LATE`, the row reads "Expected since …" from the second
   day on, and the calendar counts the payment today instead of one period later. Not every sync runs the
-  detection, so the calendar first checks that the payment is not already on an account
-  (`detection::received`).
+  detection, so the calendar first checks that the payment is not already on an account, early, on time or
+  late (`detection::received`): one of the payee, in line with the others and a regular gap after the last,
+  so that a bonus two weeks before does not stand for the wage. The row itself moves on at the next
+  detection.
 - **Price-change detection** — `isPriceChange(prev, curr)` fires only on a step that is **both**
   ≥ 0.01 absolute **and** > 5% relative, so cent-level drift on a "fixed" subscription stays quiet.
 - **Runtime status is computed, never stored** — `recurring_status` is a native PG enum

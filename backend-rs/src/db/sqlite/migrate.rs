@@ -1767,4 +1767,29 @@ mod tests {
         .expect("v31");
         db.verify_schema().expect("schema parity after V31");
     }
+
+    /// The date of a detected series may be computed again, not the one the member typed.
+    #[test]
+    fn v32_tells_detected_due_dates_from_typed_ones() {
+        let db = super::super::SqliteDb::open_in_memory().expect("open");
+        let all = migrations();
+        db.with_conn(|conn| {
+            assert_eq!(migrate_with(conn, &all[..31])?, 31);
+            conn.execute_batch(
+                "INSERT INTO family_member (id, display_name, is_managed) VALUES (1, 'Bob', 0);
+                 INSERT INTO recurring_series (id, member_id, label, expected_amount, cadence, status, confidence, edited)
+                     VALUES (1, 1, 'detected', '-10', 'MONTHLY', 'CONFIRMED', '0.9', 0),
+                            (2, 1, 'edited', '-10', 'MONTHLY', 'CONFIRMED', '0.9', 1),
+                            (3, 1, 'typed', '-10', 'MONTHLY', 'CONFIRMED', NULL, 0);",
+            )?;
+            migrate_with(conn, &all)?;
+            let margins: Vec<Option<i64>> = conn
+                .prepare("SELECT due_margin_days FROM recurring_series ORDER BY id")?
+                .query_map([], |r| r.get(0))?
+                .collect::<rusqlite::Result<_>>()?;
+            assert_eq!(margins, [Some(0), None, None]);
+            Ok(())
+        })
+        .expect("v32");
+    }
 }
