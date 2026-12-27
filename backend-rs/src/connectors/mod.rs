@@ -81,6 +81,9 @@ pub struct Connectors {
     pub natixis_logins: PendingLogins,
     /// Société Générale logins waiting for app approval (no credentials are kept).
     pub sg_logins: PendingLogins,
+    /// Linxea logins waiting for their e-mail code (credentials only when the member asked to
+    /// remember them).
+    pub linxea_logins: PendingLogins,
     /// Trade Republic's WebSocket endpoint and the login generations a disconnect bumps.
     pub trade_republic: trade_republic::Runtime,
     /// Native in-process sidecar implementations (dispatched when a bank URL is `native://...`).
@@ -115,6 +118,7 @@ impl Connectors {
             cic_logins: PendingLogins::default(),
             natixis_logins: PendingLogins::default(),
             sg_logins: PendingLogins::default(),
+            linxea_logins: PendingLogins::default(),
             trade_republic: trade_republic::Runtime::default(),
             native: NativeSidecars::from_config(config),
         })
