@@ -392,10 +392,10 @@ left untouched.
   two lines beside what is left, which keeps to one line. A spending-breakdown row lets its
   transaction count drop under the name, and a card's title row puts its link or period choice
   under the title when both do not fit (`CardTitleRow`), rather than break the title. Grids take their columns from the tab's width, not
-  the screen's, since the sidebar takes 300px of it: the parts of the amount left are a receipt (one
-  line each between dividers, amount at the end) at every width, beside the figure from a 48rem
-  card. They were blocks side by side until 2026-12-17: five different figures on one line read as
-  one run. A part is a label and an amount, nothing more: the dues card beside lists the dues. The
+  the screen's, since the sidebar takes 300px of it: the parts of the amount left are
+  tiles under it, two a line on a phone and up to five on a wide card, never bare figures side by
+  side, which read as one run. A part is a label and an amount, nothing more: the dues card lists
+  the dues. The
   envelopes and dues cards sit side by side from 48rem, and a to-categorize row puts its controls beside
   the title only from a 54rem list.
   `e2e/narrow-cards.spec.ts` checks these at 360, 768 and 1024px, with a check that no text in the

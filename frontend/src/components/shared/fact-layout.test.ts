@@ -40,6 +40,8 @@ describe('layoutFacts', () => {
     expect(counts(6, 4)).toEqual([3, 3])
     expect(counts(9, 4)).toEqual([3, 3, 3])
     expect(counts(6, 5)).toEqual([3, 3])
+    expect(counts(7, 3)).toEqual([3, 2, 2])
+    expect(counts(10, 4)).toEqual([4, 3, 3])
     // Two a line leaves no choice: the odd one takes the whole line.
     expect(counts(3, 2)).toEqual([2, 1])
   })

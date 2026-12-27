@@ -24,12 +24,19 @@ export function layoutFacts(sizes: readonly number[]): FactLayout {
   const total = sizes.reduce((sum, size) => sum + size, 0)
   const layout: FactLayout = { columns: {}, spans: sizes.map(() => ({})) }
   for (let fit = 2; fit <= MOST_PER_LINE; fit++) {
-    const perLine = Math.max(2, Math.ceil(total / Math.ceil(total / fit)))
+    let unplaced = total
+    let linesLeft = Math.ceil(total / fit)
+    let room = 0
     const lines: number[] = []
     const lineOf = sizes.map((size) => {
-      const last = lines.length - 1
-      if (last >= 0 && lines[last] + size <= perLine) lines[last] += size
-      else lines.push(size)
+      if (size > room) {
+        // Its share of what is left: filling the first lines would leave a lone tile for the last.
+        room = Math.min(fit, Math.max(2, Math.ceil(unplaced / Math.max(1, linesLeft--))))
+        lines.push(0)
+      }
+      lines[lines.length - 1] += size
+      room -= size
+      unplaced -= size
       return lines.length - 1
     })
     const columns = lines.reduce(lcm, 1)
