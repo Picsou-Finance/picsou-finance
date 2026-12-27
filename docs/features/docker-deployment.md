@@ -4,7 +4,7 @@
 
 ## Context
 
-Picsou deploys with Docker Compose using either `docker/docker-compose.yml` (PostgreSQL 16, optional Caddy TLS, and up to 17 opt-in authentication sidecars, five of which serve only with `APP_NATIVE_SIDECARS=false`) or `docker/compose.sqlite.yml` (embedded SQLite, single container by default, plus the 11 opt-in browser-based sidecars). Both stacks share the same sidecar images and profiles:
+Picsou deploys with Docker Compose using either `docker/docker-compose.yml` (PostgreSQL 16, optional Caddy TLS, and up to 20 opt-in authentication sidecars, five of which serve only with `APP_NATIVE_SIDECARS=false`) or `docker/compose.sqlite.yml` (embedded SQLite, single container by default, plus the 15 other opt-in sidecars). Both stacks share the same sidecar images and profiles:
 - **`picsou:latest`** — main app: frontend + backend in one process (the Rust backend serves the SPA), no Python, no nginx. Published to GHCR as `ghcr.io/cloeille/picsou-finance`.
 - **`docker-tr-auth`** — Trade Republic auth sidecar: headless Chromium + Python/uvicorn. Published to GHCR as `ghcr.io/cloeille/picsou-finance/tr-auth`.
 - **`bourse-direct-auth`** — isolated Bourse Direct login/2FA sidecar, published to GHCR as `ghcr.io/cloeille/picsou-finance/bourse-direct-auth` and reachable only on the Compose network.
@@ -16,6 +16,7 @@ Picsou deploys with Docker Compose using either `docker/docker-compose.yml` (Pos
 - **`bnp-auth`** — BNP Paribas / Hello bank! login (customer number, keypad clicked in the member's browser, app approval or SMS code) and account sidecar, on the shared `sidecar-camoufox` base, published as `ghcr.io/cloeille/picsou-finance/bnp-auth`. Opt-in through the Compose profile `bnp` (or `all-connectors`); the backend reaches it at `BNP_AUTH_URL` (`sidecars.tsv` defaults to `http://bnp-auth:8001`); see [`bnp-paribas.md`](bnp-paribas.md).
 - **`bricks-auth`** — Bricks.co login (e-mail, password, e-mailed code) and portfolio sidecar, on the shared `sidecar-camoufox` base, published as `ghcr.io/cloeille/picsou-finance/bricks-auth`. Opt-in through the Compose profile `bricks` (or `all-connectors`); `BRICKS_AUTH_URL` (`sidecars.tsv` defaults to `http://bricks-auth:8001`) is where the backend connector (`/api/bricks`) reaches it; see [`bricks.md`](bricks.md).
 - **`premiere-brique-auth`** — La Première Brique login (e-mail and password) and export sidecar (loans, instalments, wallet balance and operations), on the shared `sidecar-camoufox` base, published as `ghcr.io/cloeille/picsou-finance/premiere-brique-auth`. Opt-in through the Compose profile `premiere-brique` (or `all-connectors`); `PREMIERE_BRIQUE_AUTH_URL` (`sidecars.tsv` defaults to `http://premiere-brique-auth:8001`) is where the backend connector (`/api/premiere-brique`) reaches it; see [`la-premiere-brique.md`](la-premiere-brique.md).
+- **`sg-auth`** — Société Générale login and account sidecar on the shared `sidecar-chromium` base, published as `ghcr.io/cloeille/picsou-finance/sg-auth` from the release after 1.3.17. Until then, `pull` with `all-connectors` on a checkout of `main` fails on this image. See [Société Générale](societe-generale.md).
 - **`fortuneo-auth`** — Fortuneo login/2FA, positions and transaction-history sidecar, published to GHCR as `ghcr.io/cloeille/picsou-finance/fortuneo-auth`.
 - **`revolut-auth`**, **`corum-auth`** — provider sidecars published under the same GHCR repository prefix.
 - **Sofidy** has no sidecar: the app serves it in-process (`SOFIDY_AUTH_URL` defaults to `native://sofidy-auth` in `sidecars.tsv`). The `sofidy-auth` image is no longer published. An explicit `SOFIDY_AUTH_URL=http://…` still routes to a container you run yourself, from an image you keep yourself.
@@ -628,23 +629,8 @@ docker compose -p "$PROJECT" -f docker/docker-compose.yml up -d
 
 ```bash
 COMPOSE_PROFILES=all-connectors docker compose -f docker/docker-compose.yml build
-docker save ghcr.io/cloeille/picsou-finance:latest \
-  ghcr.io/cloeille/picsou-finance/tr-auth:latest \
-  ghcr.io/cloeille/picsou-finance/revolut-auth:latest \
-  ghcr.io/cloeille/picsou-finance/bourse-direct-auth:latest \
-  ghcr.io/cloeille/picsou-finance/amundi-auth:latest \
-  ghcr.io/cloeille/picsou-finance/bourso-auth:latest \
-  ghcr.io/cloeille/picsou-finance/caisse-epargne-auth:latest \
-  ghcr.io/cloeille/picsou-finance/banque-populaire-auth:latest \
-  ghcr.io/cloeille/picsou-finance/bnp-auth:latest \
-  ghcr.io/cloeille/picsou-finance/fortuneo-auth:latest \
-  ghcr.io/cloeille/picsou-finance/corum-auth:latest \
-  ghcr.io/cloeille/picsou-finance/cmes-auth:latest \
-  ghcr.io/cloeille/picsou-finance/cic-auth:latest \
-  ghcr.io/cloeille/picsou-finance/natixis-auth:latest \
-  ghcr.io/cloeille/picsou-finance/amex-auth:latest \
-  ghcr.io/cloeille/picsou-finance/degiro-auth:latest \
-  | gzip > picsou-release.tar.gz
+docker save $(COMPOSE_PROFILES=all-connectors docker compose -f docker/docker-compose.yml config --images \
+    | grep -E '/picsou-finance(:|/.*-auth:)' | sort -u) | gzip > picsou-release.tar.gz
 # On target machine:
 docker load < picsou-release.tar.gz
 ```
@@ -714,22 +700,10 @@ run can satisfy the required `ci-ok`.
 To deploy from the registry instead of building or loading a tar.gz:
 
 ```bash
-# Replace 1.1.0 with the desired tag (nightly, stable, latest, or semver).
-docker pull ghcr.io/cloeille/picsou-finance:1.1.0
-docker pull ghcr.io/cloeille/picsou-finance/tr-auth:1.1.0
-docker pull ghcr.io/cloeille/picsou-finance/revolut-auth:1.1.0
-docker pull ghcr.io/cloeille/picsou-finance/bourse-direct-auth:1.1.0
-docker pull ghcr.io/cloeille/picsou-finance/amundi-auth:1.1.0
-docker pull ghcr.io/cloeille/picsou-finance/bourso-auth:1.1.0
-docker pull ghcr.io/cloeille/picsou-finance/caisse-epargne-auth:1.1.0
-docker pull ghcr.io/cloeille/picsou-finance/banque-populaire-auth:1.1.0
-docker pull ghcr.io/cloeille/picsou-finance/fortuneo-auth:1.1.0
-docker pull ghcr.io/cloeille/picsou-finance/corum-auth:1.1.0
-docker pull ghcr.io/cloeille/picsou-finance/cmes-auth:1.1.0
-docker pull ghcr.io/cloeille/picsou-finance/cic-auth:1.1.0
-docker pull ghcr.io/cloeille/picsou-finance/natixis-auth:1.1.0
-docker pull ghcr.io/cloeille/picsou-finance/amex-auth:1.1.0
-docker pull ghcr.io/cloeille/picsou-finance/degiro-auth:1.1.0
+# Any published tag: nightly, stable, latest, or a version.
+export PICSOU_TAG=1.3.17
+COMPOSE_PROFILES=fortuneo,revolut docker compose -f docker/docker-compose.yml pull
+COMPOSE_PROFILES=fortuneo,revolut docker compose -f docker/docker-compose.yml up -d
 ```
 
 Tag scheme:
@@ -899,7 +873,7 @@ Do not use a bare `compose up` for a production upgrade.
 
 The published Docker workflow computes `APP_VERSION` from the Git ref and passes
 it to the main image build. Version-tag builds display the normalized tag value
-in Settings → About (for example both `1.0.13` and `v1.0.13` tags display
+in Settings → Workspace & System (for example both `1.0.13` and `v1.0.13` tags display
 `1.0.13`), `main` builds display `nightly-<short-sha>`, and branch builds display
 `<branch-name>-<short-sha>`.
 
@@ -977,16 +951,9 @@ docker build -f docker/Dockerfile --build-arg APP_VERSION=1.0.13 .
   see [BuildKit layer caches in GHCR](../decisions/2026-12-14-buildkit-layer-cache-in-ghcr.md).
   Cold builds from shared runners were rejected by Maven Central with `429 Too Many Requests`.
 - Build validation: `docker build -f docker/Dockerfile .`.
-- Backend unit tests run separately via `./mvnw test` (not in Docker build — skipped with `-DskipTests`).
-- `LegacyMigrationRenumberingTest` (Testcontainers) upgrades databases built under the old V80–V88
-  numbering and a fresh database to head, and checks that a second start changes nothing. It also
-  builds 1.0.18, 1.0.15, 1.0.11 and 1.0.6 databases from those releases' files (the five
-  comment-edited 1.0.18 files are kept verbatim under `src/test/resources/db/legacy-1.0.18`),
-  upgrades them, and compares the resulting schema with a fresh database. It also checks that a
-  1.0.18 database with duplicate external account ids stops before V47 without losing an account,
-  also when a second connection commits the duplicate after the first check, and that account
-  writes wait for V47. With a Flyway target below V47, or a baseline at or above V47 (`47.0`
-  included), the check is skipped.
+- The backend's tests run outside the image build: `make test-backend`.
+- `backend-rs/tests/integration/foundation/migrations.rs` upgrades a database whose history uses the
+  old V80–V88 numbering, and checks the result.
 
 ### Shared pending-login lifecycle
 

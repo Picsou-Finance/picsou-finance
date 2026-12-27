@@ -4,7 +4,6 @@ import { Badge } from '@astryxdesign/core/Badge'
 import { Button } from '@astryxdesign/core/Button'
 import { Icon } from '@astryxdesign/core/Icon'
 import { List, ListItem } from '@astryxdesign/core/List'
-import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList'
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl'
 import { Skeleton } from '@astryxdesign/core/Skeleton'
 import { Text } from '@astryxdesign/core/Text'
@@ -12,6 +11,7 @@ import { PencilSimple, Trash } from '@phosphor-icons/react'
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog'
 import { CurrencyDisplay } from '@/components/shared/CurrencyDisplay'
 import { DetailPanel } from '@/components/shared/DetailPanel'
+import { FactRow, FactTable } from '@/components/shared/FactTable'
 import { HoldingLogo } from '@/components/shared/HoldingLogo'
 import { ValueChart } from '@/components/shared/ValueChart'
 import { useCrowdfundingLoan, useManualLoanMutations } from '@/features/accounts/hooks'
@@ -212,45 +212,32 @@ export function LoanSheet({ accountId, loanId, open, onClose, platform, canRecor
             </div>
           )}
 
-          <MetadataList columns={2} label={{ position: 'top' }}>
-            <MetadataListItem label={t('crowdfunding.rate')}>
-              <span className="tabular-nums">{loanRate(current)}</span>
-            </MetadataListItem>
-            <MetadataListItem label={t('crowdfunding.status')}>{t(LOAN_STATE_KEY[loanState(current)])}</MetadataListItem>
-            <MetadataListItem label={t('crowdfunding.sheet.collectedOn')}>
-              <span className="tabular-nums">{formatDate(current.collectedOn, locale)}</span>
-            </MetadataListItem>
-            <MetadataListItem label={t('crowdfunding.sheet.maturityOn')}>
-              <span className="tabular-nums">{formatDate(current.maturityOn, locale)}</span>
-            </MetadataListItem>
-            <MetadataListItem label={t('crowdfunding.invested')}>
-              <span className="tabular-nums">{money.amount(current.investedEur)}</span>
-            </MetadataListItem>
-            <MetadataListItem label={t('crowdfunding.capitalRepaid')}>
-              <span className="tabular-nums">{money.amount(current.capitalRepaidEur)}</span>
-            </MetadataListItem>
-            <MetadataListItem label={t('crowdfunding.interest')}>
-              <span className="flex flex-col">
-                <span className="tabular-nums">{money.amount(current.interestEur)}</span>
-                {/* interestEur already counts the bonus and the penalty: shown apart, never added again. */}
-                {(current.bonusEur !== 0 || current.penaltyEur !== 0) && (
-                  <Text type="supporting" color="secondary" hasTabularNumbers>
-                    {current.bonusEur !== 0 && <>{t('crowdfunding.sheet.ofWhichBonus')} {money.amount(current.bonusEur)}</>}
-                    {current.bonusEur !== 0 && current.penaltyEur !== 0 && ' · '}
-                    {current.penaltyEur !== 0 && <>{t('crowdfunding.sheet.ofWhichPenalty')} {money.amount(current.penaltyEur)}</>}
-                  </Text>
-                )}
-              </span>
-            </MetadataListItem>
-            {current.accruedInterestEur != null && (
-              <MetadataListItem label={t('crowdfunding.manual.accrued')}>
-                <span className="flex flex-col">
-                  <span className="tabular-nums">{money.amount(current.accruedInterestEur)}</span>
-                  <Text type="supporting" color="secondary">{t('crowdfunding.manual.accruedHint')}</Text>
+          <FactTable>
+            <FactRow label={t('crowdfunding.rate')} value={loanRate(current)} />
+            <FactRow label={t('crowdfunding.status')} value={t(LOAN_STATE_KEY[loanState(current)])} />
+            <FactRow label={t('crowdfunding.sheet.collectedOn')} value={formatDate(current.collectedOn, locale)} />
+            <FactRow label={t('crowdfunding.sheet.maturityOn')} value={formatDate(current.maturityOn, locale)} />
+            <FactRow label={t('crowdfunding.invested')} value={money.amount(current.investedEur)} />
+            <FactRow label={t('crowdfunding.capitalRepaid')} value={money.amount(current.capitalRepaidEur)} />
+            {/* interestEur already counts the bonus and the penalty: shown apart, never added again. */}
+            <FactRow
+              label={t('crowdfunding.interest')}
+              value={money.amount(current.interestEur)}
+              detail={(current.bonusEur !== 0 || current.penaltyEur !== 0) && (
+                <span className="flex flex-col tabular-nums">
+                  {current.bonusEur !== 0 && <span>{t('crowdfunding.sheet.ofWhichBonus')} {money.amount(current.bonusEur)}</span>}
+                  {current.penaltyEur !== 0 && <span>{t('crowdfunding.sheet.ofWhichPenalty')} {money.amount(current.penaltyEur)}</span>}
                 </span>
-              </MetadataListItem>
+              )}
+            />
+            {current.accruedInterestEur != null && (
+              <FactRow
+                label={t('crowdfunding.manual.accrued')}
+                value={money.amount(current.accruedInterestEur)}
+                detail={t('crowdfunding.manual.accruedHint')}
+              />
             )}
-          </MetadataList>
+          </FactTable>
           <Text type="supporting" color="secondary">{t('crowdfunding.grossNote')}</Text>
 
           <section aria-labelledby="loan-schedule-heading">

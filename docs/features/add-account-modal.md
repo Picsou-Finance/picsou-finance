@@ -50,7 +50,7 @@ The modal and the `/sync` tabs render the same components, so a fix lands on bot
 |---|---|---|
 | `features/sync/connector-catalog.ts` (`CONNECTOR_CATALOG`, `ADD_ACCOUNT_SOURCES`, `ADD_ACCOUNT_GROUPS`, `matchesConnectorSearch`) | grouped source list + search | grouped connector list + search |
 | `components/sync/ChooseAccounts.tsx` | the Accounts step | `BankSyncTab` after `/sync/callback` |
-| `components/sync/*Panel.tsx` (IBKR, SimpleFIN, Wise, Yomoni, Louve, Bourso, BNP Paribas, La Banque Postale, Caisse d'Epargne, Banque Populaire, CIC, Natixis, Bourse Direct, DEGIRO, Amundi, Fortuneo, Amex, CORUM, Sofidy) | `PANEL_STEPS` | the matching `*Tab`, in a card |
+| `components/sync/connector-panels.ts` (`CONNECTOR_PANELS`: IBKR, SimpleFIN, Wise, Yomoni, Louve, Bourso, BNP Paribas, La Banque Postale, Caisse d'Epargne, Banque Populaire, CIC, Natixis, Bourse Direct, DEGIRO, Amundi, Fortuneo, Amex, CORUM, Sofidy) | `PANEL_STEPS` | the matching `*Tab`, in a card |
 | `components/sync/InstitutionSearch.tsx` | `BankWizard` (`layout="modal"`) | `BankSyncTab` (`layout="page"`) |
 | `components/sync/CryptoExchangeForm.tsx` (Astryx: exchange list, region list, secret with an eye) | `ExchangeWizard` | `CryptoExchangeTab` |
 | `components/sync/CryptoWalletForm.tsx` (Astryx: network segments, address, optional label) | `WalletWizard` | `CryptoWalletTab` |
@@ -279,11 +279,35 @@ assurance-vie and carries an opening date.
 ### Sync all modal parity
 
 The dialog lists one row per connection, divided, not boxed: the provider's disc, its name, when it
-last synced, and one action in words (« Synchroniser », « Se reconnecter », « Ouvrir », « Se
-connecter ») whose accessible name says which connection and where it leads. A connection that
+last synced, and what to do in words (« Synchroniser », « Se reconnecter », « Se connecter »,
+« Ouvrir ») on buttons whose accessible name says which connection. A connection that
 works wears no badge; a badge marks only what needs the member (expired session, no accounts,
-pending) and is red only for a failure. On a phone the action goes under the text. Trade Republic
-still signs in inside its row. A last sync more than a week old is said as a date
-(`formatSince` in `lib/utils.ts`), not as "641 days ago".
+pending) and is red only for a failure. On a phone the action goes under the text. A last sync more
+than a week old is said as a date (`formatSince` in `lib/utils.ts`), not as "641 days ago".
 
-`SyncAllModal` lists the same sidecar connectors as the selector, including Amex, CORUM, Sofidy, Caisse d'Epargne, Banque Populaire and La Banque Postale. A session-based row is shown when its session is live or the member still has accounts whose `provider` matches. Caisse d'Epargne matches the `provider` its sync service stamps (`Caisse d'Epargne`); Banque Populaire matches `Banque Populaire`; La Banque Postale matches `La Banque Postale`. CORUM and Sofidy match the `provider` the SCPI reconciler stamps on the accounts it creates (`CORUM`, `Sofidy`), and also any SCPI account carrying their fund code (`scpi.corumFundCode` / `scpi.sofidyFundCode`), because an adopted manual SCPI keeps the provider the user typed. An expired session therefore stays listed; an inactive one routes to its Sync-page tab (`amex`/`corum`/`sofidy`/`caisse-epargne`/`banque-populaire`/`lbp`) for re-authentication, and the batch *Sync all* skips it. Caisse d'Epargne and Banque Populaire never store the password (only the session cookies and the identifier), so their keypad and Sécur'Pass login can run only on that tab; La Banque Postale likewise stores no credentials, and its mobile-app approval step can run only on that tab.
+#### Signing in again from the dialog
+
+Every connection that has a session signs in again without leaving the dialog. « Se reconnecter »
+shows alone when only a new login helps (expired session, refused token, Revolut's `SESSION_EXPIRED`)
+and next to « Synchroniser » after any other failure, because a bank can end a session before the
+server knows it.
+
+| Row | « Se reconnecter » |
+|---|---|
+| A connector with a panel (`CONNECTOR_PANELS` in `components/sync/connector-panels.ts`) | opens that panel as the dialog's second view (`SyncAllSignIn.tsx`), with a way back to the list |
+| A crypto exchange | the same view, on `CryptoExchangeForm` with the exchange already chosen |
+| Trade Republic | phone and PIN under the row, then the in-app confirmation |
+| Enable Banking | the bank's own page; only for a failed, expired or empty connection, since the server refuses a new consent while the current one holds |
+| Finary | « Ouvrir » leads to its tab: it is an import in two steps, not a session |
+| A blockchain wallet | none: it is a public address |
+
+`features/sync/sign-in-again.ts` holds what the panels share. `SignInContext` says that the panel is
+open in that view: it starts on the form, drops its own cancel button (the dialog has « Retour »),
+leaves out the failure the row already told, and calls `onSignedIn` once the new session is open.
+`useSignInAgain` gives a panel the same action in the account wizard and on its tab, where a member
+can go back to the open session. **Nothing is disconnected first**: the server replaces the old
+session when the new login succeeds, and a login given up halfway leaves the old one as it was.
+A new connector gets all of this by adding its panel to `CONNECTOR_PANELS`; the type checker asks for
+the entry and `connector-panels.test.tsx` runs the round trip on every panel.
+
+`SyncAllModal` lists the same sidecar connectors as the selector, including Amex, CORUM, Sofidy, Caisse d'Epargne, Banque Populaire and La Banque Postale. A session-based row is shown when its session is live or the member still has accounts whose `provider` matches. Caisse d'Epargne matches the `provider` its sync service stamps (`Caisse d'Epargne`); Banque Populaire matches `Banque Populaire`; La Banque Postale matches `La Banque Postale`. CORUM and Sofidy match the `provider` the SCPI reconciler stamps on the accounts it creates (`CORUM`, `Sofidy`), and also any SCPI account carrying their fund code (`scpi.corumFundCode` / `scpi.sofidyFundCode`), because an adopted manual SCPI keeps the provider the user typed. An expired session therefore stays listed, with « Se reconnecter » as its only action, and the batch *Sync all* skips it. No password is stored for Caisse d'Epargne, Banque Populaire or La Banque Postale, so signing in again asks for the whole login, app approval included.

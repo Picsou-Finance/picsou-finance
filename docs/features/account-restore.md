@@ -1,6 +1,6 @@
 # Feature: Restore Soft-Deleted Accounts
 
-> Last updated: 2026-12-16
+> Last updated: 2026-12-26
 
 ## Context
 
@@ -25,7 +25,7 @@ Deleting an account sets `account.deleted_at` (soft delete, V30). Balance histor
 
 ### UI
 
-Settings → Space and system (`SystemSection.tsx`) shows a **Deleted accounts** card (`DeletedAccountsSection.tsx`, an Astryx list): each account with its institution or provider (or "Manual account"), its deletion date and a **Restore** button, one restore at a time. A 409 shows the duplicate or removed-wallet message in a dismissable error banner. Demo mode handles both endpoints (`frontend/src/demo/index.ts`).
+Settings → Workspace & System (`SystemSection.tsx`) shows a **Deleted accounts** card (`DeletedAccountsSection.tsx`, an Astryx list): each account with its institution or provider (or "Manual account"), its deletion date and a **Restore** button, one restore at a time. A 409 shows the duplicate or removed-wallet message in a dismissable error banner. Demo mode handles both endpoints (`frontend/src/demo/index.ts`).
 
 ### Key files
 

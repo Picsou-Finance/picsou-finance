@@ -6,6 +6,7 @@ import { List, ListItem } from '@astryxdesign/core/List'
 import { Skeleton } from '@astryxdesign/core/Skeleton'
 import { Switch } from '@astryxdesign/core/Switch'
 import { Text } from '@astryxdesign/core/Text'
+import { AccountMark } from '@/components/shared/AccountMark'
 import { useAllAccounts, useToggleAccountVisibility } from '@/features/accounts/hooks'
 import { useMoney } from '@/hooks/use-money'
 import { accountTypeLabelKey } from '@/lib/constants'
@@ -72,6 +73,7 @@ export function ChooseAccounts({ ids, onDone }: ChooseAccountsProps) {
             {accounts.map((account) => (
               <ListItem
                 key={account.id}
+                startContent={<AccountMark account={account} size="sm" />}
                 // Nodes, not strings: Astryx cuts a string label or description on one line.
                 label={<span>{account.name}</span>}
                 // The type and the balance say which account it is when two share a name
