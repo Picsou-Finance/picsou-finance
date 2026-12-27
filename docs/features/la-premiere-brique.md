@@ -69,6 +69,12 @@ left) while its ticker keeps the project key. A repaid project leaves the accoun
 away from market quotes (`providers::is_fund_code`) and from the weekly security-profile sweep
 (`providers::has_security_profile`), and the provider is in `NEVER_MARKET_PRICED`.
 
+LPB's export keeps repaid loans, so a read that lists no loan is refused (`PORTFOLIO_INCOMPLETE`) while
+the account holds a loan's line, or while an old account per loan with money in it is still to migrate:
+nothing is written, the wallet included. A member who signs in to another LPB account, still without a
+loan, is refused until it has one; its loans then replace the lines. Deleting the loans account is no
+way out: a deleted account is never written again.
+
 A subscription whose project already has a loan is that loan: the collection closed. When the
 sidecar could not read the wallet export, or the wallet's operations do not add up to its balance
 (`walletReconciled: false`), the subscription lines already stored are kept as they were, unless
@@ -424,15 +430,16 @@ session's cookies alone.
 
 - **Sign-in** (`desktop/src-tauri/src/webview_bank/premiere_brique.rs`): the member signs in on LPB's
   page in a native window. An init script ticks "Se souvenir de moi" (without it LPB would end the
-  session within hours; once the member unticks it, it stays so, a refused password included) and hides
+  session within hours; once the member unticks it, it stays so on every form shown after) and hides
   the Google, Apple and LinkedIn buttons, which refuse to sign in inside an app's window; such an
   account first sets a password with "Mot de passe oublié". The main frame stays on
   `lapremierebrique.fr`. LPB has public pages (its projects), so leaving the sign-in page proves
   nothing: each page past the account pages is checked over HTTP with the window's cookies
   (`Reader::confirm_session`), and the window closes at the first page LPB serves to a signed-in member.
   The page the member stays on is checked again every 5 seconds: the cookies may reach the window's
-  store after the page, and one failed request must not cost them the sign-in. It closes by itself after
-  5 minutes.
+  store after the page, and one failed request must not cost them the sign-in. A dashboard without the
+  balance proves nothing either. The window closes by itself after 5 minutes, or after 3 seconds when
+  its first page cannot be loaded (`UPSTREAM_UNAVAILABLE`).
 - **Routes** (`backend-rs/src/connectors/premiere_brique/webview.rs`): `POST …/webview/start`,
   `GET …/webview/status/{processId}`, `POST …/webview/cancel/{processId}`, 404 outside Picsou Desktop.
   A window belongs to the member who opened it. The poll that finds it signed in stores the session and
@@ -443,14 +450,14 @@ session's cookies alone.
   `/portfolio`, over HTTP. It reads the balance on the dashboard, subscribes to `ExportChannel` on
   `/cable` with the page's `data-profile-id`, submits the page's export form with its CSRF token, and
   downloads the file from the URL the channel pushes, from LPB's bucket only and with no cookie. The
-  answer has the sidecar's fields, plus `portfolioEmpty` (below). Ids are part of it: `loanId` and
-  `operationId` hash the same text in both.
+  answer is the sidecar's, field for field. Ids are part of it: `loanId` and `operationId` hash the same
+  text in both. The channel is opened by the pages' HTTP client, so an outbound proxy set in the
+  environment (`HTTPS_PROXY`) applies to it too.
 - LPB can answer `empty` instead of a link. No loan is then imported only when the wallet export agrees:
-  its operations add up to the balance and none is a repayment. The answer then carries
-  `portfolioEmpty`, and the connector, which knows the loans and subscriptions stored before, also
-  refuses it when the wallet lists no operation at all, or still shows money in a project with a stored
-  loan (a loan never goes back to collecting). A refusal is `PORTFOLIO_INCOMPLETE`: the account stays as
-  it was. An `empty` wallet next to a portfolio file counts as unread.
+  its operations add up to the balance and none is a repayment. Otherwise the read is
+  `PORTFOLIO_INCOMPLETE`; the connector also refuses it for a member who already has loans (above). A
+  wallet without any operation is returned as a failed wallet export, so a wrong `empty` takes no
+  subscription out.
 
 ### Key files
 
@@ -544,7 +551,8 @@ session's cookies alone.
   Python sidecar's, the page reader, the ActionCable frames
 - `desktop/src-tauri/src/webview_bank/premiere_brique.rs` (unit) — pages worth a check, provider
   sign-ins blocked, cookies kept, a session given once; when the window closes (signed in, a check that
-  fails at first, a refusal, five minutes). The init script has no test: nothing runs JavaScript there
+  fails at first, a refusal, LPB unreachable, five minutes). The init script has no test: nothing runs
+  JavaScript there
 - `backend-rs/src/connectors/premiere_brique/history.rs` (unit) — the loans account's curve and its checks
 - `backend-rs/src/connectors/premiere_brique/portfolio.rs` (unit) — one line per project and product,
   its cost, tickers

@@ -2828,7 +2828,7 @@
         "captchaBlocked": "La Première Brique's anti-robot check blocked access (sign-in or portfolio read). Try again later.",
         "appValidationTimeout": "The sign-in was not confirmed in time. Start again.",
         "sessionExpired": "The La Première Brique session expired. Please reconnect.",
-        "portfolioIncomplete": "La Première Brique's loans and schedule disagree. Your existing data was kept.",
+        "portfolioIncomplete": "La Première Brique returned an incomplete portfolio. Your existing data was kept.",
         "formatChanged": "The La Première Brique website format changed. Your existing data was kept.",
         "invalidData": "La Première Brique returned inconsistent data. Your existing data was kept.",
         "serverError": "Could not reach La Première Brique. Please try again."

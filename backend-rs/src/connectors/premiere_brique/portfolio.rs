@@ -24,7 +24,6 @@ const SUBSCRIPTION_PREFIX: &str = "LPB-SUB-";
 /// `account_holding.name` is a VARCHAR(255).
 const NAME_MAX: usize = 255;
 const OPERATION: &str = "OPERATION";
-const RENTAL: &str = "RENTAL";
 
 /// A line's identity: the product and the project key.
 pub(super) type LineKey = (String, String);
@@ -89,11 +88,9 @@ pub fn is_subscription(ticker: &str) -> bool {
     ticker.starts_with(SUBSCRIPTION_PREFIX)
 }
 
-/// Whether one of the stored lines is a loan to this project, of either product.
-pub(super) fn has_loan(tickers: &HashSet<String>, project: &str) -> bool {
-    [OPERATION, RENTAL]
-        .into_iter()
-        .any(|kind| tickers.contains(&loan_ticker(&line_key(Some(kind), project))))
+/// Whether a stored line is a loan's, one the member still has money in.
+pub(super) fn is_loan(ticker: &str) -> bool {
+    ticker.starts_with(TICKER_PREFIX) && !is_subscription(ticker)
 }
 
 /// The lines a snapshot writes: a project's loans add up into one line (the sidecar may list it

@@ -2,6 +2,7 @@
 //! session cookie, exports answered with 204 then pushed once, over ActionCable, to whoever
 //! listens by then. Synthetic figures only.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -42,6 +43,8 @@ struct Lpb {
     wallet: Answer,
     /// The wallet's balance on the dashboard.
     balance: Mutex<&'static str>,
+    /// The dashboard shows no balance, as a page open to anyone.
+    public: AtomicBool,
     /// The header and status of every page, instead of the page.
     challenge: bool,
     pushes: broadcast::Sender<Value>,
@@ -109,6 +112,7 @@ fn respond(lpb: &Lpb, path: &str, headers: &HeaderMap) -> Response {
            Solde <b>{balance}&nbsp;€</b></a>"#
     );
     let body = match path {
+        "" if lpb.public.load(Ordering::Relaxed) => "<p>Bienvenue</p>",
         "" => dashboard.as_str(),
         "fr/investissements" => {
             r##"<a id="export-button" data-profile-id="42" data-remote="true" href="#">Export</a>"##
@@ -243,6 +247,7 @@ impl Server {
             investments,
             wallet,
             balance: Mutex::new("100,00"),
+            public: AtomicBool::new(false),
             challenge,
             pushes: broadcast::channel(8).0,
             wrong: Mutex::default(),
@@ -415,7 +420,6 @@ async fn a_failed_wallet_export_leaves_the_loans_and_the_balance() {
             assert!(read[field].is_null(), "{field}: {}", read[field]);
         }
         assert_eq!(read["snapshotComplete"], false);
-        assert_eq!(read["portfolioEmpty"], false);
     }
 }
 
@@ -472,21 +476,41 @@ async fn a_member_with_nothing_funded_yet_has_an_empty_portfolio() {
     assert_eq!(amount(&read["loansTotalEur"]), Decimal::ZERO);
     assert_eq!(read["pendingSubscriptions"].as_array().unwrap().len(), 1);
     assert_eq!(read["snapshotComplete"], true);
-    assert_eq!(read["portfolioEmpty"], true);
 }
 
-/// Told apart from a portfolio read with no loan in it: only the connector knows whether the
-/// member had some.
+/// A wallet without any operation is a new member's, or a wrong answer: sent as an export not
+/// read, it changes nothing for the first and keeps the second's subscriptions.
 #[tokio::test]
-async fn a_new_member_with_nothing_to_export_has_an_empty_portfolio() {
-    let server = Server::start(Answer::Empty, Answer::Empty).await;
-    *server.lpb.balance.lock().unwrap() = "0,00";
+async fn a_wallet_without_any_operation_counts_as_not_read() {
+    for wallet in [Answer::Empty, wallet(&[])] {
+        let server = Server::start(Answer::Empty, wallet).await;
+        *server.lpb.balance.lock().unwrap() = "0,00";
+
+        let read = server.portfolio().await.unwrap();
+
+        assert_eq!(read["loans"], json!([]));
+        assert_eq!(amount(&read["walletEur"]), Decimal::ZERO);
+        for field in [
+            "walletOperations",
+            "walletOperationsTotalEur",
+            "walletReconciled",
+            "pendingSubscriptions",
+        ] {
+            assert!(read[field].is_null(), "{field}: {}", read[field]);
+        }
+        assert_eq!(read["snapshotComplete"], false);
+    }
+}
+
+/// A repayment LPB refused paid nothing: it says nothing of a loan.
+#[tokio::test]
+async fn a_repayment_that_failed_does_not_contradict_an_empty_portfolio() {
+    let refused: &[&str] = &[REPAYMENT[0], REPAYMENT[1], "Échoué", REPAYMENT[3]];
+    let server = Server::start(Answer::Empty, wallet(&[TOP_UP, SUBSCRIPTION, refused])).await;
 
     let read = server.portfolio().await.unwrap();
 
-    assert_eq!(read["loans"], json!([]));
-    assert_eq!(read["walletOperations"], json!([]));
-    assert_eq!(read["portfolioEmpty"], true);
+    assert_eq!(read["loans"], json!([]), "{read}");
 }
 
 /// "Nothing to export" next to a repayment, or to a wallet that could not be read or whose
@@ -524,6 +548,11 @@ async fn a_session_lpb_no_longer_knows_is_expired() {
 
     let confirmed = server.reader.confirm_session(SESSION).await.unwrap();
     assert!(confirmed.contains("renewed"));
+
+    // A page without the member's balance proves nothing, and no import could read it.
+    server.lpb.public.store(true, Ordering::Relaxed);
+    let public = server.reader.confirm_session(SESSION).await.unwrap_err();
+    assert_eq!(public.detail, "UPSTREAM_FORMAT_CHANGED");
 }
 
 #[tokio::test]

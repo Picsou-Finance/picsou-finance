@@ -95,8 +95,12 @@ static WALLET_KINDS: LazyLock<Vec<(&str, Regex)>> = LazyLock::new(|| {
     .collect()
 });
 
-static BALANCE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(-?[\d\s.]*\d(?:,\d{1,2})?)\s*€").expect("static regex"));
+/// Spaces allowed anywhere in the amount, which the page's tags may cut at any digit, and nothing
+/// numeric before it: the last piece alone would pass for the balance.
+static BALANCE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?:^|[^\d\s.,-])\s*(-?[\d\s.]*\d(?:\s*,(?:\s*\d){1,2})?)\s*€")
+        .expect("static regex")
+});
 
 /// An export this reader cannot trust: the sidecar error code.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -202,21 +206,28 @@ struct Table<'a> {
 }
 
 /// A cell's text; an error for one the workbook does not hold (a dangling shared string, a number
-/// no `Decimal` can carry). A formula is read by its stored result, and an error cell by its code
-/// (`#REF!`), which no field takes for a value: read as blank, either would count as zero.
+/// no `Decimal` can carry, a formula never computed). A formula is read by its stored result, and
+/// an error cell by its code (`#REF!`), which no field takes for a value: read as blank, either
+/// would count as zero.
 fn text_of(cell: Option<&Cell>) -> Parsed<String> {
     match cell {
         None | Some(Cell::Other(None)) => Ok(String::new()),
-        Some(Cell::Text(Some(text)) | Cell::Other(Some(text))) => Ok(text.trim().to_owned()),
+        Some(Cell::Text(Some(text)) | Cell::Other(Some(text)) | Cell::Formula(Some(text))) => {
+            Ok(text.trim().to_owned())
+        }
         Some(Cell::Number(Some(number))) => Ok(number.value.normalize().to_string()),
-        Some(Cell::Text(None) | Cell::Number(None)) => Err(ExportError::FormatChanged),
+        Some(Cell::Text(None) | Cell::Number(None) | Cell::Formula(None)) => {
+            Err(ExportError::FormatChanged)
+        }
     }
 }
 
 fn is_blank(row: &Row) -> bool {
     row.values().all(|cell| match cell {
         Cell::Other(None) => true,
-        Cell::Text(Some(text)) | Cell::Other(Some(text)) => text.trim().is_empty(),
+        Cell::Text(Some(text)) | Cell::Other(Some(text)) | Cell::Formula(Some(text)) => {
+            text.trim().is_empty()
+        }
         _ => false,
     })
 }
@@ -821,6 +832,9 @@ mod tests {
         };
         assert_eq!(capital("250"), Ok(eur("750.00")));
         assert_eq!(capital("#REF!"), Err(ExportError::FormatChanged));
+        // Written by a program that computes nothing: there is no figure to read.
+        let uncomputed = text_of(Some(&Cell::Formula(None)));
+        assert_eq!(uncomputed, Err(ExportError::FormatChanged));
     }
 
     #[test]
@@ -1085,9 +1099,13 @@ mod tests {
         ] {
             assert_eq!(parse_wallet_balance(text), Ok(eur(expected)));
         }
+        for unreadable in ["Solde", "Solde 1 234,567 €", "Solde 1 234,,56 €"] {
+            let balance = parse_wallet_balance(unreadable);
+            assert_eq!(balance, Err(ExportError::FormatChanged), "{unreadable}");
+        }
         assert_eq!(
-            parse_wallet_balance("Solde"),
-            Err(ExportError::FormatChanged)
+            parse_wallet_balance("Solde - 5,00 €"),
+            Err(ExportError::InvalidData)
         );
     }
 }

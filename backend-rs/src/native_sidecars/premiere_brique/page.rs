@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
-use regex::{Captures, Regex};
+use regex::Regex;
 
 use crate::native_sidecars::common::unescape_html;
 
@@ -26,12 +26,6 @@ static FORM: LazyLock<Regex> = LazyLock::new(|| {
 static ATTR: LazyLock<Regex> =
     LazyLock::new(|| regex(r#"([\w:@.-]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?"#));
 
-/// The tags that only style their text: the browser shows what is on both sides of one as a
-/// single run, so an amount may be split over several.
-const INLINE: [&str; 11] = [
-    "a", "abbr", "b", "bdi", "em", "i", "small", "span", "strong", "sub", "sup",
-];
-
 fn regex(pattern: &str) -> Regex {
     Regex::new(&format!("(?is){pattern}")).expect("static regex")
 }
@@ -48,12 +42,12 @@ fn attributes(raw: &str) -> HashMap<String, String> {
         .collect()
 }
 
-/// A page without its comments and scripts, neither of which separates the text around it.
+/// A page without its comments and scripts.
 pub struct Page(String);
 
 impl Page {
     pub fn new(html: &str) -> Self {
-        Self(HIDDEN.replace_all(html, "").into_owned())
+        Self(HIDDEN.replace_all(html, " ").into_owned())
     }
 
     /// The first tag `matches` accepts, by its name and attributes.
@@ -113,17 +107,10 @@ impl Page {
     }
 }
 
-/// The text of a fragment as the browser shows it, on one line.
+/// The text of a fragment on one line, a space in place of each tag: an amount may be cut by some
+/// the browser shows nothing of.
 fn text(fragment: &str) -> String {
-    let text = TAG.replace_all(fragment, |tag: &Captures| {
-        let name = tag["name"].to_ascii_lowercase();
-        if INLINE.contains(&name.as_str()) {
-            ""
-        } else {
-            " "
-        }
-    });
-    unescape_html(&text)
+    unescape_html(&TAG.replace_all(fragment, " "))
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
@@ -178,6 +165,7 @@ fn fields(body: &str) -> Vec<(String, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::native_sidecars::premiere_brique::export::parse_wallet_balance;
 
     #[test]
     fn a_page_gives_its_token_profile_and_balance() {
@@ -196,25 +184,23 @@ mod tests {
         assert_eq!(page.wallet_link().as_deref(), Some("Solde 1 234,56 €"));
     }
 
-    /// As the browser shows it: an inline tag separates nothing, any other one does.
+    /// Whatever tags the balance is split over, it is read whole.
     #[test]
-    fn an_amount_split_over_inline_tags_is_read_whole() {
-        for (link, shown) in [
-            ("Solde <b>1 234</b><small>,56 €</small>", "Solde 1 234,56 €"),
-            (
-                "Solde <strong>1&nbsp;<span>234</span></strong><SUP class='c'>,56</SUP> €",
-                "Solde 1 234,56 €",
-            ),
-            (
-                "<div>Solde 2</div><div>1 234,56 €</div>",
-                "Solde 2 1 234,56 €",
-            ),
-            ("Solde<br>1 234,56 €", "Solde 1 234,56 €"),
+    fn a_balance_split_over_tags_is_read_whole() {
+        for link in [
+            "Solde <b>1 234</b><small>,56 €</small>",
+            "Solde <mark>1&nbsp;<u>234</u></mark><SUP class='c'>,56</SUP> €",
+            "<div>Solde</div><div>1 234</div><div>,</div><div>56</div><div>€</div>",
+            "Solde<br>1 234, 56 €",
+            "Solde 1 234,<i>5</i><i>6</i> €",
+            "Solde 1.<font>234</font>,56<!-- cents --> €",
         ] {
             let page = Page::new(&format!(
                 r#"<a href="/fr/mon-compte/portefeuille">{link}</a>"#
             ));
-            assert_eq!(page.wallet_link().as_deref(), Some(shown), "{link}");
+            let shown = page.wallet_link().expect("a link");
+            let balance = parse_wallet_balance(&shown).map(|b| b.to_string());
+            assert_eq!(balance.as_deref(), Ok("1234.56"), "{link}");
         }
     }
 

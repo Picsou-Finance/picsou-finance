@@ -4,13 +4,13 @@
 use std::time::Duration;
 
 use futures::{SinkExt, StreamExt};
-use http::{HeaderValue, StatusCode, header};
+use http::{StatusCode, header};
 use serde_json::{Value, json};
-use tokio::net::TcpStream;
-use tokio_tungstenite::tungstenite::client::IntoClientRequest;
-use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
+use tokio_tungstenite::WebSocketStream;
+use tokio_tungstenite::tungstenite::handshake::client::generate_key;
+use tokio_tungstenite::tungstenite::handshake::derive_accept_key;
+use tokio_tungstenite::tungstenite::protocol::{Role, WebSocketConfig};
 use tokio_tungstenite::tungstenite::{Message, Utf8Bytes};
-use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 use url::Url;
 
 use super::{expired, format_changed, unavailable};
@@ -77,24 +77,19 @@ impl Frame {
 
 /// A connection listening for the member's exports.
 pub struct Listener {
-    socket: WebSocketStream<MaybeTlsStream<TcpStream>>,
-}
-
-pub struct Handshake<'a> {
-    pub url: &'a Url,
-    pub origin: &'a str,
-    pub user_agent: &'a str,
-    pub cookies: Option<HeaderValue>,
+    socket: WebSocketStream<reqwest::Upgraded>,
 }
 
 impl Listener {
     /// Connects and subscribes; returns once LPB confirmed, so nothing it pushes next is missed.
+    /// `http` is the pages' client: the channel takes the same cookies and the same proxy.
     pub async fn subscribe(
-        handshake: Handshake<'_>,
+        http: &reqwest::Client,
+        cable: &Url,
         profile_id: &str,
         timeout: Duration,
     ) -> Result<Self, NativeSidecarError> {
-        tokio::time::timeout(timeout, Self::connect(handshake, profile_id))
+        tokio::time::timeout(timeout, Self::connect(http, cable, profile_id))
             .await
             .map_err(|_| {
                 tracing::warn!("La Première Brique export channel not confirmed in time");
@@ -103,41 +98,44 @@ impl Listener {
     }
 
     async fn connect(
-        handshake: Handshake<'_>,
+        http: &reqwest::Client,
+        cable: &Url,
         profile_id: &str,
     ) -> Result<Self, NativeSidecarError> {
-        let mut request = handshake
-            .url
-            .as_str()
-            .into_client_request()
-            .map_err(|_| unavailable())?;
-        let headers = request.headers_mut();
-        headers.insert(
-            header::SEC_WEBSOCKET_PROTOCOL,
-            HeaderValue::from_static(PROTOCOL),
-        );
-        for (name, value) in [
-            (header::ORIGIN, handshake.origin),
-            (header::USER_AGENT, handshake.user_agent),
-        ] {
-            headers.insert(
-                name,
-                HeaderValue::from_str(value).map_err(|_| unavailable())?,
+        let key = generate_key();
+        let response = http
+            .get(cable.clone())
+            .header(header::CONNECTION, "Upgrade")
+            .header(header::UPGRADE, "websocket")
+            .header(header::SEC_WEBSOCKET_VERSION, "13")
+            .header(header::SEC_WEBSOCKET_KEY, &key)
+            .header(header::SEC_WEBSOCKET_PROTOCOL, PROTOCOL)
+            .header(header::ORIGIN, cable.origin().ascii_serialization())
+            .send()
+            .await
+            .map_err(|e| NativeSidecarError::request_failed(&e))?;
+        let accepted = response.status() == StatusCode::SWITCHING_PROTOCOLS
+            && response
+                .headers()
+                .get(header::SEC_WEBSOCKET_ACCEPT)
+                .is_some_and(|accept| {
+                    accept.as_bytes() == derive_accept_key(key.as_bytes()).as_bytes()
+                });
+        if !accepted {
+            tracing::warn!(
+                "La Première Brique export channel refused the connection (status={})",
+                response.status().as_u16()
             );
+            return Err(unavailable());
         }
-        if let Some(cookies) = handshake.cookies {
-            headers.insert(header::COOKIE, cookies);
-        }
+        let connection = response
+            .upgrade()
+            .await
+            .map_err(|e| NativeSidecarError::request_failed(&e))?;
         let config = WebSocketConfig::default()
             .max_message_size(Some(MAX_MESSAGE_BYTES))
             .max_frame_size(Some(MAX_MESSAGE_BYTES));
-        let (socket, _) =
-            tokio_tungstenite::connect_async_with_config(request, Some(config), false)
-                .await
-                .map_err(|_| {
-                    tracing::warn!("La Première Brique export channel refused the connection");
-                    unavailable()
-                })?;
+        let socket = WebSocketStream::from_raw_socket(connection, Role::Client, Some(config)).await;
         let mut listener = Self { socket };
         let subscribe = json!({ "command": "subscribe", "identifier": identifier(profile_id) });
         listener
@@ -204,7 +202,36 @@ fn identifier(profile_id: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use tokio::io::{AsyncBufReadExt, BufReader};
+
     use super::*;
+
+    /// A member behind a proxy reaches the channel the way they reach the pages.
+    #[tokio::test]
+    async fn the_channel_goes_through_the_proxy_of_the_pages() {
+        let proxy = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = format!("http://{}", proxy.local_addr().unwrap());
+        let http = reqwest::Client::builder()
+            .proxy(reqwest::Proxy::all(address).unwrap())
+            .build()
+            .unwrap();
+        let asked = tokio::spawn(async move {
+            let (connection, _) = proxy.accept().await.unwrap();
+            let mut line = String::new();
+            let mut connection = BufReader::new(connection);
+            connection.read_line(&mut line).await.unwrap();
+            line
+        });
+
+        let cable = Url::parse("http://lpb.test/cable").unwrap();
+        let refused = Listener::subscribe(&http, &cable, "42", Duration::from_secs(5)).await;
+
+        assert!(refused.is_err());
+        assert_eq!(
+            asked.await.unwrap(),
+            "GET http://lpb.test/cable HTTP/1.1\r\n"
+        );
+    }
 
     fn frame(value: Value) -> Frame {
         Frame::read(&value.to_string())

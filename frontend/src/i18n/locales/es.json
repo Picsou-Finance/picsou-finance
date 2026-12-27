@@ -2507,7 +2507,7 @@
         "captchaBlocked": "La verificación antirrobot de La Première Brique bloqueó el acceso (conexión o lectura de la cartera). Vuelva a intentarlo más tarde.",
         "appValidationTimeout": "La conexión no se confirmó a tiempo. Vuelva a empezar.",
         "sessionExpired": "La sesión de La Première Brique ha caducado. Vuelva a conectarse.",
-        "portfolioIncomplete": "Los préstamos y el calendario de La Première Brique no coinciden. Se han conservado sus datos existentes.",
+        "portfolioIncomplete": "La Première Brique devolvió una cartera incompleta. Se han conservado sus datos existentes.",
         "formatChanged": "El formato del sitio de La Première Brique ha cambiado. Se han conservado sus datos existentes.",
         "invalidData": "La Première Brique ha devuelto datos incoherentes. Se han conservado sus datos existentes.",
         "serverError": "No se puede conectar con La Première Brique. Vuelva a intentarlo."

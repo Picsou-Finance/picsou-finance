@@ -38,11 +38,14 @@ const DONE_TTL: Duration = Duration::from_secs(180);
 const POLL_INTERVAL: Duration = Duration::from_millis(600);
 /// How long before the page the member stays on is checked again.
 const RECHECK_INTERVAL: Duration = Duration::from_secs(5);
+/// How long the window may show no page at all before LPB is taken for unreachable.
+const BLANK_TTL: Duration = Duration::from_secs(3);
 
 /// Prepares LPB's sign-in page, each time it is shown:
 /// - "Se souvenir de moi" is ticked, or LPB would end the session within hours and every sync
-///   would ask the member to sign in again. The box stays theirs to untick: LPB answers a refused
-///   password with a new form, so their choice is kept for the window's life.
+///   would ask the member to sign in again. The box stays theirs to untick: a refused password or
+///   the way back brings another form (Turbo clones the pages it leaves, without their
+///   listeners), so their choice is kept for the window's life.
 /// - The Google, Apple and LinkedIn buttons are hidden: those providers refuse to sign in inside
 ///   an app's window. `navigation_allowed` blocks them too.
 ///
@@ -50,20 +53,20 @@ const RECHECK_INTERVAL: Duration = Duration::from_secs(5);
 const PREPARE_PAGE_JS: &str = r#"(function () {
   if (location.hostname !== "app.lapremierebrique.fr") return;
   var FORGET = "picsou-forget-me";
+  var REMEMBER = 'input[type="checkbox"][name="user[remember_me]"]';
   function prepare() {
-    document.querySelectorAll('input[type="checkbox"][name="user[remember_me]"]').forEach(function (box) {
-      if (box.dataset.picsou) return;
-      box.dataset.picsou = "1";
+    document.querySelectorAll(REMEMBER).forEach(function (box) {
       box.checked = !sessionStorage.getItem(FORGET);
-      box.addEventListener("change", function () {
-        if (box.checked) sessionStorage.removeItem(FORGET);
-        else sessionStorage.setItem(FORGET, "1");
-      });
     });
     document.querySelectorAll('a[href*="/users/auth/"], form[action*="/users/auth/"]').forEach(function (el) {
       el.style.setProperty("display", "none", "important");
     });
   }
+  document.addEventListener("change", function (event) {
+    if (!event.target.matches(REMEMBER)) return;
+    if (event.target.checked) sessionStorage.removeItem(FORGET);
+    else sessionStorage.setItem(FORGET, "1");
+  });
   ["DOMContentLoaded", "turbo:load", "turbo:render"].forEach(function (event) {
     document.addEventListener(event, prepare);
   });
@@ -246,6 +249,7 @@ impl PremiereBriqueWebviewManager {
     async fn watch(self: Arc<Self>, process_id: &str, window: impl SignInWindow) {
         // The last page LPB did not serve to a signed-in member, when it was checked and why.
         let mut refused: Option<(Url, Instant, String)> = None;
+        let mut blank_since: Option<Instant> = None;
         while self.is_waiting(process_id) {
             if self.expired(process_id) {
                 tracing::warn!("La Première Brique sign-in window timed out");
@@ -254,10 +258,26 @@ impl PremiereBriqueWebviewManager {
                 self.end(process_id, Status::Failed(code));
                 break;
             }
-            let Some(url) = window.page() else {
-                self.end(process_id, Status::Cancelled);
-                break;
+            let url = match window.page() {
+                Shown::Page(url) => url,
+                Shown::Nothing => {
+                    if blank_since.get_or_insert_with(Instant::now).elapsed() >= BLANK_TTL {
+                        tracing::warn!("La Première Brique sign-in page could not be loaded");
+                        self.end(
+                            process_id,
+                            Status::Failed("UPSTREAM_UNAVAILABLE".to_owned()),
+                        );
+                        break;
+                    }
+                    tokio::time::sleep(POLL_INTERVAL).await;
+                    continue;
+                }
+                Shown::Closed => {
+                    self.end(process_id, Status::Cancelled);
+                    break;
+                }
             };
+            blank_since = None;
             let checked_lately = refused
                 .as_ref()
                 .is_some_and(|(page, at, _)| *page == url && at.elapsed() < RECHECK_INTERVAL);
@@ -270,12 +290,13 @@ impl PremiereBriqueWebviewManager {
                         break;
                     }
                     // One of LPB's public pages, or a member signed in whose cookies are not in
-                    // the window's store yet, or a request that failed: none of them is worth
-                    // the sign-in the member may just have finished.
+                    // the window's store yet, or a request that failed, or a dashboard without
+                    // the member's balance: none of them is worth the sign-in the member may just
+                    // have finished, or be about to.
                     Err(error)
                         if matches!(
                             error.detail.as_str(),
-                            "SESSION_EXPIRED" | "UPSTREAM_UNAVAILABLE"
+                            "SESSION_EXPIRED" | "UPSTREAM_UNAVAILABLE" | "UPSTREAM_FORMAT_CHANGED"
                         ) =>
                     {
                         refused = Some((url, Instant::now(), error.detail));
@@ -319,10 +340,17 @@ impl PremiereBriqueWebviewManager {
     }
 }
 
+/// What a window shows.
+enum Shown {
+    Page(Url),
+    /// Open, without a page: its first one failed to load (macOS and Linux then give no address).
+    Nothing,
+    Closed,
+}
+
 /// What following a sign-in needs of its window.
 trait SignInWindow: Send + Sync {
-    /// The page it shows, None once it is gone.
-    fn page(&self) -> Option<Url>;
+    fn page(&self) -> Shown;
     fn is_ready(&self) -> impl Future<Output = bool> + Send;
     /// Its cookies as a session LPB confirms, `SESSION_EXPIRED` when it does not.
     fn session(
@@ -333,8 +361,14 @@ trait SignInWindow: Send + Sync {
 }
 
 impl SignInWindow for WebviewWindow {
-    fn page(&self) -> Option<Url> {
-        self.url().ok()
+    fn page(&self) -> Shown {
+        match self.url() {
+            Ok(url) => Shown::Page(url),
+            Err(_) if self.app_handle().get_webview_window(self.label()).is_some() => {
+                Shown::Nothing
+            }
+            Err(_) => Shown::Closed,
+        }
     }
 
     async fn is_ready(&self) -> bool {
@@ -519,6 +553,11 @@ mod tests {
     const FORM: &str = LOGIN_URL;
     const HOME: &str = "https://app.lapremierebrique.fr/?locale=fr";
 
+    /// No page at all, and a page still loading.
+    const BLANK: &str = "";
+    const LOADING: &str = "https://app.lapremierebrique.fr/?loading";
+    const CLOSED: &str = "closed";
+
     /// A window whose member goes from page to page: each with the second it shows up, and the
     /// answers LPB gives to the checks, the last one repeated.
     struct Visit {
@@ -528,15 +567,25 @@ mod tests {
         closed: Arc<Mutex<bool>>,
     }
 
-    impl SignInWindow for Visit {
-        fn page(&self) -> Option<Url> {
+    impl Visit {
+        fn shown(&self) -> &'static str {
             let now = self.opened.elapsed().as_secs();
             let shown = self.pages.iter().rev().find(|(at, _)| *at <= now);
-            shown.map(|(_, page)| url(page))
+            shown.expect("a page from the start").1
+        }
+    }
+
+    impl SignInWindow for Visit {
+        fn page(&self) -> Shown {
+            match self.shown() {
+                BLANK => Shown::Nothing,
+                CLOSED => Shown::Closed,
+                page => Shown::Page(url(page)),
+            }
         }
 
         async fn is_ready(&self) -> bool {
-            true
+            self.shown() != LOADING
         }
 
         async fn session(&self, _: &Reader) -> Result<String, NativeSidecarError> {
@@ -587,12 +636,41 @@ mod tests {
     /// stays on the page they landed on, signed in.
     #[tokio::test(start_paused = true)]
     async fn a_check_that_fails_at_first_is_made_again_on_the_same_page() {
-        for first in ["SESSION_EXPIRED", "UPSTREAM_UNAVAILABLE"] {
+        for first in [
+            "SESSION_EXPIRED",
+            "UPSTREAM_UNAVAILABLE",
+            "UPSTREAM_FORMAT_CHANGED",
+        ] {
             let answers = vec![Err(first), Err(first), Ok("state")];
             let (ended, after) = follow(vec![(0, FORM), (20, HOME)], answers).await;
             assert_eq!(ended.status, "DONE", "{first}");
             assert!((20..40).contains(&after), "{after}");
         }
+    }
+
+    /// A new page is checked at once, however lately the one before was, and only when loaded.
+    #[tokio::test(start_paused = true)]
+    async fn a_new_page_is_checked_as_soon_as_it_is_loaded() {
+        const PROJECTS: &str = "https://app.lapremierebrique.fr/fr/projects";
+        let answers = || vec![Err("SESSION_EXPIRED"), Ok("state")];
+        let (ended, after) = follow(vec![(0, PROJECTS), (2, HOME)], answers()).await;
+        assert_eq!((ended.status, after), ("DONE", 2));
+        let (ended, after) = follow(vec![(0, LOADING), (20, HOME)], vec![Ok("state")]).await;
+        assert_eq!((ended.status, after), ("DONE", 20));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_window_whose_page_cannot_be_loaded_says_lpb_is_unreachable() {
+        let (ended, after) = follow(vec![(0, FORM), (1, BLANK)], vec![Ok("state")]).await;
+        assert_eq!(ended.status, "FAILED");
+        assert_eq!(ended.error_code.as_deref(), Some("UPSTREAM_UNAVAILABLE"));
+        assert!((4..6).contains(&after), "{after}");
+
+        // Slow to start is not unreachable, and a window the member closed is no failure.
+        let slow = vec![(0, BLANK), (2, FORM), (20, HOME)];
+        assert_eq!(follow(slow, vec![Ok("state")]).await.0.status, "DONE");
+        let (ended, _) = follow(vec![(0, FORM), (1, CLOSED)], vec![Ok("state")]).await;
+        assert_eq!(ended.status, "CANCELLED");
     }
 
     /// LPB down for the whole attempt is not told as a sign-in the member did not finish.
@@ -605,7 +683,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_refusal_lpb_will_not_take_back_ends_the_attempt() {
-        for code in ["CAPTCHA_BLOCKED", "RATE_LIMITED", "UPSTREAM_FORMAT_CHANGED"] {
+        for code in ["CAPTCHA_BLOCKED", "RATE_LIMITED"] {
             let (ended, after) = follow(vec![(0, HOME)], vec![Err(code)]).await;
             assert_eq!(ended.status, "FAILED");
             assert_eq!(ended.error_code.as_deref(), Some(code));

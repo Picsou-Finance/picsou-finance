@@ -19,13 +19,12 @@ use std::time::Duration;
 
 use chrono_tz::Tz;
 use http::{HeaderMap, HeaderValue, StatusCode, header};
-use reqwest::cookie::CookieStore;
 use rust_decimal::Decimal;
 use serde::Serialize;
 use serde_json::{Value, json};
 use url::Url;
 
-use self::cable::{Export, Handshake, Listener};
+use self::cable::{Export, Listener};
 use self::export::{
     ExportError, Instalment, Loan, PendingSubscription, Portfolio, WalletOperation,
 };
@@ -135,14 +134,12 @@ struct Snapshot {
     loans_total_eur: Decimal,
     instalments: Vec<Instalment>,
     wallet_eur: Decimal,
-    /// None when the wallet export could not be read: the loans and the balance still are.
+    /// None when the wallet export could not be read, or held nothing: the loans and the balance
+    /// still are.
     wallet_operations: Option<Vec<WalletOperation>>,
     wallet_operations_total_eur: Option<Decimal>,
     wallet_reconciled: Option<bool>,
     pending_subscriptions: Option<Vec<PendingSubscription>>,
-    /// LPB said it had no loan to export, and the wallet does not contradict it. The connector
-    /// checks it against the loans it stored before, which this reader does not know.
-    portfolio_empty: bool,
     snapshot_complete: bool,
     session_state: String,
 }
@@ -156,11 +153,12 @@ impl Reader {
         }
     }
 
-    /// Whether LPB takes these cookies for a signed-in member's, as `SESSION_EXPIRED` or the
-    /// session it answered with.
+    /// The session LPB answers with when it takes these cookies for a signed-in member's:
+    /// `SESSION_EXPIRED` when it asks for a sign-in, `UPSTREAM_FORMAT_CHANGED` when its page shows
+    /// no balance (a page open to anyone, which no import could read).
     pub async fn confirm_session(&self, session_state: &str) -> Result<String, NativeSidecarError> {
         let session = self.open(session_state)?;
-        session.page(DASHBOARD_PATH).await?;
+        session.wallet_balance().await?;
         Ok(session.jar.serialize_json())
     }
 
@@ -273,13 +271,7 @@ impl Session<'_> {
             }
             None => Portfolio::default(),
         };
-        let mut operations = self.wallet_operations(&profile_id).await?;
-        if file.is_some() && operations.as_ref().is_some_and(Vec::is_empty) {
-            // A member with a portfolio paid for it from the wallet: a wallet without a single
-            // operation is an error at LPB, and must not clear the subscriptions.
-            tracing::warn!("La Première Brique exported no wallet operation next to a portfolio");
-            operations = None;
-        }
+        let operations = self.wallet_operations(&profile_id).await?;
         let total = operations.as_ref().map(|operations| {
             let done = operations.iter().filter(|op| op.succeeded);
             done.map(|op| op.amount_eur).sum::<Decimal>()
@@ -289,6 +281,11 @@ impl Session<'_> {
             tracing::warn!("La Première Brique exported no loan to a member who may have some");
             return Err(ExportError::Incomplete.into());
         }
+        // No operation at all: a new member, or a wrong answer. Sent as an export not read, which
+        // changes nothing for the first and keeps the second's subscriptions (even a cancelled one
+        // leaves its operations, so they never go this way).
+        let operations = operations.filter(|operations| !operations.is_empty());
+        let known = operations.is_some();
         Ok(Snapshot {
             currency: "EUR",
             loans_total_eur: portfolio.loans.iter().map(|loan| loan.value_eur).sum(),
@@ -296,10 +293,9 @@ impl Session<'_> {
             pending_subscriptions: operations
                 .as_ref()
                 .map(|operations| export::pending_subscriptions(&portfolio.loans, operations)),
-            wallet_reconciled: reconciled,
-            wallet_operations_total_eur: total,
-            portfolio_empty: file.is_none(),
-            snapshot_complete: operations.is_some(),
+            wallet_reconciled: reconciled.filter(|_| known),
+            wallet_operations_total_eur: total.filter(|_| known),
+            snapshot_complete: known,
             wallet_operations: operations,
             loans: portfolio.loans,
             instalments: portfolio.instalments,
@@ -362,22 +358,9 @@ impl Session<'_> {
     }
 
     async fn listen(&self, profile_id: &str) -> Result<Listener, NativeSidecarError> {
-        let app = &self.reader.app;
-        let cable = app.join("/cable").map_err(|_| unavailable())?;
-        let mut url = cable.clone();
-        let scheme = if app.scheme() == "http" { "ws" } else { "wss" };
-        url.set_scheme(scheme).map_err(|()| unavailable())?;
-        Listener::subscribe(
-            Handshake {
-                url: &url,
-                origin: &app.origin().ascii_serialization(),
-                user_agent: USER_AGENT,
-                cookies: self.jar.cookies(&cable),
-            },
-            profile_id,
-            self.reader.settings.subscribe_timeout,
-        )
-        .await
+        let cable = self.reader.app.join("/cable").map_err(|_| unavailable())?;
+        let timeout = self.reader.settings.subscribe_timeout;
+        Listener::subscribe(&self.http, &cable, profile_id, timeout).await
     }
 
     /// The request the page itself sends when the member asks for the export.
@@ -448,8 +431,9 @@ impl Session<'_> {
 }
 
 /// Whether no loan ever paid into the wallet. An empty portfolio export is believed only next to
-/// such a wallet, whose operations also add up to its balance: the export keeps repaid loans, and an
-/// import of no loan would take every line out of the account.
+/// such a wallet, whose operations also add up to its balance: the export keeps repaid loans. The
+/// connector refuses it too for a member whose loans it holds; this one is for the first import,
+/// which has nothing to compare with.
 fn never_repaid(operations: Option<&[WalletOperation]>) -> bool {
     operations.is_some_and(|operations| {
         !operations

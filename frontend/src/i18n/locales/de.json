@@ -2507,7 +2507,7 @@
         "captchaBlocked": "Die Anti-Bot-Prüfung von La Première Brique hat den Zugriff blockiert (Anmeldung oder Lesen des Portfolios). Bitte später erneut versuchen.",
         "appValidationTimeout": "Die Anmeldung wurde nicht rechtzeitig bestätigt. Bitte erneut beginnen.",
         "sessionExpired": "Die Sitzung bei La Première Brique ist abgelaufen. Bitte erneut verbinden.",
-        "portfolioIncomplete": "Darlehen und Zahlungsplan von La Première Brique stimmen nicht überein. Ihre vorhandenen Daten wurden behalten.",
+        "portfolioIncomplete": "La Première Brique hat ein unvollständiges Portfolio geliefert. Ihre vorhandenen Daten wurden behalten.",
         "formatChanged": "Das Format der Website von La Première Brique hat sich geändert. Ihre vorhandenen Daten wurden behalten.",
         "invalidData": "La Première Brique hat inkonsistente Daten geliefert. Ihre vorhandenen Daten wurden behalten.",
         "serverError": "La Première Brique ist nicht erreichbar. Bitte erneut versuchen."

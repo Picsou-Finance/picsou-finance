@@ -18,15 +18,17 @@ const MAX_INFLATED_BYTES: u64 = 32 * 1024 * 1024;
 /// walked recursively, so an unbounded depth overflows the stack and aborts the process.
 const MAX_DEPTH: usize = 64;
 
-/// A cell as POI types it. The Finary import reads a formula cell as a blank one.
+/// A cell as POI types it. The Finary import reads `Other` and `Formula` as blank.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Cell {
     /// STRING; None when POI throws reading it (a shared-string index out of range).
     Text(Option<String>),
     /// NUMERIC; None when Double.parseDouble throws on the stored value.
     Number(Option<JavaDouble>),
-    /// BLANK, BOOLEAN, ERROR or FORMULA, with the value stored in the file; None for a blank.
+    /// BLANK, BOOLEAN or ERROR, with the value stored in the file; None for a blank.
     Other(Option<String>),
+    /// FORMULA, with its stored result; None when the program that wrote the file computed none.
+    Formula(Option<String>),
 }
 
 #[derive(Debug, Default)]
@@ -366,10 +368,12 @@ fn column_of(reference: &str) -> Option<u32> {
 
 fn cell(c: &Node, shared: &[String]) -> Cell {
     let v = c.child("v").map(Node::text);
+    let kind = c.attr("t").unwrap_or("n");
     if c.child("f").is_some() {
-        return Cell::Other(v);
+        // An empty text is a result, an empty number is none.
+        return Cell::Formula(v.filter(|v| kind == "str" || !v.trim().is_empty()));
     }
-    match c.attr("t").unwrap_or("n") {
+    match kind {
         "n" => match v {
             Some(v) => Cell::Number(java_double::parse(&v)),
             None => Cell::Other(None),
@@ -495,6 +499,30 @@ mod tests {
         assert!(parse_xml(nested.as_bytes()).is_err());
         let workbook_like = format!("{}{}", "<a>".repeat(12), "</a>".repeat(12));
         assert!(parse_xml(workbook_like.as_bytes()).is_ok());
+    }
+
+    #[test]
+    fn a_formula_keeps_its_stored_result_and_tells_when_it_has_none() {
+        for (xml, read) in [
+            (
+                r#"<c><f>A1</f><v>250</v></c>"#,
+                Cell::Formula(Some("250".into())),
+            ),
+            (r#"<c><f>A1</f><v></v></c>"#, Cell::Formula(None)),
+            (r#"<c><f>A1</f></c>"#, Cell::Formula(None)),
+            (
+                r#"<c t="str"><f>A1</f><v></v></c>"#,
+                Cell::Formula(Some(String::new())),
+            ),
+            (
+                r#"<c t="e"><v>#REF!</v></c>"#,
+                Cell::Other(Some("#REF!".into())),
+            ),
+            (r#"<c s="1"/>"#, Cell::Other(None)),
+        ] {
+            let node = parse_xml(xml.as_bytes()).expect("a cell");
+            assert_eq!(cell(&node, &[]), read, "{xml}");
+        }
     }
 
     fn package(parts: &[(&str, &[u8])]) -> Vec<u8> {
