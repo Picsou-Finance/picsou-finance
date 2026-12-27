@@ -621,9 +621,8 @@ pub struct PartialImportWarning {
 pub(crate) fn normalize_account_kind(raw: Option<&str>) -> String {
     match raw.map(str::trim) {
         Some(
-            kind @ ("SAVINGS" | "TERM_DEPOSIT" | "COOPERATIVE_SHARES" | "LIVRET_A"
-            | "LIVRET_JEUNE" | "LEP" | "LDDS" | "PEL" | "PER" | "ASSURANCE_VIE" | "LOAN"
-            | "CARD"),
+            kind @ ("SAVINGS" | "TERM_DEPOSIT" | "COOPERATIVE_SHARES" | "LIVRET_A" | "LIVRET_JEUNE"
+            | "LEP" | "LDDS" | "PEL" | "PER" | "ASSURANCE_VIE" | "LOAN" | "CARD"),
         ) => kind.to_owned(),
         _ => "OTHER".to_owned(),
     }

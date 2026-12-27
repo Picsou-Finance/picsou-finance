@@ -1906,8 +1906,14 @@ async fn partial_import_warnings_persist_resolve_member_account_and_clear_on_cle
         ],
         "partial": [],
     });
-    let other_status =
-        sync_with(&sidecar, &app, &other_client, other_member_id, other_snapshot).await;
+    let other_status = sync_with(
+        &sidecar,
+        &app,
+        &other_client,
+        other_member_id,
+        other_snapshot,
+    )
+    .await;
     assert_eq!(other_status["syncStatus"], "SUCCESS", "{other_status}");
     let other_warnings = other_status["warnings"]
         .as_array()
