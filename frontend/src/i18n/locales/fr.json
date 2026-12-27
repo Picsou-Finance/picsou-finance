@@ -546,7 +546,15 @@
       "noData": "Aucun titre n'est encore classé ici.",
       "showMore_one": "Voir {{count}} autre",
       "showMore_other": "Voir les {{count}} autres",
-      "showLess": "Voir moins"
+      "showLess": "Voir moins",
+      "breakdownTitle": "Répartition",
+      "viewLabel": "Affichage",
+      "views": {
+        "bar": "Liste",
+        "donut": "Anneau",
+        "treemap": "Compartiments"
+      },
+      "scoreHelp": "À propos de la note : {{dimension}}"
     },
     "projection": {
       "years": "{{count}} ans",

@@ -536,7 +536,15 @@
       "noData": "Hier ist noch kein Wertpapier eingeordnet.",
       "showMore_one": "{{count}} weitere anzeigen",
       "showMore_other": "{{count}} weitere anzeigen",
-      "showLess": "Weniger anzeigen"
+      "showLess": "Weniger anzeigen",
+      "breakdownTitle": "Aufteilung",
+      "viewLabel": "Ansicht",
+      "views": {
+        "bar": "Liste",
+        "donut": "Ring",
+        "treemap": "Kacheln"
+      },
+      "scoreHelp": "Zur Bewertung: {{dimension}}"
     },
     "projection": {
       "years": "{{count}} Jahre",

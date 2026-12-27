@@ -536,7 +536,15 @@
       "noData": "Aún no hay ningún título clasificado aquí.",
       "showMore_one": "Ver {{count}} más",
       "showMore_other": "Ver {{count}} más",
-      "showLess": "Ver menos"
+      "showLess": "Ver menos",
+      "breakdownTitle": "Reparto",
+      "viewLabel": "Vista",
+      "views": {
+        "bar": "Lista",
+        "donut": "Anillo",
+        "treemap": "Mosaico"
+      },
+      "scoreHelp": "Sobre la nota: {{dimension}}"
     },
     "projection": {
       "years": "{{count}} años",
