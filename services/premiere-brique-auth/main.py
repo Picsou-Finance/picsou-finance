@@ -13,7 +13,8 @@ browser driven at human speed: a refused token is reported as CAPTCHA_BLOCKED.
   /fr/investissements: loans and instalments) and the wallet's operations (/fr/mon-compte/
   portefeuille). LPB answers each request with 204 and later pushes a short-lived signed
   S3 URL over ActionCable (`ExportChannel`); the sidecar reads that frame, downloads the
-  `.xlsx` outside the browser and hands it to `export_parser`.
+  `.xlsx` outside the browser and hands it to `export_parser`. LPB may push an error
+  status instead of a URL.
 
 Credentials, session cookies, export URLs and financial data are never logged.
 """
@@ -605,18 +606,33 @@ async def initiate(req: InitiateRequest) -> dict:
         await _close_resources(context, browser, camoufox)
 
 
-def export_url_from_frame(payload: str | bytes) -> str | None:
-    """The signed export URL in an ActionCable `ExportChannel` frame, else None."""
+def _export_message(payload: str | bytes) -> dict[str, Any]:
+    """The message of an ActionCable `ExportChannel` frame, empty for any other frame."""
     try:
         frame = json.loads(payload)
         identifier = json.loads(frame.get("identifier") or "{}")
         message = frame.get("message")
     except (TypeError, ValueError, AttributeError):
-        return None
+        return {}
     if not isinstance(identifier, dict) or identifier.get("channel") != "ExportChannel":
-        return None
-    url = message.get("export_url") if isinstance(message, dict) else None
+        return {}
+    return message if isinstance(message, dict) else {}
+
+
+def export_url_from_frame(payload: str | bytes) -> str | None:
+    """The signed export URL in an ActionCable `ExportChannel` frame, else None."""
+    url = _export_message(payload).get("export_url")
     return url if isinstance(url, str) and _is_export_url(url) else None
+
+
+def export_status_from_frame(payload: str | bytes) -> str | None:
+    """The status LPB pushes in place of an export URL, else None.
+
+    A frame that carries a URL is judged by its URL alone, whatever its status says.
+    """
+    message = _export_message(payload)
+    status = message.get("status")
+    return status if isinstance(status, str) and not isinstance(message.get("export_url"), str) else None
 
 
 def _is_export_url(url: str) -> bool:
@@ -646,7 +662,7 @@ def subscribed_to_exports(payload: str | bytes) -> bool:
 
 
 class _ExportWatch:
-    """Collects the export URL LPB pushes over the page's ActionCable socket."""
+    """Collects what LPB answers to an export request over the page's ActionCable socket."""
 
     def __init__(self, on_url: Callable[[str], None] | None = None) -> None:
         loop = asyncio.get_running_loop()
@@ -668,6 +684,11 @@ class _ExportWatch:
                 self.on_url(url)
             if not self.url.done():
                 self.url.set_result(url)
+        status = export_status_from_frame(payload)
+        if status is not None and not self.url.done():
+            # No URL follows an error: waiting for one would only end at the timeout.
+            log.warning("LPB could not build the export")
+            self.url.set_exception(HTTPException(status_code=502, detail="UPSTREAM_UNAVAILABLE"))
 
     def closed(self, *_: Any) -> None:
         # The guard closed the browser, or it died: nothing will push the URL any more.

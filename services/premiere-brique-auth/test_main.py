@@ -221,6 +221,13 @@ def frame(url, channel="ExportChannel"):
     })
 
 
+def status_frame(status, channel="ExportChannel", **message):
+    return json.dumps({
+        "identifier": json.dumps({"channel": channel, "profile_id": 1}),
+        "message": {"status": status, **message},
+    })
+
+
 class ExportFrameTest(unittest.TestCase):
     def test_the_signed_export_url_is_taken_from_the_export_channel(self):
         self.assertEqual(main.export_url_from_frame(frame(EXPORT_URL)), EXPORT_URL)
@@ -237,6 +244,19 @@ class ExportFrameTest(unittest.TestCase):
         ):
             with self.subTest(payload=payload):
                 self.assertIsNone(main.export_url_from_frame(payload))
+
+    def test_a_status_is_read_only_from_an_export_frame_without_a_url(self):
+        self.assertEqual(main.export_status_from_frame(status_frame("empty")), "empty")
+        self.assertEqual(main.export_status_from_frame(status_frame("error", export_url=None)), "error")
+        for payload in (
+            status_frame("success", export_url=EXPORT_URL),
+            status_frame("empty", channel="DashboardChartsChannel"),
+            status_frame(None),
+            json.dumps({"type": "ping", "message": 1}),
+            "not json",
+        ):
+            with self.subTest(payload=payload):
+                self.assertIsNone(main.export_status_from_frame(payload))
 
 
 class SignInRefusalTest(unittest.TestCase):
@@ -277,6 +297,12 @@ class ExportWatchTest(unittest.IsolatedAsyncioTestCase):
             await watch.url
         self.assertEqual(caught.exception.detail, "UPSTREAM_UNAVAILABLE")
 
+    async def test_only_the_first_answer_counts(self):
+        watch = main._ExportWatch()
+        watch.frame(frame(EXPORT_URL))
+        watch.frame(status_frame("error"))
+        self.assertEqual(await watch.url, EXPORT_URL)
+
     def test_a_malformed_export_url_is_ignored(self):
         self.assertIsNone(main.export_url_from_frame(frame("https://[la-premiere-brique-production")))
 
@@ -298,12 +324,13 @@ class FakeTrigger:
 
 
 class FakePage:
-    """Just enough of a page: its socket confirms the subscription, then pushes the URL once asked."""
+    """Just enough of a page: its socket pushes LPB's answer, by default the URL, once asked."""
 
     url = "https://app.lapremierebrique.fr/fr/investissements"
 
-    def __init__(self):
+    def __init__(self, answer=None):
         self.listeners, self.asked = {}, []
+        self.answer = answer or frame(EXPORT_URL)
 
     def on(self, event, listener):
         self.listeners.setdefault(event, []).append(listener)
@@ -316,7 +343,7 @@ class FakePage:
 
     def push(self):
         for listener in self.listeners.get("websocket", []):
-            socket = SimpleNamespace(on=lambda _e, handler: handler(frame(EXPORT_URL)))
+            socket = SimpleNamespace(on=lambda _e, handler: handler(self.answer))
             listener(socket)
 
 
@@ -383,6 +410,24 @@ class DownloadExportTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(context.request.get.await_args.args[0], EXPORT_URL)
         self.assertEqual(context.request.get.await_args.kwargs["max_redirects"], 0)
         self.assertEqual((page.listeners["websocket"], page.listeners["close"]), ([], []))
+
+
+    async def answered(self, page):
+        """The export of a page whose answer carries no URL, read well before the timeout."""
+        context = SimpleNamespace(request=SimpleNamespace(get=AsyncMock()))
+        try:
+            with patch.object(main, "_goto", AsyncMock()), patch.object(main, "SUBSCRIBE_TIMEOUT_SECONDS", 0.01):
+                return await asyncio.wait_for(
+                    main._download_export(page, context, main.INVESTMENTS_URL, "#export-button"), timeout=2,
+                )
+        finally:
+            context.request.get.assert_not_awaited()
+            self.assertEqual((page.listeners["websocket"], page.listeners["close"]), ([], []))
+
+    async def test_an_error_status_fails_at_once_not_at_the_timeout(self):
+        with self.assertRaises(HTTPException) as caught:
+            await self.answered(FakePage(status_frame("error")))
+        self.assertEqual((caught.exception.status_code, caught.exception.detail), (502, "UPSTREAM_UNAVAILABLE"))
 
 
 class SessionStateTest(unittest.TestCase):
