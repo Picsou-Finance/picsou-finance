@@ -1842,7 +1842,9 @@ handlers.set(key('DELETE', '/lbp/session'), () => {
 })
 
 // BNP Paribas / Hello bank! — same shortcut: a demo keypad (text keys), an app approval, then a session.
-let demoBnpAuthenticated = false
+// With everything on, the session is open but its last import failed, until the member signs in again.
+let demoBnpFailed = DEMO_EVERYTHING
+let demoBnpAuthenticated = DEMO_EVERYTHING
 let demoBnpSynced = false
 const demoBnpStatus = () => ({
   isActive: demoBnpAuthenticated,
@@ -1852,6 +1854,7 @@ const demoBnpStatus = () => ({
   lastSyncError: null,
   unsupported: [],
   unsupportedCount: 0,
+  ...(demoBnpFailed && { syncStatus: 'FAILED', ...everything.failedBnpSync }),
 })
 handlers.set(key('GET', '/bnp/status'), () => demoBnpStatus())
 handlers.set(key('POST', '/bnp/auth/initiate'), () => ({
@@ -1864,6 +1867,7 @@ handlers.set(key('POST', '/bnp/auth/keypad'), () => ({
 }))
 handlers.set(key('POST', '/bnp/auth/complete'), () => {
   demoBnpAuthenticated = true
+  demoBnpFailed = false
   return demoBnpStatus()
 })
 handlers.set(key('POST', '/bnp/webview/start'), () => ({
@@ -1871,6 +1875,7 @@ handlers.set(key('POST', '/bnp/webview/start'), () => ({
   status: 'WAITING_LOGIN',
 }))
 handlers.set(key('GET', '/bnp/webview/status/:processId'), () => {
+  demoBnpFailed = false
   demoBnpAuthenticated = true
   demoBnpSynced = true
   return { status: 'SYNCING', session: demoBnpStatus() }
@@ -1880,11 +1885,12 @@ handlers.set(key('POST', '/bnp/webview/cancel/:processId'), () => ({
 }))
 handlers.set(key('POST', '/bnp/sync'), () => {
   demoBnpAuthenticated = true
-  demoBnpSynced = true
+  demoBnpSynced = !demoBnpFailed
   return demoBnpStatus()
 })
 handlers.set(key('DELETE', '/bnp/session'), () => {
   demoBnpAuthenticated = false
+  demoBnpFailed = false
   demoBnpSynced = false
   return { removed: true, bankSessionRevoked: false, message: '' }
 })

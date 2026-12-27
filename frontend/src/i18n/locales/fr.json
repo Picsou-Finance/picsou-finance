@@ -57,7 +57,6 @@
     "hideAmounts": "Masquer les montants",
     "showAmounts": "Afficher les montants",
     "main": "Navigation",
-    "household": "Foyer",
     "more": "Plus",
     "tabBar": "Navigation principale",
     "privacyShortcut": "Alt+Maj+H",
@@ -208,6 +207,7 @@
       "card": "{{amount}} prélevés le {{date}}",
       "goal": "{{name}} prend du retard",
       "goalHint": "{{amount}} par mois pour tenir l’échéance",
+      "goalHintPassed": "L’échéance est passée",
       "goalHintNoAmount": "L’échéance est menacée"
     },
     "month": {
@@ -224,8 +224,6 @@
     },
     "goalsCard": {
       "all": "Tout voir",
-      "onTrack": "Dans les temps",
-      "late": "En retard",
       "progressLabel": "Progression : {{name}}",
       "progress": "{{current}} sur {{target}}"
     },
@@ -2297,12 +2295,11 @@
       "lastSuccess": "Dernière synchronisation réussie",
       "lastSync": "Dernière synchronisation",
       "openFinary": "Ouvrir la page Finary pour synchroniser",
-      "openRevolut": "Ouvrir la page Revolut pour se connecter",
       "sessionExpired": "Session expirée",
-      "reconnect": "Se reconnecter depuis l'onglet du fournisseur",
+      "reconnect": "Se reconnecter à {{name}}",
       "trManualInfo": "Les sessions Trade Republic expirent au bout d'environ 24 heures. Pour vous reconnecter, ressaisissez votre PIN ou mot de passe ; le numéro est conservé.",
       "trSlowWarning": "La connexion peut prendre quelques instants, c'est normal.",
-      "revolutManualInfo": "La connexion à Revolut n'est pas disponible sur cette installation : « Se connecter » ouvre la page qui explique comment l'activer.",
+      "revolutManualInfo": "La connexion à Revolut n'est pas disponible sur cette installation : « Se connecter » explique comment l'activer.",
       "syncOne": "Synchroniser {{name}}",
       "actions": {
         "sync": "Synchroniser",
@@ -2861,7 +2858,7 @@
         "formatChanged": "Le format des données Louve Invest a changé. Vos données existantes ont été conservées.",
         "invalidData": "Louve Invest a renvoyé des données incohérentes. Vos données existantes ont été conservées.",
         "serverError": "Impossible de joindre Louve Invest. Réessayez.",
-        "originNotAllowed": "Ajoutez cette adresse de Picsou aux origines autorisées dans Administration > Sécurité, puis reconnectez-vous. Louve Invest vous renvoie vers cette adresse.",
+        "originNotAllowed": "Ajoutez cette adresse de Picsou aux adresses autorisées dans Administration (Membres et accès, Accès au site), puis reconnectez-vous. Louve Invest vous renvoie vers cette adresse.",
         "originNotSecure": "Louve Invest exige que Picsou soit ouvert en HTTPS. Ouvrez Picsou par son adresse HTTPS et reconnectez-vous."
       }
     },
@@ -3667,10 +3664,10 @@
         "pasteImport": "Importer la clé",
         "pasteError": "Ce texte n'est pas une clé Enable Banking. Collez tout le contenu du fichier téléchargé à la création de l'application.",
         "serverTitle": "Clé créée par Picsou",
-        "serverBody": "Seulement si vous enregistrez vous-même la clé de l'application : Picsou la crée sur votre serveur, et vous collez sa partie publique dans l'application Enable Banking.",
+        "serverBody": "Pour ne pas laisser le navigateur créer la clé : Picsou la crée sur votre serveur. À faire avant d'enregistrer l'application, car Enable Banking ne permet pas de changer sa clé ensuite.",
         "generate": "Créer une clé sur le serveur",
         "showPublic": "Afficher la partie publique de la clé",
-        "uploadInstruction": "Collez ce bloc dans l'application Enable Banking, à l'emplacement de la clé publique.",
+        "uploadInstruction": "Dans le formulaire d'Enable Banking, choisissez « Generate outside the browser and import public certificate », puis collez ce bloc dans « Public certificate in PEM format ».",
         "copy": "Copier la partie publique",
         "download": "Télécharger le fichier",
         "pasteEmpty": "Collez d'abord la clé privée."
@@ -3832,6 +3829,7 @@
       "netWorthHint_other": "La somme des {{count}} comptes que les membres du foyer partagent.",
       "netWorthEmpty": "Aucun compte n'est encore partagé dans le foyer.",
       "goalOwner": "Objectif de {{name}}",
+      "planOwner": "Versement programmé de {{name}}",
       "goalOf": "sur {{target}}",
       "goalProgress": "Avancement de {{name}}"
     },
@@ -4035,21 +4033,23 @@
       },
       "redirect": {
         "title": "Enregistrez l'application",
-        "body": "Dans le Control Panel d'Enable Banking, ouvrez « Add a new application ». Collez cette adresse telle quelle dans « Redirect URLs », puis remplissez les champs ci-dessous.",
+        "body": "Dans le Control Panel d'Enable Banking, ouvrez « API applications », puis remplissez « Add a new application » avec cette adresse et les réponses ci-dessous.",
         "copy": "Copier l'adresse",
         "addedCta": "L'application est enregistrée et activée",
         "uriLabel": "Adresse de retour",
         "desktopNote": "Cette adresse HTTPS fixe n'a pas besoin d'exister ni d'être joignable : Picsou Desktop intercepte le retour de la banque directement dans sa fenêtre de connexion.",
-        "checklistTitle": "Les champs du formulaire",
-        "environment": "Environnement : Production. Sandbox ne propose que des banques de test fictives.",
-        "name": "Nom : Picsou, ou un nom que vous reconnaissez.",
-        "description": "Description, par exemple : « Usage personnel, agrégation de mes propres comptes dans une instance Picsou auto-hébergée ».",
-        "email": "E-mail pour la protection des données : votre propre adresse de contact.",
-        "policyUrls": "Les champs Privacy URL et Terms URL sont obligatoires. Pour une instance personnelle, examinez les liens du dépôt ci-dessous comme valeurs possibles. Utilisez des URL qui décrivent votre usage.",
-        "keyMethod": "Conservez « Generate in the browser (using SubtleCrypto) and export private key ». Enregistrez l'application et gardez le fichier <application-id>.pem téléchargé pour l'étape d'import.",
+        "checklistTitle": "Le formulaire, dans l'ordre",
+        "environment": "Environnement : « Production ». « Sandbox » ne propose que des banques de test fictives.",
+        "name": "« Application name » : Picsou, ou un nom que vous reconnaissez.",
+        "redirectUrls": "« Allowed redirect URLs » : l'adresse de retour, telle quelle.",
+        "description": "« Application description » : par exemple, usage personnel, pour réunir mes propres comptes dans mon installation de Picsou.",
+        "email": "« Email for data protection matters » : votre propre adresse de contact.",
+        "policyUrls": "« Privacy URL of the application » et « Terms URL of the application » : les deux sont obligatoires. Pour un usage personnel, lisez ces pages du dépôt de Picsou et donnez leur adresse si elles vous conviennent.",
+        "register": "Validez avec « Register » et gardez le fichier <application-id>.pem qui se télécharge : c'est la clé à donner à Picsou.",
+        "keyMethod": "Clé : gardez « Generate in the browser (using SubtleCrypto) and export private key ».",
         "activationTitle": "Activez l'application avant de continuer",
-        "activationBody": "Une nouvelle application Production est Inactive. Choisissez « Activate by linking accounts » et autorisez vos propres comptes bancaires. Ne choisissez pas « Request activation », qui correspond au parcours commercial.",
-        "restrictedMode": "En mode restreint, seuls les comptes liés à cette application dans le Control Panel Enable Banking sont accessibles. Pour ajouter une autre banque dans Picsou plus tard, liez d'abord ses comptes dans ce panneau."
+        "activationBody": "Une nouvelle application Production est « Inactive ». Choisissez « Activate by linking accounts », puis le pays, la banque (« ASPSP ») et le type de compte (« Usage type »), et validez avec « Link ». Ne choisissez pas « Request activation », réservé aux entreprises.",
+        "restrictedMode": "Picsou ne lit que les comptes liés ici : liez chaque compte voulu, banque par banque. Pour en ajouter plus tard, le même bouton s'appelle « Link accounts »."
       },
       "test": {
         "title": "Testez la connexion",

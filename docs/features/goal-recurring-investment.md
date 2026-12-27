@@ -1,6 +1,6 @@
 # Feature: Recurring investment plans and the wealth projection
 
-> Last updated: 2026-12-25
+> Last updated: 2026-12-26
 
 ## Context
 
@@ -65,8 +65,10 @@ Every path that assumes a deadline — the monthly calendar, both backfills, bot
 and both deleters — goes through `requireSavingsTarget` and answers 400. An unguarded one would
 be a 500 somewhere deeper.
 
-`DashboardService` filters recurring plans out of `goalSummaries`: that card is built entirely
-around a completion percentage.
+`goalSummaries`, on the dashboard, holds both types. It used to leave recurring plans out, because
+the home page's card was built around a completion percentage: a member with plans alone read
+"No goals defined" there. The card now draws a row of its own for a plan
+([home-page.md](./home-page.md)).
 
 ### The projection
 

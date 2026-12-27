@@ -143,6 +143,9 @@ class DocsTest(unittest.TestCase):
         french = {"le", "les", "des", "est", "une", "pour", "avec", "dans", "sur", "pas", "qui", "que",
                   "du", "au", "aux", "ce", "cette", "sont", "vous", "nous"}
         for name in tracked("docs/*.md", "*.md"):
+            # README.fr.md and its siblings translate the front page, for readers who do not code here.
+            if re.fullmatch(r"README\.[a-z]{2}\.md", name):
+                continue
             text = (ROOT / name).read_text(encoding="utf-8")
             text = re.sub(r"```.*?```|`[^`]*`|\"[^\"\n]*\"|«[^»]*»", "", text, flags=re.S)
             words = re.findall(r"[a-zàâçéèêëîïôûùüÿœ']+", text.lower())

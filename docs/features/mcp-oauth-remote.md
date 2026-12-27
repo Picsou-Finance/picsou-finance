@@ -1,6 +1,6 @@
 # Feature: Remote-MCP OAuth for third-party clients (claude.ai)
 
-> Last updated: 2026-12-17
+> Last updated: 2026-12-26
 
 ## Context
 
@@ -90,7 +90,7 @@ Properties B (no `?memberId=` override) and C (scope-only authorities, never `RO
 - **Persistence:** the AS uses the JDBC repositories (`oauth2_registered_client`,
   `oauth2_authorization`, `oauth2_authorization_consent`, Flyway `V54`), so registered clients and
   authorizations survive redeploys. `picsou-ios` is seeded at startup if absent.
-- **Revocation:** Settings → "Connected apps" (`GET/DELETE /api/connected-apps`, cookie-authed,
+- **Revocation:** Settings → Apps, "Connected apps" (`GET/DELETE /api/connected-apps`, cookie-authed,
   member-scoped) lists and revokes OAuth authorizations, mirroring access-key revoke. Revoking an
   authorization deletes both the `oauth2_authorization` row and the matching
   `(registered_client_id, principal_name)` row in `oauth2_authorization_consent` in the same
@@ -122,7 +122,7 @@ Properties B (no `?memberId=` override) and C (scope-only authorities, never `RO
 
 **Frontend**
 - `pages/oauth/ConsentPage.tsx` (route `/consent`) + `features/oauthConsent/`.
-- `features/connectedApps/` + `pages/settings/sections/ConnectedAppsSection.tsx` — Settings → Applications, under the access keys: one row per approved app with its permissions in words (`scopeSummary`, shared with the access keys; an unknown scope shows under its own id), the date it was connected and its last use, and a revoke button named after the app (`ConnectedAppsSection.test.tsx`).
+- `features/connectedApps/` + `pages/settings/sections/ConnectedAppsSection.tsx` — Settings → Apps, under the access keys: one row per approved app with its permissions in words (`scopeSummary`, shared with the access keys; an unknown scope shows under its own id), the date it was connected and its last use, and a revoke button named after the app (`ConnectedAppsSection.test.tsx`).
 
 **Reverse proxy**
 - None in the app image since #342: `/.well-known/oauth-` is a backend prefix in `SpaPaths.isBackend`, so Spring answers it instead of the SPA fallback.
@@ -162,7 +162,7 @@ SSE at `/mcp`. Operators who previously set `MCP_PROTOCOL=STREAMABLE` can keep i
 3. claude.ai → add custom connector `https://<host>/mcp` → OAuth → login (password+TOTP) → consent → connected.
 4. Confirm `initialize` negotiates `2025-11-25` and `tools/list` includes `list_accounts`. Run a
    read tool and check the member's scoped data. OAuth completion alone is not a successful MCP check.
-5. Settings → Connected apps → revoke → access lost immediately (subsequent `/mcp` calls return 401).
+5. Settings → Apps, Connected apps → revoke → access lost immediately (subsequent `/mcp` calls return 401).
 
 ## Tests
 

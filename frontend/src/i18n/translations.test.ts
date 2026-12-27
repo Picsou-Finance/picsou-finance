@@ -113,3 +113,8 @@ describe('translations', () => {
     expect(t('setup.integrations.cards.crypto.title')).toBe(t('sync.exchanges.title'))
   })
 })
+
+it.each(Object.entries(resources))('%s names the screen of the allowed addresses as the menu does', (_, locale) => {
+  const message = locale.sync.louve.errors.originNotAllowed
+  for (const name of [locale.nav.admin, locale.admin.tabs.members, locale.admin.security.title]) expect(message).toContain(name)
+})

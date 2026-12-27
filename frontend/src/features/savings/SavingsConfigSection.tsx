@@ -75,8 +75,6 @@ function InterestCard({ accountId }: { accountId: number }) {
             <Skeleton height={48} />
           </div>
         ) : interest ? (
-          // One fact a line, as the other figures of an account page: side by side, three
-          // figures read as one run.
           <FactTable>
             {/* Interest already earned is growth: green, as every gain in Picsou. */}
             <FactRow

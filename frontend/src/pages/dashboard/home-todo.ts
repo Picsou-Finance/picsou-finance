@@ -9,7 +9,7 @@ export type TodoItem =
   | { kind: 'review'; key: string; count: number }
   | { kind: 'recurring'; key: string; count: number }
   | { kind: 'card'; key: string; accountId: number; name: string; amount: number; dueDate: string }
-  | { kind: 'goal'; key: string; goalId: number; name: string; monthlyNeeded: number | null }
+  | { kind: 'goal'; key: string; goalId: number; name: string; monthlyNeeded: number | null; deadlinePassed: boolean }
 
 interface TodoSources {
   /** `/sync/status` rows; a `FAILED` one needs reconnecting. */
@@ -61,7 +61,15 @@ export function buildTodo({ banks, uncategorizedCount = 0, recurringToConfirm = 
   for (const g of goals) {
     // `isOnTrack` is a placeholder `true` on a recurring plan; only a target can fall behind.
     if (g.type === 'RECURRING_INVESTMENT' || g.isOnTrack || g.targetAmount == null) continue
-    items.push({ kind: 'goal', key: `goal-${g.id}`, goalId: g.id, name: g.name, monthlyNeeded: g.monthlyNeeded })
+    items.push({
+      kind: 'goal',
+      key: `goal-${g.id}`,
+      goalId: g.id,
+      name: g.name,
+      monthlyNeeded: g.monthlyNeeded,
+      // The month still counts, as in `savingsGoalState`. Past it, no monthly amount meets the date.
+      deadlinePassed: g.deadline != null && g.deadline.slice(0, 7) < today.slice(0, 7),
+    })
   }
 
   return items
