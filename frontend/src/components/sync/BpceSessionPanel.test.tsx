@@ -118,3 +118,89 @@ describe('BpceSessionPanel unsupported contracts', () => {
     expect(screen.queryByText(/sync\.bpceContracts\.notImported/)).not.toBeInTheDocument()
   })
 })
+
+describe('BpceSessionPanel partial-import warnings', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('shows a partial-import count and distinguishes PEL history, loan details, and unavailable accounts', async () => {
+    apiGet.mockResolvedValue({
+      data: {
+        ...CONNECTED,
+        warnings: [
+          {
+            scope: 'TRANSACTIONS_UNAVAILABLE',
+            accountKind: 'PEL',
+            code: 'UPSTREAM_UNAVAILABLE',
+            accountName: 'Mon PEL',
+            lastSyncedAt: '2026-11-14T08:00:05Z',
+          },
+          {
+            scope: 'ACCOUNT_UNAVAILABLE',
+            accountKind: 'LIVRET_A',
+            code: 'UPSTREAM_UNAVAILABLE',
+            accountName: 'Livret A',
+            lastSyncedAt: '2026-11-10T08:00:00Z',
+          },
+          {
+            scope: 'ACCOUNT_UNAVAILABLE',
+            accountKind: 'PER',
+            code: 'UPSTREAM_FORMAT_CHANGED',
+          },
+          {
+            scope: 'LOAN_DETAILS_UNAVAILABLE',
+            accountKind: 'LOAN',
+            code: 'UPSTREAM_UNAVAILABLE',
+            accountName: 'Pret Perso',
+          },
+        ],
+      },
+    })
+    renderPanel()
+
+    expect(await screen.findByText('sync.bpcePartial.count {"count":4}')).toBeInTheDocument()
+    expect(screen.getByText('sync.bpcePartial.title')).toBeInTheDocument()
+    expect(
+      screen.getByText('sync.bpcePartial.transactionsUnavailable {"name":"Mon PEL"}'),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(/sync\.bpcePartial\.accountUnavailable \{"name":"Livret A"/),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText('sync.bpcePartial.accountUnavailableNew {"kind":"sync.bpcePartial.kinds.PER"}'),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText('sync.bpcePartial.loanDetailsUnavailable {"name":"Pret Perso"}'),
+    ).toBeInTheDocument()
+  })
+
+  it('shows no partial-import warning when every account synced cleanly', async () => {
+    apiGet.mockResolvedValue({ data: { ...CONNECTED, warnings: [] } })
+    renderPanel()
+
+    expect(await screen.findByText('sync.banquePopulaire.syncSuccess')).toBeInTheDocument()
+    expect(screen.queryByText(/sync\.bpcePartial\./)).not.toBeInTheDocument()
+  })
+
+  it('hides partial-import warnings when the session is inactive', async () => {
+    apiGet.mockResolvedValue({
+      data: {
+        ...CONNECTED,
+        isActive: false,
+        warnings: [
+          {
+            scope: 'TRANSACTIONS_UNAVAILABLE',
+            accountKind: 'PEL',
+            code: 'UPSTREAM_UNAVAILABLE',
+            accountName: 'Mon PEL',
+          },
+        ],
+      },
+    })
+    renderPanel()
+
+    expect(await screen.findByText('sync.banquePopulaire.syncSuccess')).toBeInTheDocument()
+    expect(screen.queryByText(/sync\.bpcePartial\./)).not.toBeInTheDocument()
+  })
+})

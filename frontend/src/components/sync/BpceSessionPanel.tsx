@@ -22,7 +22,8 @@ import {
 import { isNewSession, useSignInAgain } from "@/features/sync/sign-in-again"
 import { extractTypedErrorCode, SIDECAR_PROVIDER_TO_CONNECTOR_ID } from "@/lib/connector-report"
 import { useSidecarErrors, formatCountdown, isLostRequest } from "@/features/sync/sidecar-errors"
-import type { BpceAuthInitResponse, BpceSessionStatus } from "@/types/api"
+import { formatDate } from "@/lib/utils"
+import type { BpceAuthInitResponse, BpcePartialImportWarning, BpceSessionStatus } from "@/types/api"
 
 /**
  * `KEYPAD` shows the bank's virtual keypad in place of the form: the user reads
@@ -76,6 +77,22 @@ const KNOWN_UNSUPPORTED_CONTRACTS = new Map([
   ["6/12", "sync.bpceContracts.personalLoan"],
   ["6/13", "sync.bpceContracts.homeLoan"],
   ["2/11", "sync.bpceContracts.revolvingCredit"],
+])
+
+/** Allowlisted BPCE account kinds mapped to their i18n label keys. */
+const KNOWN_PARTIAL_ACCOUNT_KINDS = new Map([
+  ["SAVINGS", "sync.bpcePartial.kinds.SAVINGS"],
+  ["TERM_DEPOSIT", "sync.bpcePartial.kinds.TERM_DEPOSIT"],
+  ["COOPERATIVE_SHARES", "sync.bpcePartial.kinds.COOPERATIVE_SHARES"],
+  ["LIVRET_A", "sync.bpcePartial.kinds.LIVRET_A"],
+  ["LIVRET_JEUNE", "sync.bpcePartial.kinds.LIVRET_JEUNE"],
+  ["LEP", "sync.bpcePartial.kinds.LEP"],
+  ["LDDS", "sync.bpcePartial.kinds.LDDS"],
+  ["PEL", "sync.bpcePartial.kinds.PEL"],
+  ["PER", "sync.bpcePartial.kinds.PER"],
+  ["ASSURANCE_VIE", "sync.bpcePartial.kinds.ASSURANCE_VIE"],
+  ["LOAN", "sync.bpcePartial.kinds.LOAN"],
+  ["CARD", "sync.bpcePartial.kinds.CARD"],
 ])
 
 /** The banks of the BPCE platform: same login, keypad, Sécur'Pass and payloads. */
@@ -234,6 +251,32 @@ export function BpceSessionPanel({
   const isSyncing = syncStatus === "QUEUED" || syncStatus === "RUNNING"
   const requestingSync = sync.isPending || isSyncing
   const unsupportedCount = status.data?.unsupported.length ?? 0
+  const warnings = connected && syncStatus === "SUCCESS" ? (status.data?.warnings ?? []) : []
+
+  const formatWarning = (entry: BpcePartialImportWarning) => {
+    const kindLabel = t(
+      KNOWN_PARTIAL_ACCOUNT_KINDS.get(entry.accountKind) ?? "sync.bpcePartial.kinds.OTHER",
+    )
+    if (entry.scope === "TRANSACTIONS_UNAVAILABLE") {
+      return entry.accountName
+        ? t("sync.bpcePartial.transactionsUnavailable", { name: entry.accountName })
+        : t("sync.bpcePartial.transactionsUnavailableNew", { kind: kindLabel })
+    }
+    if (entry.scope === "LOAN_DETAILS_UNAVAILABLE") {
+      return entry.accountName
+        ? t("sync.bpcePartial.loanDetailsUnavailable", { name: entry.accountName })
+        : t("sync.bpcePartial.loanDetailsUnavailableNew", { kind: kindLabel })
+    }
+    if (entry.accountName && entry.lastSyncedAt) {
+      return t("sync.bpcePartial.accountUnavailable", {
+        name: entry.accountName,
+        date: formatDate(entry.lastSyncedAt),
+      })
+    }
+    return entry.accountName
+      ? t("sync.bpcePartial.accountUnavailableNamed", { name: entry.accountName })
+      : t("sync.bpcePartial.accountUnavailableNew", { kind: kindLabel })
+  }
 
   useEffect(() => {
     if (syncStatus !== "SUCCESS" || !notifyConnectedOnSuccess.current) return
@@ -383,7 +426,13 @@ export function BpceSessionPanel({
         {syncStatus === "SUCCESS" && status.data?.lastSyncCompletedAt && (
           <ConnectorNote tone="success">
             {t(key("syncSuccess"))}
-            {/* The list it points to is only rendered for a live session. */}
+            {/* Both lists these counts point to are only rendered for a live session. */}
+            {connected && warnings.length > 0 && (
+              <span className="text-muted-foreground">
+                {" "}
+                {t("sync.bpcePartial.count", { count: warnings.length })}
+              </span>
+            )}
             {connected && unsupportedCount > 0 && (
               <span className="text-muted-foreground">
                 {" "}
@@ -422,6 +471,19 @@ export function BpceSessionPanel({
             } : undefined}
             onDisconnect={() => setConfirmingDisconnect(true)}
           />
+
+          {warnings.length > 0 && (
+            <ConnectorSection className="gap-2">
+              <Text weight="medium">{t("sync.bpcePartial.title")}</Text>
+              <ul className="flex flex-col gap-1">
+                {warnings.map((entry, index) => (
+                  <li key={`${entry.scope}-${entry.accountKind}-${index}`}>
+                    <Text type="supporting" color="secondary">{formatWarning(entry)}</Text>
+                  </li>
+                ))}
+              </ul>
+            </ConnectorSection>
+          )}
 
           {unsupportedCount > 0 && (
             <ConnectorSection className="gap-2">

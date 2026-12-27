@@ -8,6 +8,7 @@ payloads only: no real data.
 import asyncio
 import json
 import unittest
+from dataclasses import replace
 from datetime import date
 
 import httpx
@@ -405,6 +406,102 @@ class PerContractIdParsingTest(unittest.TestCase):
         for raw, expected_kind in cases:
             with self.subTest(contract_id=raw):
                 self.assertEqual(accounts_parser._insurer_kind({"contractId": {"id": raw}}), expected_kind)
+
+
+class PartialImportMetadataTest(unittest.IsolatedAsyncioTestCase):
+    async def test_provisional_pel_transaction_failure_reports_partial_and_keeps_balance(self):
+        synthesis = {
+            "items": [
+                contract(1, "1", None, "Compte Courant"),
+                contract(2, "3", "04", "Mon PEL", balance=2500.0),
+                contract(3, "3", "01", "Livret A", balance=1000.0),
+            ]
+        }
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            if request.url.path == fetcher.SYNTHESIS_PATH:
+                return httpx.Response(200, json=synthesis)
+            if request.url.params.get("accountIds") in ("2", "3"):
+                return httpx.Response(503)
+            return httpx.Response(200, json={"data": [], "meta": {}})
+
+        site = replace(SITE, provisional_kinds=frozenset({"PEL"}))
+        result = await fetcher.fetch_import(
+            site, "t", transport=httpx.MockTransport(handler), today=date(2026, 11, 5)
+        )
+        by_id = {a["externalId"]: a for a in result["accounts"]}
+        self.assertIn("2", by_id)
+        self.assertEqual(by_id["2"]["name"], "SYNTHETIC Mon PEL")
+        self.assertEqual(by_id["2"]["balance"], "2500.0")
+        self.assertEqual(by_id["2"]["transactions"], [])
+        self.assertNotIn("3", by_id)
+        self.assertEqual(
+            result["partial"],
+            [{"externalId": "2", "kind": "PEL", "scope": "TRANSACTIONS", "code": "UPSTREAM_UNAVAILABLE"}],
+        )
+        self.assertEqual(
+            result["unavailable"],
+            [{"externalId": "3", "kind": "LIVRET_A", "code": "UPSTREAM_UNAVAILABLE"}],
+        )
+
+    async def test_successful_empty_pel_history_reports_no_warning(self):
+        synthesis = {
+            "items": [
+                contract(1, "1", None, "Compte Courant"),
+                contract(2, "3", "04", "Mon PEL", balance=2500.0),
+            ]
+        }
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            if request.url.path == fetcher.SYNTHESIS_PATH:
+                return httpx.Response(200, json=synthesis)
+            return httpx.Response(200, json={"data": [], "meta": {}})
+
+        site = replace(SITE, provisional_kinds=frozenset({"PEL"}))
+        result = await fetcher.fetch_import(
+            site, "t", transport=httpx.MockTransport(handler), today=date(2026, 11, 5)
+        )
+        self.assertEqual([a["externalId"] for a in result["accounts"]], ["1", "2"])
+        self.assertEqual(result["partial"], [])
+        self.assertEqual(result["unavailable"], [])
+
+    async def test_provisional_loan_detail_failure_reports_partial_and_keeps_balance(self):
+        loan = contract(None, "6", "12", "Pret Perso", balance=-5000.0, contract_id="L1")
+        synthesis = {"items": [contract(1, "1", None, "Compte Courant"), loan]}
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            if request.url.path == fetcher.SYNTHESIS_PATH:
+                return httpx.Response(200, json=synthesis)
+            if request.url.path.startswith(fetcher.LOAN_DETAIL_PATH):
+                return httpx.Response(503)
+            return httpx.Response(200, json={"data": [], "meta": {}})
+
+        async def loan_token() -> str:
+            return "loan-token"
+
+        site = replace(FULL_SITE, provisional_kinds=frozenset({"LOAN"}))
+        result = await fetcher.fetch_import(
+            site,
+            "t",
+            transport=httpx.MockTransport(handler),
+            today=date(2026, 11, 5),
+            loan_token=loan_token,
+        )
+        by_id = {a["externalId"]: a for a in result["accounts"]}
+        self.assertIn("contract:L1", by_id)
+        self.assertIsNone(by_id["contract:L1"]["loan"])
+        self.assertEqual(result["unavailable"], [])
+        self.assertEqual(
+            result["partial"],
+            [
+                {
+                    "externalId": "contract:L1",
+                    "kind": "LOAN",
+                    "scope": "LOAN_DETAILS",
+                    "code": "UPSTREAM_UNAVAILABLE",
+                }
+            ],
+        )
 
 
 if __name__ == "__main__":

@@ -1796,3 +1796,152 @@ async fn a_paypal_copy_settled_long_ago_stays_out_of_the_budget_when_another_ban
     .unwrap();
     assert!(neutral, "the June purchase now counts twice");
 }
+
+#[tokio::test]
+async fn partial_import_warnings_persist_resolve_member_account_and_clear_on_clean_sync() {
+    let sidecar = MockServer::start().await;
+    let (app, client, member_id) = app(&sidecar).await;
+    let (other_client, other_member_id) = member(&app, "other-bpce-member").await;
+
+    // 1. Clean sync with an empty PEL transaction history: no warnings.
+    let initial = json!({
+        "accounts": [
+            account("1", "CURRENT_ACCOUNT", "1000", json!({ "name": "Compte Courant" })),
+            account("2", "LIVRET_A", "3000", json!({ "name": "Livret A" })),
+            account("3", "PEL", "4000", json!({ "name": "Mon PEL", "transactions": [] })),
+            account("4", "LOAN", "-5000", json!({ "name": "Pret Perso", "transactions": [] })),
+        ],
+        "unsupported": [],
+        "unavailable": [],
+        "partial": [],
+    });
+    let first = sync_with(&sidecar, &app, &client, member_id, initial).await;
+    assert_eq!(first["syncStatus"], "SUCCESS", "{first}");
+    assert!(
+        first.get("warnings").is_none(),
+        "clean sync with empty history must not emit warnings: {first}"
+    );
+
+    // 2. Partial sync: PEL balance updated without transactions, loan balance updated without
+    // loan details, Livret A unavailable, new PER unavailable, and an unsupported contract
+    // also in unavailable (must not be duplicated).
+    app.clock.advance(Duration::from_secs(60));
+    sidecar.reset().await;
+    let partial_snapshot = json!({
+        "accounts": [
+            account("1", "CURRENT_ACCOUNT", "1100", json!({ "name": "Compte Courant" })),
+            account("3", "PEL", "4200", json!({ "name": "Mon PEL", "transactions": [] })),
+            account("4", "LOAN", "-4800", json!({ "name": "Pret Perso", "transactions": [] })),
+        ],
+        "unsupported": [
+            { "externalId": "88", "familyCode": "4", "subFamilyCode": "05" }
+        ],
+        "unavailable": [
+            { "externalId": "2", "kind": "LIVRET_A", "code": "UPSTREAM_UNAVAILABLE" },
+            { "externalId": "99", "kind": "PER", "code": "UPSTREAM_FORMAT_CHANGED" },
+            { "externalId": "88", "kind": "ASSURANCE_VIE", "code": "UPSTREAM_FORMAT_CHANGED" },
+        ],
+        "partial": [
+            { "externalId": "3", "kind": "PEL", "scope": "TRANSACTIONS", "code": "UPSTREAM_UNAVAILABLE" },
+            { "externalId": "4", "kind": "LOAN", "scope": "LOAN_DETAILS", "code": "UPSTREAM_UNAVAILABLE" },
+        ],
+    });
+    let second = sync_with(&sidecar, &app, &client, member_id, partial_snapshot).await;
+    assert_eq!(second["syncStatus"], "SUCCESS", "{second}");
+
+    let warnings = second["warnings"]
+        .as_array()
+        .expect("partial sync must expose warnings");
+    assert_eq!(warnings.len(), 4, "{second}");
+    assert_eq!(warnings[0]["scope"], "ACCOUNT_UNAVAILABLE");
+    assert_eq!(warnings[0]["accountKind"], "LIVRET_A");
+    assert_eq!(warnings[0]["accountName"], "Livret A");
+    assert!(warnings[0].get("lastSyncedAt").is_some());
+    assert!(warnings[0].get("externalId").is_none());
+
+    assert_eq!(warnings[1]["scope"], "ACCOUNT_UNAVAILABLE");
+    assert_eq!(warnings[1]["accountKind"], "PER");
+    assert!(warnings[1].get("accountName").is_none());
+    assert!(warnings[1].get("externalId").is_none());
+
+    assert_eq!(warnings[2]["scope"], "TRANSACTIONS_UNAVAILABLE");
+    assert_eq!(warnings[2]["accountKind"], "PEL");
+    assert_eq!(warnings[2]["accountName"], "Mon PEL");
+    assert!(warnings[2].get("externalId").is_none());
+
+    assert_eq!(warnings[3]["scope"], "LOAN_DETAILS_UNAVAILABLE");
+    assert_eq!(warnings[3]["accountKind"], "LOAN");
+    assert_eq!(warnings[3]["accountName"], "Pret Perso");
+    assert!(warnings[3].get("externalId").is_none());
+
+    // PEL and loan balances were still updated despite their partial feeds failing.
+    let pel_balance: rust_decimal::Decimal = picsou::db::query_scalar(
+        "SELECT current_balance FROM account WHERE member_id = $1 AND external_account_id = 'ce_3'",
+    )
+    .bind(member_id)
+    .fetch_one(&app.state.db)
+    .await
+    .unwrap();
+    assert_eq!(pel_balance, d("4200"));
+
+    let loan_balance: rust_decimal::Decimal = picsou::db::query_scalar(
+        "SELECT current_balance FROM account WHERE member_id = $1 AND external_account_id = 'ce_4'",
+    )
+    .bind(member_id)
+    .fetch_one(&app.state.db)
+    .await
+    .unwrap();
+    assert_eq!(loan_balance, d("4800"));
+
+    // Member isolation: another member's status resolves only their own accounts, never leaking
+    // member 1's "Livret A" (externalId "2" -> "ce_2") name or lastSyncedAt.
+    sidecar.reset().await;
+    let other_snapshot = json!({
+        "accounts": [
+            account("10", "CURRENT_ACCOUNT", "500", json!({ "name": "Other Checking" })),
+        ],
+        "unsupported": [],
+        "unavailable": [
+            { "externalId": "2", "kind": "LIVRET_A", "code": "UPSTREAM_UNAVAILABLE" },
+        ],
+        "partial": [],
+    });
+    let other_status =
+        sync_with(&sidecar, &app, &other_client, other_member_id, other_snapshot).await;
+    assert_eq!(other_status["syncStatus"], "SUCCESS", "{other_status}");
+    let other_warnings = other_status["warnings"]
+        .as_array()
+        .expect("other member warning");
+    assert_eq!(other_warnings.len(), 1, "{other_status}");
+    assert_eq!(other_warnings[0]["scope"], "ACCOUNT_UNAVAILABLE");
+    assert_eq!(other_warnings[0]["accountKind"], "LIVRET_A");
+    assert!(
+        other_warnings[0].get("accountName").is_none(),
+        "must not leak another member's account name: {other_status}"
+    );
+    assert!(
+        other_warnings[0].get("lastSyncedAt").is_none(),
+        "must not leak another member's lastSyncedAt: {other_status}"
+    );
+
+    // 3. Subsequent clean sync clears persisted warnings.
+    app.clock.advance(Duration::from_secs(60));
+    sidecar.reset().await;
+    let clean_again = json!({
+        "accounts": [
+            account("1", "CURRENT_ACCOUNT", "1100", json!({ "name": "Compte Courant" })),
+            account("2", "LIVRET_A", "3050", json!({ "name": "Livret A" })),
+            account("3", "PEL", "4200", json!({ "name": "Mon PEL", "transactions": [] })),
+            account("4", "LOAN", "-4800", json!({ "name": "Pret Perso", "transactions": [] })),
+        ],
+        "unsupported": [],
+        "unavailable": [],
+        "partial": [],
+    });
+    let third = sync_with(&sidecar, &app, &client, member_id, clean_again).await;
+    assert_eq!(third["syncStatus"], "SUCCESS", "{third}");
+    assert!(
+        third.get("warnings").is_none(),
+        "clean sync must clear persisted warnings: {third}"
+    );
+}

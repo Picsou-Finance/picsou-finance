@@ -33,6 +33,7 @@ use super::sidecar::{
 use crate::AppState;
 use crate::error::AppResult;
 use crate::http::rate_limit::Policy;
+use crate::ledger::accounts;
 use crate::ledger::members;
 use crate::ledger::sidecar::{SidecarBank, SidecarErrorCode, SourceSyncResult};
 use crate::ledger::sync_values;
@@ -456,7 +457,7 @@ pub async fn queue_sync(
     member_id: i64,
 ) -> AppResult<StatusResponse> {
     let session = bank.template().queue(state, member_id, false).await?;
-    Ok(status_of(state, bank, &session))
+    status_of(state, bank, &session).await
 }
 
 pub async fn get_status(
@@ -464,9 +465,10 @@ pub async fn get_status(
     bank: &Bank,
     member_id: i64,
 ) -> AppResult<StatusResponse> {
-    Ok(session::find(&state.db, bank.codes, member_id)
-        .await?
-        .map_or_else(StatusResponse::inactive, |s| status_of(state, bank, &s)))
+    match session::find(&state.db, bank.codes, member_id).await? {
+        Some(session) => status_of(state, bank, &session).await,
+        None => Ok(StatusResponse::inactive()),
+    }
 }
 
 /// Deletes the stored session (the bank session itself is not revoked) and cancels any login in
@@ -580,6 +582,94 @@ fn parse_unsupported(bank: &Bank, json: Option<&str>) -> Vec<UnsupportedContract
     }
 }
 
+/// Which part of a BPCE account could not be read on the last successful sync.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum PartialImportScope {
+    /// The account was left out of the snapshot (balance and transactions not refreshed).
+    AccountUnavailable,
+    /// Balance and name were imported from the synthesis, but the transaction feed failed.
+    TransactionsUnavailable,
+    /// Balance and name were imported from the synthesis, but loan terms/details failed.
+    LoanDetailsUnavailable,
+}
+
+/// Stored in `sidecar_session.skipped_accounts`: carries the prefixed external id only to resolve
+/// the member's own account name and last sync time on status reads; never exposed to the UI.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct StoredPartialImport {
+    pub external_id: String,
+    pub scope: PartialImportScope,
+    pub account_kind: String,
+    pub code: String,
+}
+
+/// One partial-import warning shown in the Sync tab, never carrying raw bank identifiers.
+#[serde_with::skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PartialImportWarning {
+    pub scope: PartialImportScope,
+    pub account_kind: String,
+    pub code: String,
+    pub account_name: Option<String>,
+    pub last_synced_at: Option<DateTime<Utc>>,
+}
+
+/// Allowlisted BPCE account kind for warning display, never free bank text.
+pub(crate) fn normalize_account_kind(raw: Option<&str>) -> String {
+    match raw.map(str::trim) {
+        Some(
+            kind @ ("SAVINGS" | "TERM_DEPOSIT" | "COOPERATIVE_SHARES" | "LIVRET_A"
+            | "LIVRET_JEUNE" | "LEP" | "LDDS" | "PEL" | "PER" | "ASSURANCE_VIE" | "LOAN"
+            | "CARD"),
+        ) => kind.to_owned(),
+        _ => "OTHER".to_owned(),
+    }
+}
+
+/// Allowlisted short uppercase failure code for warning metadata, never free text.
+pub(crate) fn normalize_warning_code(raw: Option<&str>) -> String {
+    let Some(cleaned) = sync_values::clean(raw) else {
+        return "UNKNOWN".to_owned();
+    };
+    let valid = (1..=48).contains(&cleaned.len())
+        && cleaned
+            .bytes()
+            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_');
+    if valid { cleaned } else { "UNKNOWN".to_owned() }
+}
+
+fn serialize_partial_imports(entries: &[StoredPartialImport]) -> String {
+    serde_json::to_string(entries).expect("partial imports serialize")
+}
+
+fn parse_partial_imports(bank: &Bank, json: Option<&str>) -> Vec<StoredPartialImport> {
+    let Some(json) = json.filter(|j| !j.trim().is_empty()) else {
+        return Vec::new();
+    };
+    match serde_json::from_str::<Option<Vec<StoredPartialImport>>>(json) {
+        Ok(stored) => stored
+            .unwrap_or_default()
+            .into_iter()
+            .map(|entry| StoredPartialImport {
+                external_id: entry.external_id,
+                scope: entry.scope,
+                account_kind: normalize_account_kind(Some(&entry.account_kind)),
+                code: normalize_warning_code(Some(&entry.code)),
+            })
+            .collect(),
+        Err(_) => {
+            tracing::warn!(
+                "Stored {} partial-import warning list is unreadable",
+                bank.provider()
+            );
+            Vec::new()
+        }
+    }
+}
+
 /// SessionStatusResponse of the BPCE banks.
 #[serde_with::skip_serializing_none]
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -595,6 +685,9 @@ pub struct StatusResponse {
     /// An identifier is remembered: a reconnect can send a blank one. Never the value itself.
     pub remembered: bool,
     pub unsupported_count: usize,
+    /// Partial-import warnings from the last successful sync (omitted when empty).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<PartialImportWarning>,
 }
 
 impl StatusResponse {
@@ -609,13 +702,35 @@ impl StatusResponse {
             unsupported: Vec::new(),
             remembered: false,
             unsupported_count: 0,
+            warnings: Vec::new(),
         }
     }
 }
 
-fn status_of(state: &AppState, bank: &Bank, session: &SidecarSession) -> StatusResponse {
+async fn status_of(
+    state: &AppState,
+    bank: &Bank,
+    session: &SidecarSession,
+) -> AppResult<StatusResponse> {
     let unsupported = parse_unsupported(bank, session.unsupported_contracts.as_deref());
-    StatusResponse {
+    let stored_warnings = parse_partial_imports(bank, session.skipped_accounts.as_deref());
+    let mut warnings = Vec::with_capacity(stored_warnings.len());
+    for entry in stored_warnings {
+        let account = accounts::find_by_external_id_and_member(
+            &state.db,
+            &entry.external_id,
+            session.member_id,
+        )
+        .await?;
+        warnings.push(PartialImportWarning {
+            scope: entry.scope,
+            account_kind: entry.account_kind,
+            code: entry.code,
+            account_name: account.as_ref().map(|a| a.name.clone()),
+            last_synced_at: account.and_then(|a| a.last_synced_at),
+        });
+    }
+    Ok(StatusResponse {
         is_active: session.active,
         sync_status: session.sync_status,
         last_sync_started_at: session.last_sync_started_at,
@@ -628,7 +743,8 @@ fn status_of(state: &AppState, bank: &Bank, session: &SidecarSession) -> StatusR
             .encrypted_credentials
             .as_deref()
             .is_some_and(|c| read_customer_id(state, bank, c).is_some()),
-    }
+        warnings,
+    })
 }
 
 /// The identifier of the last successful login, the region it was used at, and the ciphertext
@@ -797,6 +913,8 @@ impl SyncStrategy for Strategy {
         )
         .await?;
         session.unsupported_contracts = Some(serialize_unsupported(&fetched.snapshot.unsupported));
+        session.skipped_accounts = (!fetched.snapshot.partial_imports.is_empty())
+            .then(|| serialize_partial_imports(&fetched.snapshot.partial_imports));
         Ok(())
     }
 

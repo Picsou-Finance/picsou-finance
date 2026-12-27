@@ -8,7 +8,10 @@ use rust_decimal::Decimal;
 use serde::{Deserialize, Deserializer};
 
 use super::per::{self, PerDetails};
-use super::{Bank, UnsupportedContract};
+use super::{
+    Bank, PartialImportScope, StoredPartialImport, UnsupportedContract, normalize_account_kind,
+    normalize_warning_code,
+};
 use crate::AppState;
 use crate::connectors::sidecar::SyncError;
 use crate::connectors::sidecar::template::error;
@@ -20,6 +23,7 @@ use crate::ledger::sync_values::{clean, limit};
 /// Same width the other identified-transaction connectors use for the external id.
 const MAX_EXTERNAL_ID_LENGTH: usize = 100;
 const MAX_UNSUPPORTED: usize = 100;
+const MAX_PARTIAL_IMPORTS: usize = 100;
 /// The smallest amount that rounds to 10^12 at 8 places, one digit past NUMERIC(20, 8).
 const DEBT_AMOUNT_BOUND: &str = "999999999999.999999995";
 
@@ -28,6 +32,25 @@ const DEBT_AMOUNT_BOUND: &str = "999999999999.999999995";
 pub struct AccountsSnapshot {
     accounts: Option<Vec<AccountData>>,
     unsupported: Option<Vec<Unsupported>>,
+    unavailable: Option<Vec<UnavailableItem>>,
+    partial: Option<Vec<PartialItem>>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct UnavailableItem {
+    external_id: Option<String>,
+    kind: Option<String>,
+    code: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct PartialItem {
+    external_id: Option<String>,
+    kind: Option<String>,
+    scope: Option<String>,
+    code: Option<String>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -116,6 +139,7 @@ fn scalar_text<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Stri
 pub struct PreparedSnapshot {
     pub accounts: Vec<PreparedAccount>,
     pub unsupported: Vec<UnsupportedContract>,
+    pub partial_imports: Vec<StoredPartialImport>,
 }
 
 pub struct PreparedAccount {
@@ -249,6 +273,7 @@ pub async fn snapshot(
 
     let raw_unsupported = fetched.unsupported.unwrap_or_default();
     let mut unsupported = Vec::with_capacity(raw_unsupported.len());
+    let mut unsupported_ids: HashSet<String> = HashSet::new();
     for item in raw_unsupported {
         if clean(item.external_id.as_deref()).is_none()
             || clean(item.family_code.as_deref()).is_none()
@@ -256,15 +281,73 @@ pub async fn snapshot(
         {
             return Err(invalid(bank, "an invalid unsupported contract list"));
         }
+        if let Ok(prefixed_id) = prefixed(bank, item.external_id.as_deref(), "") {
+            unsupported_ids.insert(prefixed_id);
+        }
         unsupported.push(UnsupportedContract::bounded(
             item.external_id.as_deref(),
             item.family_code.as_deref(),
             item.sub_family_code.as_deref(),
         ));
     }
+
+    let mut partial_imports = Vec::new();
+    let mut seen_warnings: HashSet<(String, PartialImportScope)> = HashSet::new();
+    for item in fetched.unavailable.unwrap_or_default() {
+        let external_id = prefixed(
+            bank,
+            item.external_id.as_deref(),
+            "an invalid unavailable account list",
+        )?;
+        // Insurer contracts already listed in `unsupported` are not double-reported here.
+        if unsupported_ids.contains(&external_id) {
+            continue;
+        }
+        if !seen_warnings.insert((external_id.clone(), PartialImportScope::AccountUnavailable)) {
+            continue;
+        }
+        if partial_imports.len() >= MAX_PARTIAL_IMPORTS {
+            return Err(invalid(bank, "an invalid unavailable account list"));
+        }
+        partial_imports.push(StoredPartialImport {
+            external_id,
+            scope: PartialImportScope::AccountUnavailable,
+            account_kind: normalize_account_kind(item.kind.as_deref()),
+            code: normalize_warning_code(item.code.as_deref()),
+        });
+    }
+    for item in fetched.partial.unwrap_or_default() {
+        let external_id = prefixed(
+            bank,
+            item.external_id.as_deref(),
+            "an invalid partial import list",
+        )?;
+        if unsupported_ids.contains(&external_id) {
+            continue;
+        }
+        let scope = match item.scope.as_deref() {
+            Some("TRANSACTIONS") => PartialImportScope::TransactionsUnavailable,
+            Some("LOAN_DETAILS") => PartialImportScope::LoanDetailsUnavailable,
+            _ => return Err(invalid(bank, "an invalid partial import list")),
+        };
+        if !seen_warnings.insert((external_id.clone(), scope)) {
+            continue;
+        }
+        if partial_imports.len() >= MAX_PARTIAL_IMPORTS {
+            return Err(invalid(bank, "an invalid partial import list"));
+        }
+        partial_imports.push(StoredPartialImport {
+            external_id,
+            scope,
+            account_kind: normalize_account_kind(item.kind.as_deref()),
+            code: normalize_warning_code(item.code.as_deref()),
+        });
+    }
+
     Ok(PreparedSnapshot {
         accounts,
         unsupported,
+        partial_imports,
     })
 }
 
