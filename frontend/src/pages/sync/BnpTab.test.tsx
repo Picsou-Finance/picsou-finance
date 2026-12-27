@@ -219,6 +219,23 @@ describe('BnpTab', () => {
     expect(screen.queryByText(/raw upstream detail/)).toBeNull()
   })
 
+  it('shows an error when the sign-in window has no page to show', async () => {
+    apiGet.mockImplementation((url: string) => {
+      if (url === '/bnp/status') return Promise.resolve({ data: { ...DISCONNECTED, webviewLoginSupported: true } })
+      if (url === '/bnp/webview/status/wv-bnp-down') {
+        return Promise.resolve({ data: { status: 'FAILED', errorCode: 'UPSTREAM_UNAVAILABLE' } })
+      }
+      return Promise.reject(new Error(`unexpected ${url}`))
+    })
+    apiPost.mockResolvedValue({ data: { processId: 'wv-bnp-down', status: 'WAITING_LOGIN' } })
+
+    renderTab()
+    fireEvent.click(await screen.findByRole('button', { name: /sync\.bnp\.webview\.connect/ }))
+
+    expect(await screen.findByText('sync.bnp.errors.serverError', {}, { timeout: 5000 })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /sync\.bnp\.webview\.connect/ })).toBeEnabled()
+  })
+
   it('syncs and disconnects an active session, only after a confirmation', async () => {
     apiGet.mockResolvedValue({ data: { ...ACTIVE, syncStatus: 'SUCCESS', lastSyncCompletedAt: '2026-11-06T12:00:00Z' } })
     apiPost.mockResolvedValue({ data: ACTIVE })
