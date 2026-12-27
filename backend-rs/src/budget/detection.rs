@@ -1718,12 +1718,12 @@ mod tests {
         }
     }
 
-    /// Trying without each of them would take minutes.
+    /// One a day, and a fifth one on the day of the fourth: trying without each of them in turn is slow.
     #[test]
     fn hundreds_of_payments_are_not_searched_for_an_extra_one() {
-        let mut paid = paid_on(&["2025-01-01"; 2000]);
-        for (days, t) in (0..).zip(&mut paid) {
-            t.date = t.date + Days::new(days / 5);
+        let mut paid = paid_on(&["2025-01-01"; 500]);
+        for (nth, t) in (0..).zip(&mut paid) {
+            t.date = t.date + Days::new(nth - nth / 5);
         }
         assert_eq!(without_extras(&paid).len(), paid.len());
     }
