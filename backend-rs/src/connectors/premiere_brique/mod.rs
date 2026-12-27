@@ -24,6 +24,7 @@ use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 
 pub use names::display_name;
+pub(crate) use sync::project_key;
 
 /// The ticker of the loans account's line for a loan, from its product and project key: the
 /// same function writes the line.

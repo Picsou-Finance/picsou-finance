@@ -225,7 +225,7 @@ where
 /// wallet's labels carry emoji the loans' names do not; this drops them (and any variation
 /// selector). Composed first (NFC), so an accent written as a combining mark is not dropped
 /// from one name and kept in the other, as the sidecar's own key does.
-pub(super) fn project_key(name: &str) -> String {
+pub(crate) fn project_key(name: &str) -> String {
     name.nfc()
         .filter(|c| c.is_alphanumeric() || c.is_whitespace())
         .flat_map(char::to_lowercase)

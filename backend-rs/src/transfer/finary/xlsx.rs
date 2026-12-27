@@ -1,5 +1,6 @@
 //! The part of Apache POI's XSSF reader the Finary import relies on: sheets by name (case
-//! insensitive, as Workbook.getSheet), rows by index and each cell's POI type.
+//! insensitive, as Workbook.getSheet), rows by index and each cell's POI type. La Première
+//! Brique's exports (`native_sidecars::premiere_brique`) are read with it too.
 
 use std::collections::{BTreeMap, HashMap};
 use std::io::{Cursor, Read};
@@ -42,6 +43,11 @@ impl Sheet {
     pub fn row(&self, index: u32) -> Option<&BTreeMap<u32, Cell>> {
         self.rows.get(&index)
     }
+
+    /// The rows the sheet has, in order.
+    pub fn rows(&self) -> impl Iterator<Item = &BTreeMap<u32, Cell>> {
+        self.rows.values()
+    }
 }
 
 pub struct Workbook {
@@ -55,6 +61,14 @@ impl Workbook {
             .iter()
             .find(|(n, _)| super::java_equals_ignore_case(n, name))
             .map(|(_, s)| s)
+    }
+
+    /// The workbook's only sheet, None when it has several.
+    pub fn only_sheet(&self) -> Option<&Sheet> {
+        match self.sheets.as_slice() {
+            [(_, sheet)] => Some(sheet),
+            _ => None,
+        }
     }
 }
 

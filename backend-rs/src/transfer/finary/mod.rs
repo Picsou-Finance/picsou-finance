@@ -6,7 +6,7 @@ mod java_double;
 mod matcher;
 mod parse;
 mod persist;
-mod xlsx;
+pub(crate) mod xlsx;
 
 use std::collections::HashMap;
 use std::time::Duration;
