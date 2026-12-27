@@ -11,8 +11,8 @@ use serde_json::{Value, json};
 use wiremock::MockServer;
 
 use super::support::{
-    admin, answer, app_with_sidecar, balances, check_kept_by_hand, d, fail, n, seed_relabelled,
-    session_of, settle, store_session,
+    admin, answer, app_with_sidecar, balances, check_kept_by_hand, d, fail, member, n,
+    seed_relabelled, session_of, settle, store_session,
 };
 
 const URL: &str = "PREMIERE_BRIQUE_AUTH_URL";
@@ -1462,6 +1462,273 @@ async fn a_disconnect_during_the_sign_in_is_not_undone_by_it() {
 
     assert_eq!(disconnected.status, 204);
     assert_ne!(signed_in.status, 200, "{}", signed_in.text());
+    assert!(session_of(&app, BANK, member_id).await.is_none());
+}
+
+/// Picsou Desktop, its bridge stubbed: the window `w1` opens and closes.
+async fn desktop(bridge: &MockServer) -> TestApp {
+    answer(
+        bridge,
+        "/webview/start",
+        json!({ "processId": "w1", "status": "WAITING_LOGIN" }),
+    )
+    .await;
+    answer(bridge, "/webview/cancel/w1", json!({ "cancelled": true })).await;
+    TestApp::builder()
+        .with_admin()
+        .env("PICSOU_DESKTOP", "true")
+        .env(URL, bridge.uri())
+        .spawn()
+        .await
+}
+
+/// What the bridge says of the window from now on.
+async fn window_says(bridge: &MockServer, status: Value) {
+    wiremock::Mock::given(wiremock::matchers::method("GET"))
+        .and(wiremock::matchers::path("/webview/status/w1"))
+        .respond_with(wiremock::ResponseTemplate::new(200).set_body_json(status))
+        .up_to_n_times(1)
+        .mount(bridge)
+        .await;
+}
+
+async fn closings(bridge: &MockServer) -> usize {
+    let requests = bridge.received_requests().await.unwrap();
+    requests
+        .iter()
+        .filter(|r| r.url.path() == "/webview/cancel/w1")
+        .count()
+}
+
+#[tokio::test]
+async fn the_sign_in_window_exists_on_picsou_desktop_only() {
+    let sidecar = MockServer::start().await;
+    let app = app_with_sidecar(URL, &sidecar).await;
+    let (client, _) = admin(&app).await;
+
+    let status: Value = client.get(&format!("{BASE}/status")).send().await.json();
+    assert!(status.get("webviewLoginSupported").is_none(), "{status}");
+    for refused in [
+        client.post(&format!("{BASE}/webview/start")).send().await,
+        client
+            .get(&format!("{BASE}/webview/status/w1"))
+            .send()
+            .await,
+        client
+            .post(&format!("{BASE}/webview/cancel/w1"))
+            .send()
+            .await,
+    ] {
+        assert_eq!(refused.status, 404, "{}", refused.text());
+    }
+    assert!(sidecar.received_requests().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_sign_in_window_stores_its_session_and_queues_the_import_for_its_member_only() {
+    let bridge = MockServer::start().await;
+    let app = desktop(&bridge).await;
+    answer(
+        &bridge,
+        "/portfolio",
+        snapshot(
+            vec![loan("L1", "Projet Alpha", "1000", "750")],
+            "0",
+            Some(vec![]),
+        ),
+    )
+    .await;
+    let (client, member_id) = admin(&app).await;
+    let (other, other_id) = member(&app, "other").await;
+    let status_url = format!("{BASE}/webview/status/w1");
+    let status: Value = client.get(&format!("{BASE}/status")).send().await.json();
+    assert_eq!(status["webviewLoginSupported"], true, "{status}");
+
+    let started = client.post(&format!("{BASE}/webview/start")).send().await;
+    assert_eq!(started.status, 200, "{}", started.text());
+    assert_eq!(
+        started.json(),
+        json!({ "processId": "w1", "status": "WAITING_LOGIN" })
+    );
+    window_says(&bridge, json!({ "status": "WAITING_LOGIN" })).await;
+    let waiting: Value = client.get(&status_url).send().await.json();
+    assert_eq!(waiting, json!({ "status": "WAITING_LOGIN" }));
+
+    // Another member neither reads nor closes the window, nor takes its session.
+    window_says(
+        &bridge,
+        json!({ "status": "DONE", "sessionState": "{\"cookies\":[\"window\"]}" }),
+    )
+    .await;
+    let foreign = other.get(&status_url).send().await;
+    assert_eq!(
+        foreign.json()["code"],
+        "SESSION_EXPIRED",
+        "{}",
+        foreign.text()
+    );
+    let foreign: Value = other
+        .post(&format!("{BASE}/webview/cancel/w1"))
+        .send()
+        .await
+        .json();
+    assert_eq!(foreign, json!({ "cancelled": false }));
+    assert_eq!(closings(&bridge).await, 0);
+
+    let done: Value = client.get(&status_url).send().await.json();
+    assert_eq!(done["status"], "SYNCING", "{done}");
+    assert_eq!(done["session"]["isActive"], true);
+    assert_eq!(done["session"]["webviewLoginSupported"], true);
+    assert!(done.get("sessionState").is_none());
+    settle(&app).await;
+    let status: Value = client.get(&format!("{BASE}/status")).send().await.json();
+    assert_eq!(status["syncStatus"], "SUCCESS", "{status}");
+    assert_eq!(account(&app, LOANS).await.unwrap().3, d("750"));
+    assert!(session_of(&app, BANK, member_id).await.is_some());
+    assert!(session_of(&app, BANK, other_id).await.is_none());
+    // The first import read the session the window opened.
+    let requests = bridge.received_requests().await.unwrap();
+    let read = requests
+        .iter()
+        .find(|r| r.url.path() == "/portfolio")
+        .unwrap();
+    let read: Value = read.body_json().unwrap();
+    assert_eq!(read["sessionState"], "{\"cookies\":[\"window\"]}");
+}
+
+#[tokio::test]
+async fn a_window_that_fails_or_closes_leaves_the_stored_session_alone() {
+    let bridge = MockServer::start().await;
+    let app = desktop(&bridge).await;
+    let (client, member_id) = admin(&app).await;
+    store_session(&app, BANK, member_id, "state-1").await;
+    let status_url = format!("{BASE}/webview/status/w1");
+    for (said, expected) in [
+        (
+            json!({ "status": "FAILED", "errorCode": "CAPTCHA_BLOCKED" }),
+            json!({ "status": "FAILED", "errorCode": "CAPTCHA_BLOCKED" }),
+        ),
+        (
+            json!({ "status": "FAILED", "errorCode": "SOMETHING_ELSE" }),
+            json!({ "status": "FAILED", "errorCode": "UPSTREAM_UNAVAILABLE" }),
+        ),
+        (
+            json!({ "status": "CANCELLED" }),
+            json!({ "status": "CANCELLED" }),
+        ),
+    ] {
+        client.post(&format!("{BASE}/webview/start")).send().await;
+        window_says(&bridge, said).await;
+        let ended: Value = client.get(&status_url).send().await.json();
+        assert_eq!(ended, expected);
+        // The attempt is over: nothing more is asked of the bridge.
+        let again = client.get(&status_url).send().await;
+        assert_eq!(again.json()["code"], "SESSION_EXPIRED", "{}", again.text());
+    }
+    // One that says it is done without a session.
+    client.post(&format!("{BASE}/webview/start")).send().await;
+    window_says(&bridge, json!({ "status": "DONE", "sessionState": " " })).await;
+    let empty = client.get(&status_url).send().await;
+    assert_eq!(empty.json()["code"], "INVALID_DATA", "{}", empty.text());
+
+    let session = session_of(&app, BANK, member_id).await.unwrap();
+    assert_eq!(
+        app.state.crypto.decrypt(&session.session_state).unwrap(),
+        "state-1"
+    );
+}
+
+#[tokio::test]
+async fn cancelling_or_disconnecting_closes_the_window_and_stores_nothing() {
+    let bridge = MockServer::start().await;
+    let app = desktop(&bridge).await;
+    let (client, member_id) = admin(&app).await;
+    let status_url = format!("{BASE}/webview/status/w1");
+
+    client.post(&format!("{BASE}/webview/start")).send().await;
+    let cancelled: Value = client
+        .post(&format!("{BASE}/webview/cancel/w1"))
+        .send()
+        .await
+        .json();
+    assert_eq!(cancelled, json!({ "cancelled": true }));
+    assert_eq!(closings(&bridge).await, 1);
+
+    client.post(&format!("{BASE}/webview/start")).send().await;
+    let disconnected = client.delete(&format!("{BASE}/session")).send().await;
+    assert_eq!(disconnected.status, 204, "{}", disconnected.text());
+    assert_eq!(closings(&bridge).await, 2);
+
+    window_says(
+        &bridge,
+        json!({ "status": "DONE", "sessionState": "{\"cookies\":[]}" }),
+    )
+    .await;
+    let late = client.get(&status_url).send().await;
+    assert_eq!(late.json()["code"], "SESSION_EXPIRED", "{}", late.text());
+    assert!(session_of(&app, BANK, member_id).await.is_none());
+}
+
+/// The window opens while the member disconnects: they must not be left signing in for nothing.
+#[tokio::test]
+async fn a_disconnect_while_the_window_opens_closes_it() {
+    let bridge = MockServer::start().await;
+    let app = desktop(&bridge).await;
+    let (client, member_id) = admin(&app).await;
+    let reached = std::sync::Arc::new(tokio::sync::Notify::new());
+    wiremock::Mock::given(wiremock::matchers::path("/webview/start"))
+        .respond_with(super::support::DelayedNotify {
+            in_flight: reached.clone(),
+            delay: std::time::Duration::from_secs(1),
+            body: json!({ "processId": "w1", "status": "WAITING_LOGIN" }),
+        })
+        .with_priority(1)
+        .mount(&bridge)
+        .await;
+
+    let start_url = format!("{BASE}/webview/start");
+    let (started, disconnected) = tokio::join!(client.post(&start_url).send(), async {
+        reached.notified().await;
+        client.delete(&format!("{BASE}/session")).send().await
+    });
+
+    assert_eq!(disconnected.status, 204);
+    assert_eq!(
+        started.json()["code"],
+        "SESSION_EXPIRED",
+        "{}",
+        started.text()
+    );
+    assert_eq!(closings(&bridge).await, 1);
+    assert!(session_of(&app, BANK, member_id).await.is_none());
+}
+
+/// The bridge says the window signed in while the member disconnects: the poll that carries the
+/// session back must not store it.
+#[tokio::test]
+async fn a_disconnect_while_the_window_signs_in_is_not_undone_by_it() {
+    let bridge = MockServer::start().await;
+    let app = desktop(&bridge).await;
+    let (client, member_id) = admin(&app).await;
+    let reached = std::sync::Arc::new(tokio::sync::Notify::new());
+    wiremock::Mock::given(wiremock::matchers::path("/webview/status/w1"))
+        .respond_with(super::support::DelayedNotify {
+            in_flight: reached.clone(),
+            delay: std::time::Duration::from_secs(1),
+            body: json!({ "status": "DONE", "sessionState": "{\"cookies\":[]}" }),
+        })
+        .mount(&bridge)
+        .await;
+
+    client.post(&format!("{BASE}/webview/start")).send().await;
+    let status_url = format!("{BASE}/webview/status/w1");
+    let (polled, disconnected) = tokio::join!(client.get(&status_url).send(), async {
+        reached.notified().await;
+        client.delete(&format!("{BASE}/session")).send().await
+    });
+
+    assert_eq!(disconnected.status, 204);
+    assert_eq!(polled.json(), json!({ "status": "CANCELLED" }));
     assert!(session_of(&app, BANK, member_id).await.is_none());
 }
 

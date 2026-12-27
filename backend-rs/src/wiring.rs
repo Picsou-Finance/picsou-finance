@@ -744,7 +744,19 @@ impl ConnectionRemoval for SyncConnectionRemoval {
                 // A sign-in still waiting on the sidecar must not bring the connection back: the
                 // member lock orders this removal with the sign-in's own check and insert.
                 crate::ledger::members::lock_or_throw(&mut *conn, member_id).await?;
-                delete_sidecar(&state, &mut *conn, SidecarBank::PremiereBrique, member_id).await?
+                let removed =
+                    delete_sidecar(&state, &mut *conn, SidecarBank::PremiereBrique, member_id)
+                        .await?;
+                let state = state.clone();
+                return Ok(RemovedConnection {
+                    removed,
+                    after_commit: Some(Box::new(move || {
+                        let windows = connectors::premiere_brique::forget_member(&state, member_id);
+                        tokio::spawn(async move {
+                            connectors::premiere_brique::close_windows(&state, windows).await;
+                        });
+                    })),
+                });
             }
             K::SocieteGenerale => {
                 debug_assert!(lock.covers(K::SocieteGenerale));

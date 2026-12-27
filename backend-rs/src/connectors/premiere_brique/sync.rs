@@ -13,6 +13,7 @@ use unicode_normalization::UnicodeNormalization;
 
 use crate::AppState;
 use crate::connectors::sidecar::portfolio::{self as portfolio_write, PortfolioAccount};
+use crate::connectors::sidecar::removals::SignIn;
 use crate::connectors::sidecar::session;
 use crate::connectors::sidecar::template::error;
 use crate::connectors::sidecar::{
@@ -34,10 +35,10 @@ use crate::ledger::{holdings, members, providers, reconstruct, snapshots};
 use super::history;
 use super::loans::{self, LoanData};
 use super::portfolio;
-
 use super::wallet::{self, Instalment, WalletOperation};
+use super::webview;
 
-const BANK: SidecarBank = SidecarBank::PremiereBrique;
+pub(super) const BANK: SidecarBank = SidecarBank::PremiereBrique;
 pub const PROVIDER: &str = providers::PREMIERE_BRIQUE;
 // Every account this connector writes has an external id starting with "premiere_brique_", which
 // is how `accounts::connection` traces an account back to its connection.
@@ -59,7 +60,7 @@ const AUTH_TIMEOUT: Duration = Duration::from_secs(120);
 const PORTFOLIO_TIMEOUT: Duration = Duration::from_secs(300);
 const NO_SESSION: &str = "La Première Brique opened no session";
 
-fn client(state: &AppState) -> SidecarClient {
+pub(super) fn client(state: &AppState) -> SidecarClient {
     SidecarClient::new(state, BANK, SidecarErrorCode::SessionExpired)
 }
 
@@ -79,7 +80,7 @@ pub async fn authenticate(
     password: &str,
     member_id: i64,
 ) -> AppResult<SessionStatusResponse> {
-    let sign_in = template().sign_in(state, member_id);
+    let sign_in = sign_in(state, member_id);
     let result: crate::connectors::sidecar::SidecarInitiate = client(state)
         .post(
             "/initiate",
@@ -89,20 +90,46 @@ pub async fn authenticate(
             Some(SidecarErrorCode::InvalidCredentials),
         )
         .await?;
-    let plain_state = result
-        .session_state
-        .filter(|s| !s.trim().is_empty() && !result.mfa_required)
+    let plain_state = result.session_state.filter(|_| !result.mfa_required);
+    store_session(state, sign_in, plain_state, member_id).await
+}
+
+/// Marks where a sign-in starts, for [`store_session`].
+pub(super) fn sign_in(state: &AppState, member_id: i64) -> SignIn {
+    template().sign_in(state, member_id)
+}
+
+/// Refuses a sign-in whose connection was removed since it started.
+pub(super) fn refuse_if_removed(
+    state: &AppState,
+    sign_in: SignIn,
+    member_id: i64,
+) -> AppResult<()> {
+    let removals = &state.connectors.removals;
+    if !removals.removed_since(sign_in, BANK.as_str(), member_id) {
+        return Ok(());
+    }
+    Err(error(
+        SidecarErrorCode::SessionExpired,
+        "The La Première Brique connection was removed during the sign-in",
+    )
+    .into())
+}
+
+/// Stores the session a sign-in opened and queues its import, unless the connection was removed
+/// since `sign_in`.
+pub(super) async fn store_session(
+    state: &AppState,
+    sign_in: SignIn,
+    plain_state: Option<String>,
+    member_id: i64,
+) -> AppResult<SessionStatusResponse> {
+    let plain_state = plain_state
+        .filter(|s| !s.trim().is_empty())
         .ok_or_else(|| error(SidecarErrorCode::InvalidData, NO_SESSION))?;
     let mut tx = state.db.begin().await?;
     members::lock_or_throw(&mut tx, member_id).await?;
-    let removals = &state.connectors.removals;
-    if removals.removed_since(sign_in, BANK.as_str(), member_id) {
-        return Err(error(
-            SidecarErrorCode::SessionExpired,
-            "The La Première Brique connection was removed during the sign-in",
-        )
-        .into());
-    }
+    refuse_if_removed(state, sign_in, member_id)?;
     let job = template()
         .insert_queued(
             state,
@@ -115,7 +142,8 @@ pub async fn authenticate(
         .await?;
     // Read before the commit: once it is committed, nothing fallible may stand between it and
     // the job's submission, or the session would stay QUEUED with no job behind it.
-    let status = SessionStatusResponse::of(
+    let status = status_of(
+        state,
         &session::find(&mut tx, BANK, member_id)
             .await?
             .ok_or_else(|| AppError::internal("queued La Première Brique session missing"))?,
@@ -126,22 +154,27 @@ pub async fn authenticate(
 }
 
 pub async fn queue_sync(state: &AppState, member_id: i64) -> AppResult<SessionStatusResponse> {
-    Ok(SessionStatusResponse::of(
+    Ok(status_of(
+        state,
         &template().queue(state, member_id, false).await?,
     ))
 }
 
+fn status_of(state: &AppState, session: &SidecarSession) -> SessionStatusResponse {
+    SessionStatusResponse::of(session).with_webview_supported(webview::supported(state))
+}
+
 pub async fn get_status(state: &AppState, member_id: i64) -> AppResult<SessionStatusResponse> {
-    Ok(template()
-        .find(state, member_id)
-        .await?
-        .map_or_else(SessionStatusResponse::inactive, |s| {
-            SessionStatusResponse::of(&s)
-        }))
+    Ok(match template().find(state, member_id).await? {
+        Some(session) => status_of(state, &session),
+        None => SessionStatusResponse::inactive().with_webview_supported(webview::supported(state)),
+    })
 }
 
 pub async fn clear_session(state: &AppState, member_id: i64) -> AppResult<bool> {
-    template().clear(state, member_id).await
+    let removed = template().clear(state, member_id).await?;
+    webview::close(state, webview::forget_member(state, member_id)).await;
+    Ok(removed)
 }
 
 /// The scheduled sync: it reuses the stored session and never signs in.
