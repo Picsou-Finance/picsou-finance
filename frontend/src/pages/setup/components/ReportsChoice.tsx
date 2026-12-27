@@ -1,47 +1,75 @@
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Card } from '@astryxdesign/core/Card'
 import { Collapsible } from '@astryxdesign/core/Collapsible'
-import { Switch } from '@astryxdesign/core/Switch'
+import { Field } from '@astryxdesign/core/Field'
+import { SelectableCard } from '@astryxdesign/core/SelectableCard'
+import { SelectableCardGroup } from '@astryxdesign/core/SelectableCardGroup'
 import { Text } from '@astryxdesign/core/Text'
 import { ReportsDisclosure } from '@/components/shared/ReportsDisclosure'
 
 interface ReportsChoiceProps {
-  value: boolean
+  /** `null` until the person answers: no answer is ever chosen for them. */
+  value: boolean | null
   onChange: (share: boolean) => void
+  /** Set once the screen was sent without an answer. */
+  error?: string
   desktop: boolean
 }
 
+const ANSWERS = [
+  { value: 'share', label: 'telemetry.consent.share' },
+  { value: 'decline', label: 'telemetry.consent.decline' },
+] as const
+
 /**
- * The anonymous reports choice on the screen that creates the account, on until the person turns
- * it off. Nothing leaves before that screen is sent: the choice travels with the account, and the
- * server saves both. The caller shows it only when the server says reports have somewhere to go.
+ * The anonymous reports question on the screen that creates the account. The two answers look the
+ * same and neither is chosen in advance, so a yes is always one the person gave. Nothing leaves
+ * before that screen is sent: the answer travels with the account, and the server saves both. The
+ * caller shows it only when the server says reports have somewhere to go.
  */
-export function ReportsChoice({ value, onChange, desktop }: ReportsChoiceProps) {
+export function ReportsChoice({ value, onChange, error, desktop }: ReportsChoiceProps) {
   const { t } = useTranslation()
-  const hintId = useId()
+  const id = useId()
   return (
-    <Card padding={4}>
-      <div className="flex flex-col gap-3">
-        <div className="flex items-start justify-between gap-4">
-          <div className="flex min-w-0 flex-col gap-1">
-            <Text weight="medium">{t('telemetry.section.toggle')}</Text>
-            <Text id={hintId} type="supporting" color="secondary">{t('telemetry.choice.hint')}</Text>
+    // data-invalid: the group cannot take the focus itself, so the form sends it to the first answer.
+    <div className="flex flex-col gap-3" data-invalid={error ? 'true' : undefined}>
+      <Field
+        label={t('telemetry.choice.title')}
+        description={t('telemetry.choice.hint')}
+        inputID={id}
+        labelID={`${id}-label`}
+        descriptionID={`${id}-hint`}
+        isGroupLabel
+        status={error ? { type: 'error', message: error } : undefined}
+        // Detached: attached, the message's background rises behind a single input and would show
+        // between the two answers.
+        statusVariant="detached"
+      >
+        <SelectableCardGroup
+          id={id}
+          label={t('telemetry.choice.title')}
+          isLabelHidden
+          aria-describedby={`${id}-hint`}
+          value={value === null ? null : value ? 'share' : 'decline'}
+          onChange={(answer) => onChange(answer === 'share')}
+        >
+          {/* The group lays its children out in a row, so the grid asks for the whole width. */}
+          <div className="grid w-full grid-cols-2 gap-2">
+            {ANSWERS.map((answer) => (
+              <SelectableCard key={answer.value} value={answer.value} label={t(answer.label)} padding={3} height="100%">
+                <span className="flex h-full items-center justify-center text-center">
+                  <Text weight="medium">{t(answer.label)}</Text>
+                </span>
+              </SelectableCard>
+            ))}
           </div>
-          <Switch
-            label={t('telemetry.section.toggle')}
-            isLabelHidden
-            aria-describedby={hintId}
-            value={value}
-            onChange={onChange}
-          />
+        </SelectableCardGroup>
+      </Field>
+      <Collapsible trigger={<Text type="supporting" weight="medium">{t('telemetry.choice.details')}</Text>} defaultIsOpen={false}>
+        <div className="pt-3">
+          <ReportsDisclosure desktop={desktop} headingLevel={2} />
         </div>
-        <Collapsible trigger={<Text type="supporting" weight="medium">{t('telemetry.choice.details')}</Text>} defaultIsOpen={false}>
-          <div className="pt-3">
-            <ReportsDisclosure desktop={desktop} headingLevel={2} />
-          </div>
-        </Collapsible>
-      </div>
-    </Card>
+      </Collapsible>
+    </div>
   )
 }

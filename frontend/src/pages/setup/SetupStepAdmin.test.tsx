@@ -147,18 +147,18 @@ describe('SetupStepAdmin', () => {
   })
 
   it.each([
-    ['on when left alone', { reportsAvailable: true }, false, { shareReports: true }],
-    ['off once turned off', { reportsAvailable: true }, true, { shareReports: false }],
-    ['absent without a collector', {}, false, {}],
-  ])('sends the anonymous reports choice with the account: %s', async (_, extra, turnOff, sent) => {
+    ['shared', { reportsAvailable: true }, en.telemetry.consent.share, { shareReports: true }],
+    ['declined', { reportsAvailable: true }, en.telemetry.consent.decline, { shareReports: false }],
+    ['absent without a collector', {}, null, {}],
+  ])('sends the anonymous reports answer with the account: %s', async (_, extra, answer, sent) => {
     setup.submitAdmin.mockResolvedValue({ username: 'alice', displayName: 'alice' })
     renderStep(undefined, '/setup/admin', extra)
     fireEvent.change(screen.getByLabelText(en.setup.admin.username), { target: { value: 'alice' } })
     fireEvent.change(screen.getByLabelText(en.setup.admin.password), { target: { value: 'correct-horse-1' } })
 
-    const toggle = screen.queryByRole('switch', { name: en.telemetry.section.toggle })
-    expect(toggle !== null).toBe('reportsAvailable' in extra)
-    if (turnOff) fireEvent.click(toggle!)
+    const question = screen.queryByRole('radiogroup', { name: en.telemetry.choice.title })
+    expect(question !== null).toBe(answer !== null)
+    if (answer) fireEvent.click(screen.getByRole('radio', { name: answer }))
     fireEvent.click(screen.getByRole('button', { name: en.setup.admin.cta }))
 
     await waitFor(() => expect(setup.submitAdmin).toHaveBeenCalledTimes(1))
@@ -166,6 +166,21 @@ describe('SetupStepAdmin', () => {
     expect({ username, password, displayName }).toEqual({ username: 'alice', password: 'correct-horse-1', displayName: 'alice' })
     expect(avatarColor).toMatch(/^#/)
     expect(rest).toEqual(sent)
+  })
+
+  it('chooses no answer about anonymous reports in advance, and creates no account without one', async () => {
+    renderStep(undefined, '/setup/admin', { reportsAvailable: true })
+    fireEvent.change(screen.getByLabelText(en.setup.admin.username), { target: { value: 'alice' } })
+    fireEvent.change(screen.getByLabelText(en.setup.admin.password), { target: { value: 'correct-horse-1' } })
+    const share = screen.getByRole('radio', { name: en.telemetry.consent.share })
+    expect(share).not.toBeChecked()
+    expect(screen.getByRole('radio', { name: en.telemetry.consent.decline })).not.toBeChecked()
+
+    fireEvent.click(screen.getByRole('button', { name: en.setup.admin.cta }))
+
+    expect(screen.getByText(en.telemetry.choice.required)).toBeInTheDocument()
+    await waitFor(() => expect(share).toHaveFocus())
+    expect(setup.submitAdmin).not.toHaveBeenCalled()
   })
 
   it('translates the SSO_ADMIN_REQUIRED refusal of a password admin', async () => {

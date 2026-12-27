@@ -3140,12 +3140,14 @@
       "never3": "Jegliche Kennung von Benutzer, Gerät oder Sitzung",
       "tunnel": "Berichte laufen über deinen eigenen Picsou-Server, der sie vor der Weiterleitung erneut bereinigt. Deine IP-Adresse steht nicht darin.",
       "tunnelDesktop": "Berichte werden vor dem Versand auf deinem Gerät bereinigt. Deine IP-Adresse steht nicht darin.",
-      "enable": "Aktivieren",
+      "share": "Teilen",
       "decline": "Nein danke",
       "error": "Deine Auswahl konnte nicht gespeichert werden. Bitte versuche es erneut."
     },
     "choice": {
-      "hint": "Sie helfen, Abstürze zu beheben. Niemals deine Konten, deine Beträge oder dein Name. Du kannst es jederzeit unter Einstellungen, Bereich & System beenden.",
+      "title": "Anonyme Berichte teilen?",
+      "hint": "Sie helfen, Abstürze zu beheben. Niemals deine Konten, deine Beträge oder dein Name. Du kannst deine Meinung jederzeit unter Einstellungen, Bereich & System ändern.",
+      "required": "Wähle „Teilen“ oder „Nein danke“.",
       "details": "Ansehen, was geteilt wird"
     },
     "section": {

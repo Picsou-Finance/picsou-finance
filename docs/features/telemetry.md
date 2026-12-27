@@ -1,6 +1,6 @@
 # Feature: Anonymous reports & privacy
 
-> Last updated: 2026-12-26
+> Last updated: 2026-12-27
 > Status: ✅ Implemented (issue #200)
 
 ## Context
@@ -8,16 +8,16 @@
 Picsou is self-hosted and handles household finances. Error reports and coarse usage counts help
 the maintainers find crashes and see which screens matter, but only if they carry **no financial or
 personal data** and only where an admin was asked. The collector is a self-hosted
-[GlitchTip](https://glitchtip.com/) speaking the Sentry protocol. Why the first screen proposes them
-switched on: [ADR 2026-12-26](../decisions/2026-12-26-anonymous-reports-on-the-first-screen.md).
+[GlitchTip](https://glitchtip.com/) speaking the Sentry protocol. Why the first screen asks, and how:
+[ADR 2026-12-26](../decisions/2026-12-26-anonymous-reports-on-the-first-screen.md).
 
 ## Summary
 
 - **Nothing before an answer.** No SDK is loaded and nothing is sent until the instance has an
-  answer: the switch of the screen that creates the account, or the dialog an existing instance
+  answer: the question of the screen that creates the account, or the dialog an existing instance
   gets. "No answer yet" counts as no.
-- **On the first screen, the switch starts on.** It is saved only when the person presses the button
-  that creates the account, with what is shared and what never is one click away on that screen.
+- **Two equal buttons, *Share* and *No thanks*.** Nothing is chosen in advance and neither stands out.
+  The first screen waits for an answer, with what is shared and what never is one click away on it.
 - **No collector, no reports.** An official release carries the address of the project's collector.
   A build from source or a fork carries none, and `APP_TELEMETRY_DSN=off` removes it anywhere: no SDK,
   no question, and the tunnel endpoint drops everything.
@@ -40,16 +40,20 @@ Consent is an **instance** setting (one household, one choice), stored in `app_s
 disabled.
 
 - **First screen.** `GET /api/setup/status` says `reportsAvailable: true` while setup is open and a
-  collector is known. The desktop welcome screen and the wizard's account step then show the
-  « Partager des rapports anonymes » switch (`ReportsChoice`), on, with what is shared and never
-  shared folded under it. The answer travels with the account (`shareReports` on
-  `POST /api/setup/admin` and `POST /api/setup/desktop-quick-start`) and is saved right after it (in
-  the same transaction on desktop). Without a collector the switch is absent, and an answer sent
-  anyway is dropped rather than kept for a collector that may come later.
+  collector is known. The desktop welcome screen and the wizard's account step then ask « Partager
+  des rapports anonymes ? » (`ReportsChoice`): a radio group drawn as two equal buttons, none
+  chosen, with what is shared and never shared folded under it. Sent without an answer, the screen
+  says so under the buttons and puts the focus on the first one; the account is not created. The
+  answer travels with the account (`shareReports` on `POST /api/setup/admin` and
+  `POST /api/setup/desktop-quick-start`) and is saved right after it (in the same transaction on
+  desktop).
+  Without a collector the question is absent, and an answer sent anyway is dropped rather than kept
+  for a collector that may come later.
 - **Prompt.** When a collector is known and consent is `UNSET`, an admin sees a one-time dialog on
   their next visit. This is an instance set up before the first screen asked, or one whose first
   admin came from single sign-on: it is never switched on without an answer. The dialog lists what
-  is shared and what never is, with two explicit buttons: *Enable* / *No thanks*.
+  is shared and what never is, with the two buttons of the first screen: *Share* / *No thanks*, same
+  size and same look, unlike the actions of other dialogs, where the primary one stands out.
   Members never see it. Closing it without answering keeps it `UNSET` (off) and asks again on the
   next page load or the next sign-in. That closed state lives in the app store
   (`telemetryConsentDismissed`, not persisted), so dialogs that wait for this one, such as the

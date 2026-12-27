@@ -3140,12 +3140,14 @@
       "never3": "Cualquier identificador de usuario, dispositivo o sesión",
       "tunnel": "Los informes pasan por tu propio servidor Picsou, que los depura de nuevo antes de reenviarlos. Tu dirección IP no figura en ellos.",
       "tunnelDesktop": "Los informes se depuran en tu dispositivo antes de enviarse. Tu dirección IP no figura en ellos.",
-      "enable": "Activar",
+      "share": "Compartir",
       "decline": "No, gracias",
       "error": "No se pudo guardar tu elección. Inténtalo de nuevo."
     },
     "choice": {
-      "hint": "Ayudan a corregir los fallos. Nunca tus cuentas, tus importes ni tu nombre. Puedes detenerlo en cualquier momento en Ajustes, Espacio y Sistema.",
+      "title": "¿Compartir informes anónimos?",
+      "hint": "Ayudan a corregir los fallos. Nunca tus cuentas, tus importes ni tu nombre. Puedes cambiar de opinión en cualquier momento en Ajustes, Espacio y Sistema.",
+      "required": "Elige «Compartir» o «No, gracias».",
       "details": "Ver qué se comparte"
     },
     "section": {

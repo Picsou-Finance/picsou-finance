@@ -3559,12 +3559,14 @@
       "never3": "Tout identifiant d'utilisateur, d'appareil ou de session",
       "tunnel": "Les rapports passent par votre propre serveur Picsou, qui les nettoie à nouveau avant de les transmettre. Votre adresse IP n'y est pas inscrite.",
       "tunnelDesktop": "Les rapports sont nettoyés sur votre appareil avant tout envoi. Votre adresse IP n'y est pas inscrite.",
-      "enable": "Activer",
+      "share": "Partager",
       "decline": "Non merci",
       "error": "Impossible d'enregistrer votre choix. Veuillez réessayer."
     },
     "choice": {
-      "hint": "Ils aident à corriger les pannes. Jamais vos comptes, vos montants ni votre nom. Vous pouvez arrêter à tout moment dans Paramètres, Espace et système.",
+      "title": "Partager des rapports anonymes ?",
+      "hint": "Ils aident à corriger les pannes. Jamais vos comptes, vos montants ni votre nom. Vous pouvez changer d'avis à tout moment dans Paramètres, Espace et système.",
+      "required": "Choisissez « Partager » ou « Non merci ».",
       "details": "Voir ce qui est partagé"
     },
     "section": {

@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { Button } from '@astryxdesign/core/Button'
 import { Dialog } from '@astryxdesign/core/Dialog'
 import { Text } from '@astryxdesign/core/Text'
-import { DialogActions, DialogLayout } from '@/components/shared/DialogForm'
+import { DialogLayout } from '@/components/shared/DialogForm'
 import { ReportsDisclosure } from '@/components/shared/ReportsDisclosure'
 import { useUpdateTelemetry } from '@/features/admin/hooks'
 import { useTelemetryConsentPrompt } from '@/features/telemetry/hooks'
@@ -44,24 +44,26 @@ export function TelemetryConsentDialog() {
           onClose={dismiss}
           error={error}
           footer={
-            <DialogActions>
+            // Same size, same weight and the order of the first screen, unlike the actions of other
+            // dialogs: a yes that stands out would push for it.
+            <div className="grid grid-cols-2 gap-3">
+              <Button
+                label={t('telemetry.consent.share')}
+                variant="secondary"
+                isDisabled={update.isPending}
+                isLoading={update.isPending && choice === true}
+                onClick={() => choose(true)}
+                className="picsou-touch-hit w-full"
+              />
               <Button
                 label={t('telemetry.consent.decline')}
                 variant="secondary"
                 isDisabled={update.isPending}
                 isLoading={update.isPending && choice === false}
                 onClick={() => choose(false)}
-                className="picsou-touch-hit"
+                className="picsou-touch-hit w-full"
               />
-              <Button
-                label={t('telemetry.consent.enable')}
-                variant="primary"
-                isDisabled={update.isPending}
-                isLoading={update.isPending && choice === true}
-                onClick={() => choose(true)}
-                className="picsou-touch-hit"
-              />
-            </DialogActions>
+            </div>
           }
         >
           <Text color="secondary">{t('telemetry.consent.intro')}</Text>

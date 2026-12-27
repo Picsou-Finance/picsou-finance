@@ -76,7 +76,8 @@ function AdminPasswordForm({ reportsAvailable }: { reportsAvailable: boolean }) 
   const [avatarColor, setAvatarColor] = useState(
     () => AVATAR_SWATCHES[Math.floor(Math.random() * AVATAR_SWATCHES.length)].hex,
   )
-  const [shareReports, setShareReports] = useState(true)
+  // No answer until the person gives one.
+  const [shareReports, setShareReports] = useState<boolean | null>(null)
   const [showPassword, setShowPassword] = useState(false)
   // Set by a press of Create: each field then says under itself what keeps it from being sent.
   const [submitted, setSubmitted] = useState(false)
@@ -87,16 +88,17 @@ function AdminPasswordForm({ reportsAvailable }: { reportsAvailable: boolean }) 
     const issue = parsed.error.issues.find((i) => i.path[0] === field)
     return issue ? t(issue.message) : undefined
   }
+  const reportsUnanswered = reportsAvailable && shareReports === null
   const score = scorePassword(password)
 
   // `mutate`, not `mutateAsync`: a refusal shows through `submitAdmin.error`.
   const onSubmit = (e: React.FormEvent) => {
     e.preventDefault()
     setSubmitted(true)
-    if (!parsed.success) {
+    if (!parsed.success || reportsUnanswered) {
       // The focus goes to the first field that says what is wrong, once it has rendered.
       const form = e.currentTarget as HTMLFormElement
-      requestAnimationFrame(() => form.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus())
+      requestAnimationFrame(() => form.querySelector<HTMLElement>('[aria-invalid="true"], [data-invalid="true"] input')?.focus())
       return
     }
     if (submitAdmin.isPending) return
@@ -108,7 +110,7 @@ function AdminPasswordForm({ reportsAvailable }: { reportsAvailable: boolean }) 
         displayName: name,
         avatarColor,
         // Only an answer to a question that was on screen.
-        ...(reportsAvailable ? { shareReports } : {}),
+        ...(reportsAvailable && shareReports !== null ? { shareReports } : {}),
       },
       {
         onSuccess: () => {
@@ -201,7 +203,14 @@ function AdminPasswordForm({ reportsAvailable }: { reportsAvailable: boolean }) 
         </div>
       </fieldset>
 
-      {reportsAvailable && <ReportsChoice value={shareReports} onChange={setShareReports} desktop={false} />}
+      {reportsAvailable && (
+        <ReportsChoice
+          value={shareReports}
+          onChange={setShareReports}
+          error={submitted && reportsUnanswered ? t('telemetry.choice.required') : undefined}
+          desktop={false}
+        />
+      )}
 
       {submitAdmin.error && (
         <Banner role="alert" status="error" title={formatSsoApiError(submitAdmin.error, t, 'setup.admin.submitError')} />

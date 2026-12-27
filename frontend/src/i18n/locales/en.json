@@ -3559,12 +3559,14 @@
       "never3": "Any identifier of a user, device or session",
       "tunnel": "Reports go through your own Picsou server, which scrubs them again before forwarding. Your IP address is not written in them.",
       "tunnelDesktop": "Reports are scrubbed on your device before anything is sent. Your IP address is not written in them.",
-      "enable": "Enable",
+      "share": "Share",
       "decline": "No thanks",
       "error": "Could not save your choice. Please try again."
     },
     "choice": {
-      "hint": "They help fix crashes. Never your accounts, your amounts or your name. You can stop at any time in Settings, Workspace & System.",
+      "title": "Share anonymous reports?",
+      "hint": "They help fix crashes. Never your accounts, your amounts or your name. You can change your mind at any time in Settings, Workspace & System.",
+      "required": "Choose “Share” or “No thanks”.",
       "details": "See what is shared"
     },
     "section": {
