@@ -4540,6 +4540,7 @@
       "expensesPerMonth": "Gastos al mes",
       "incomePerMonth": "Ingresos al mes",
       "lateSince": "Con retraso desde el {{date}}",
+      "awaitedSince": "Se espera desde el {{date}}",
       "staleSince": "Sin verse desde el {{date}}",
       "aboutSeries": "Sobre {{name}}",
       "upcomingTotal": "Total hasta el {{date}}",

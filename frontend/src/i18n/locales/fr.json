@@ -1544,6 +1544,7 @@
       "expensesPerMonth": "Dépenses par mois",
       "incomePerMonth": "Revenus par mois",
       "lateSince": "En retard depuis le {{date}}",
+      "awaitedSince": "Attendu depuis le {{date}}",
       "staleSince": "Plus vu depuis le {{date}}",
       "aboutSeries": "À propos de {{name}}",
       "upcomingTotal": "Total d'ici le {{date}}",
