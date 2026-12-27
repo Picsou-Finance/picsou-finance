@@ -39,6 +39,9 @@ tokio = { version = "1.54.1", features = ["rt-multi-thread", "net", "sync", "tim
 anyhow = "1.0.104"
 tracing = "0.1.44"
 
+[dev-dependencies]
+tokio = { version = "1.54.1", features = ["macros", "test-util"] }
+
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 

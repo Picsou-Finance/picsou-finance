@@ -202,11 +202,12 @@ struct Table<'a> {
 }
 
 /// A cell's text; an error for one the workbook does not hold (a dangling shared string, a number
-/// no `Decimal` can carry).
+/// no `Decimal` can carry). A formula is read by its stored result, and an error cell by its code
+/// (`#REF!`), which no field takes for a value: read as blank, either would count as zero.
 fn text_of(cell: Option<&Cell>) -> Parsed<String> {
     match cell {
-        None | Some(Cell::Other) => Ok(String::new()),
-        Some(Cell::Text(Some(text))) => Ok(text.trim().to_owned()),
+        None | Some(Cell::Other(None)) => Ok(String::new()),
+        Some(Cell::Text(Some(text)) | Cell::Other(Some(text))) => Ok(text.trim().to_owned()),
         Some(Cell::Number(Some(number))) => Ok(number.value.normalize().to_string()),
         Some(Cell::Text(None) | Cell::Number(None)) => Err(ExportError::FormatChanged),
     }
@@ -214,8 +215,8 @@ fn text_of(cell: Option<&Cell>) -> Parsed<String> {
 
 fn is_blank(row: &Row) -> bool {
     row.values().all(|cell| match cell {
-        Cell::Other => true,
-        Cell::Text(Some(text)) => text.trim().is_empty(),
+        Cell::Other(None) => true,
+        Cell::Text(Some(text)) | Cell::Other(Some(text)) => text.trim().is_empty(),
         _ => false,
     })
 }
@@ -786,6 +787,40 @@ mod tests {
         .expect("a wallet");
         assert_eq!(operations[0].operation_id, "68acb792ada134b73e7163ec");
         assert_eq!(operations[1].operation_id, "154797c15eb832c3cf865aa0");
+    }
+
+    /// Read as the Python sidecar does: a formula by the result stored with it, an error as
+    /// something that is no amount, never as an empty cell.
+    #[test]
+    fn a_formula_is_read_by_its_result_and_an_error_is_refused() {
+        let capital = |result: &str| {
+            let mut book = Workbook::new();
+            for (name, header) in [
+                (OPERATION_SHEET, OPERATION_HEADER),
+                (RENTAL_SHEET, RENTAL_HEADER),
+                (SCHEDULE_SHEET, SCHEDULE_HEADER),
+            ] {
+                let sheet = book.add_worksheet();
+                sheet.set_name(name).expect("sheet name");
+                for (c, title) in header.split('|').enumerate() {
+                    sheet.write_string(0, c as u16, title).expect("a title");
+                }
+                if name == RENTAL_SHEET {
+                    for (c, text) in ["01/02/2025", "Projet Loyer", "En cours", "1000"]
+                        .into_iter()
+                        .enumerate()
+                    {
+                        sheet.write_string(1, c as u16, text).expect("a text");
+                    }
+                    let formula = rust_xlsxwriter::Formula::new("=A1").set_result(result);
+                    sheet.write_formula(1, 6, formula).expect("a formula");
+                }
+            }
+            let data = book.save_to_buffer().expect("a workbook");
+            parse_portfolio(&data, today()).map(|read| read.loans[0].value_eur)
+        };
+        assert_eq!(capital("250"), Ok(eur("750.00")));
+        assert_eq!(capital("#REF!"), Err(ExportError::FormatChanged));
     }
 
     #[test]

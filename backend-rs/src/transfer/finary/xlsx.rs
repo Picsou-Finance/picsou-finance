@@ -18,15 +18,15 @@ const MAX_INFLATED_BYTES: u64 = 32 * 1024 * 1024;
 /// walked recursively, so an unbounded depth overflows the stack and aborts the process.
 const MAX_DEPTH: usize = 64;
 
-/// A cell as POI types it. A formula cell is Blank here: the import reads neither kind.
+/// A cell as POI types it. The Finary import reads a formula cell as a blank one.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Cell {
     /// STRING; None when POI throws reading it (a shared-string index out of range).
     Text(Option<String>),
     /// NUMERIC; None when Double.parseDouble throws on the stored value.
     Number(Option<JavaDouble>),
-    /// BLANK, BOOLEAN, ERROR or FORMULA.
-    Other,
+    /// BLANK, BOOLEAN, ERROR or FORMULA, with the value stored in the file; None for a blank.
+    Other(Option<String>),
 }
 
 #[derive(Debug, Default)]
@@ -365,14 +365,14 @@ fn column_of(reference: &str) -> Option<u32> {
 }
 
 fn cell(c: &Node, shared: &[String]) -> Cell {
-    if c.child("f").is_some() {
-        return Cell::Other;
-    }
     let v = c.child("v").map(Node::text);
+    if c.child("f").is_some() {
+        return Cell::Other(v);
+    }
     match c.attr("t").unwrap_or("n") {
         "n" => match v {
             Some(v) => Cell::Number(java_double::parse(&v)),
-            None => Cell::Other,
+            None => Cell::Other(None),
         },
         "s" => Cell::Text(
             v.and_then(|v| v.trim().parse::<usize>().ok())
@@ -380,7 +380,7 @@ fn cell(c: &Node, shared: &[String]) -> Cell {
         ),
         "inlineStr" => Cell::Text(Some(c.child("is").map(rich_text).unwrap_or_default())),
         "str" => Cell::Text(Some(v.unwrap_or_default())),
-        _ => Cell::Other,
+        _ => Cell::Other(v),
     }
 }
 

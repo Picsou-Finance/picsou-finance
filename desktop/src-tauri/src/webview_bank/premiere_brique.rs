@@ -6,8 +6,9 @@
 //! reader then fetches the portfolio over plain HTTP for every sync.
 
 use std::collections::HashMap;
+use std::future::Future;
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use axum::http::StatusCode;
 use picsou::native_sidecars::NativeSidecarError;
@@ -16,6 +17,7 @@ use serde_json::{Value, json};
 use tauri::{
     AppHandle, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
 };
+use tokio::time::Instant;
 use uuid::Uuid;
 
 use super::bnp::{ApiError, WebviewStartResponse, WebviewStatusResponse};
@@ -34,21 +36,29 @@ const LOGIN_TTL: Duration = Duration::from_secs(300);
 /// How long a session waits for the backend, which polls every few seconds.
 const DONE_TTL: Duration = Duration::from_secs(180);
 const POLL_INTERVAL: Duration = Duration::from_millis(600);
+/// How long before the page the member stays on is checked again.
+const RECHECK_INTERVAL: Duration = Duration::from_secs(5);
 
 /// Prepares LPB's sign-in page, each time it is shown:
 /// - "Se souvenir de moi" is ticked, or LPB would end the session within hours and every sync
-///   would ask the member to sign in again. The box stays theirs to untick.
+///   would ask the member to sign in again. The box stays theirs to untick: LPB answers a refused
+///   password with a new form, so their choice is kept for the window's life.
 /// - The Google, Apple and LinkedIn buttons are hidden: those providers refuse to sign in inside
 ///   an app's window. `navigation_allowed` blocks them too.
 ///
 /// Set through the CSSOM: LPB's content security policy may refuse a style element.
 const PREPARE_PAGE_JS: &str = r#"(function () {
   if (location.hostname !== "app.lapremierebrique.fr") return;
+  var FORGET = "picsou-forget-me";
   function prepare() {
     document.querySelectorAll('input[type="checkbox"][name="user[remember_me]"]').forEach(function (box) {
       if (box.dataset.picsou) return;
       box.dataset.picsou = "1";
-      box.checked = true;
+      box.checked = !sessionStorage.getItem(FORGET);
+      box.addEventListener("change", function () {
+        if (box.checked) sessionStorage.removeItem(FORGET);
+        else sessionStorage.setItem(FORGET, "1");
+      });
     });
     document.querySelectorAll('a[href*="/users/auth/"], form[action*="/users/auth/"]').forEach(function (el) {
       el.style.setProperty("display", "none", "important");
@@ -233,29 +243,43 @@ impl PremiereBriqueWebviewManager {
     }
 
     /// Follows the window until LPB takes its cookies for a signed-in member's.
-    async fn watch(self: Arc<Self>, process_id: &str, window: WebviewWindow) {
-        let mut signed_out: Option<Url> = None;
+    async fn watch(self: Arc<Self>, process_id: &str, window: impl SignInWindow) {
+        // The last page LPB did not serve to a signed-in member, when it was checked and why.
+        let mut refused: Option<(Url, Instant, String)> = None;
         while self.is_waiting(process_id) {
             if self.expired(process_id) {
                 tracing::warn!("La Première Brique sign-in window timed out");
-                self.end(process_id, Status::Failed("SESSION_EXPIRED".to_owned()));
+                let reason = refused.map(|(_, _, code)| code);
+                let code = reason.unwrap_or_else(|| "SESSION_EXPIRED".to_owned());
+                self.end(process_id, Status::Failed(code));
                 break;
             }
-            let Ok(url) = window.url() else {
+            let Some(url) = window.page() else {
                 self.end(process_id, Status::Cancelled);
                 break;
             };
+            let checked_lately = refused
+                .as_ref()
+                .is_some_and(|(page, at, _)| *page == url && at.elapsed() < RECHECK_INTERVAL);
             if !may_be_signed_in(&url) {
-                signed_out = None;
-            } else if signed_out.as_ref() != Some(&url) && document_ready_complete(&window).await {
-                match self.session(&window).await {
+                refused = None;
+            } else if !checked_lately && window.is_ready().await {
+                match window.session(&self.reader).await {
                     Ok(session_state) => {
                         self.finish(process_id, session_state);
                         break;
                     }
-                    // One of LPB's public pages (its projects, a sign-up): asked again only once
-                    // the member moves on.
-                    Err(error) if error.detail == "SESSION_EXPIRED" => signed_out = Some(url),
+                    // One of LPB's public pages, or a member signed in whose cookies are not in
+                    // the window's store yet, or a request that failed: none of them is worth
+                    // the sign-in the member may just have finished.
+                    Err(error)
+                        if matches!(
+                            error.detail.as_str(),
+                            "SESSION_EXPIRED" | "UPSTREAM_UNAVAILABLE"
+                        ) =>
+                    {
+                        refused = Some((url, Instant::now(), error.detail));
+                    }
                     Err(error) => {
                         tracing::warn!(
                             "La Première Brique session check failed (code={})",
@@ -268,7 +292,7 @@ impl PremiereBriqueWebviewManager {
             }
             tokio::time::sleep(POLL_INTERVAL).await;
         }
-        let _ = window.destroy();
+        window.close();
     }
 
     fn expired(&self, process_id: &str) -> bool {
@@ -293,10 +317,32 @@ impl PremiereBriqueWebviewManager {
             manager.processes().remove(&pid);
         });
     }
+}
 
-    /// The window's cookies as a session LPB confirms, `SESSION_EXPIRED` when it does not.
-    async fn session(&self, window: &WebviewWindow) -> Result<String, NativeSidecarError> {
-        let window = window.clone();
+/// What following a sign-in needs of its window.
+trait SignInWindow: Send + Sync {
+    /// The page it shows, None once it is gone.
+    fn page(&self) -> Option<Url>;
+    fn is_ready(&self) -> impl Future<Output = bool> + Send;
+    /// Its cookies as a session LPB confirms, `SESSION_EXPIRED` when it does not.
+    fn session(
+        &self,
+        reader: &Reader,
+    ) -> impl Future<Output = Result<String, NativeSidecarError>> + Send;
+    fn close(&self);
+}
+
+impl SignInWindow for WebviewWindow {
+    fn page(&self) -> Option<Url> {
+        self.url().ok()
+    }
+
+    async fn is_ready(&self) -> bool {
+        document_ready_complete(self).await
+    }
+
+    async fn session(&self, reader: &Reader) -> Result<String, NativeSidecarError> {
+        let window = self.clone();
         // WebView2 answers from the main thread: asking from an async task could deadlock.
         let cookies = tokio::task::spawn_blocking(move || window.cookies())
             .await
@@ -310,7 +356,11 @@ impl PremiereBriqueWebviewManager {
             path: c.path().unwrap_or("/"),
         }))
         .ok_or_else(|| NativeSidecarError::new(StatusCode::UNAUTHORIZED, "SESSION_EXPIRED"))?;
-        self.reader.confirm_session(&state).await
+        reader.confirm_session(&state).await
+    }
+
+    fn close(&self) {
+        let _ = self.destroy();
     }
 }
 
@@ -464,6 +514,126 @@ mod tests {
             (again.status, again.detail),
             (StatusCode::GONE, "SESSION_EXPIRED")
         );
+    }
+
+    const FORM: &str = LOGIN_URL;
+    const HOME: &str = "https://app.lapremierebrique.fr/?locale=fr";
+
+    /// A window whose member goes from page to page: each with the second it shows up, and the
+    /// answers LPB gives to the checks, the last one repeated.
+    struct Visit {
+        opened: Instant,
+        pages: Vec<(u64, &'static str)>,
+        answers: Mutex<Vec<Result<&'static str, &'static str>>>,
+        closed: Arc<Mutex<bool>>,
+    }
+
+    impl SignInWindow for Visit {
+        fn page(&self) -> Option<Url> {
+            let now = self.opened.elapsed().as_secs();
+            let shown = self.pages.iter().rev().find(|(at, _)| *at <= now);
+            shown.map(|(_, page)| url(page))
+        }
+
+        async fn is_ready(&self) -> bool {
+            true
+        }
+
+        async fn session(&self, _: &Reader) -> Result<String, NativeSidecarError> {
+            let mut answers = self.answers.lock().unwrap();
+            let answer = if answers.len() > 1 {
+                answers.remove(0)
+            } else {
+                answers[0]
+            };
+            answer
+                .map(str::to_owned)
+                .map_err(|code| NativeSidecarError::new(StatusCode::BAD_GATEWAY, code))
+        }
+
+        fn close(&self) {
+            *self.closed.lock().unwrap() = true;
+        }
+    }
+
+    /// How an attempt ends and after how many seconds, its window closed.
+    async fn follow(
+        pages: Vec<(u64, &'static str)>,
+        answers: Vec<Result<&'static str, &'static str>>,
+    ) -> (WebviewStatusResponse, u64) {
+        let (manager, opened) = (manager(), Instant::now());
+        manager.insert("p", "w");
+        let closed = Arc::default();
+        let visit = Visit {
+            opened,
+            pages,
+            answers: Mutex::new(answers),
+            closed: Arc::clone(&closed),
+        };
+        Arc::clone(&manager).watch("p", visit).await;
+        assert!(*closed.lock().unwrap(), "the window is left open");
+        (manager.get_status("p").unwrap(), opened.elapsed().as_secs())
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_window_closes_once_the_member_is_signed_in() {
+        let (ended, after) = follow(vec![(0, FORM), (20, HOME)], vec![Ok("state")]).await;
+        assert_eq!(ended.status, "DONE");
+        assert_eq!(ended.session_state.as_deref(), Some("state"));
+        assert!((20..25).contains(&after), "{after}");
+    }
+
+    /// The cookie store may lag behind the page, and the network fail for a moment: the member
+    /// stays on the page they landed on, signed in.
+    #[tokio::test(start_paused = true)]
+    async fn a_check_that_fails_at_first_is_made_again_on_the_same_page() {
+        for first in ["SESSION_EXPIRED", "UPSTREAM_UNAVAILABLE"] {
+            let answers = vec![Err(first), Err(first), Ok("state")];
+            let (ended, after) = follow(vec![(0, FORM), (20, HOME)], answers).await;
+            assert_eq!(ended.status, "DONE", "{first}");
+            assert!((20..40).contains(&after), "{after}");
+        }
+    }
+
+    /// LPB down for the whole attempt is not told as a sign-in the member did not finish.
+    #[tokio::test(start_paused = true)]
+    async fn an_attempt_that_never_reached_lpb_says_so() {
+        let (ended, after) = follow(vec![(0, HOME)], vec![Err("UPSTREAM_UNAVAILABLE")]).await;
+        assert_eq!(ended.error_code.as_deref(), Some("UPSTREAM_UNAVAILABLE"));
+        assert!((300..310).contains(&after), "{after}");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_refusal_lpb_will_not_take_back_ends_the_attempt() {
+        for code in ["CAPTCHA_BLOCKED", "RATE_LIMITED", "UPSTREAM_FORMAT_CHANGED"] {
+            let (ended, after) = follow(vec![(0, HOME)], vec![Err(code)]).await;
+            assert_eq!(ended.status, "FAILED");
+            assert_eq!(ended.error_code.as_deref(), Some(code));
+            assert!(after < 5, "{after}");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_window_left_alone_closes_after_five_minutes() {
+        for page in [FORM, "https://app.lapremierebrique.fr/fr/projects"] {
+            let (ended, after) = follow(vec![(0, page)], vec![Err("SESSION_EXPIRED")]).await;
+            assert_eq!(ended.status, "FAILED", "{page}");
+            assert_eq!(ended.error_code.as_deref(), Some("SESSION_EXPIRED"));
+            assert!((300..310).contains(&after), "{after}");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_session_nobody_asks_for_is_forgotten() {
+        let manager = manager();
+        manager.insert("p", "w");
+        manager.finish("p", "state".to_owned());
+        tokio::time::sleep(DONE_TTL + Duration::from_secs(1)).await;
+        assert_eq!(
+            manager.get_status("p").unwrap_err().status,
+            StatusCode::GONE
+        );
+        assert!(manager.processes().is_empty());
     }
 
     /// Closing the window the sign-in just ended also fires its close event.

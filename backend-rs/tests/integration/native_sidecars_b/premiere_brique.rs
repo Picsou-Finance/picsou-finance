@@ -40,6 +40,8 @@ enum Answer {
 struct Lpb {
     investments: Answer,
     wallet: Answer,
+    /// The wallet's balance on the dashboard.
+    balance: Mutex<&'static str>,
     /// The header and status of every page, instead of the page.
     challenge: bool,
     pushes: broadcast::Sender<Value>,
@@ -101,11 +103,13 @@ fn respond(lpb: &Lpb, path: &str, headers: &HeaderMap) -> Response {
     if !signed_in(headers) {
         return (StatusCode::FOUND, [(header::LOCATION, "/fr/users/sign_in")]).into_response();
     }
+    let balance = *lpb.balance.lock().unwrap();
+    let dashboard = format!(
+        r#"<a data-action="click->menu#open" href="/fr/mon-compte/portefeuille"><i></i>
+           Solde <b>{balance}&nbsp;€</b></a>"#
+    );
     let body = match path {
-        "" => {
-            r#"<a data-action="click->menu#open" href="/fr/mon-compte/portefeuille"><i></i>
-               Solde <b>100,00&nbsp;€</b></a>"#
-        }
+        "" => dashboard.as_str(),
         "fr/investissements" => {
             r##"<a id="export-button" data-profile-id="42" data-remote="true" href="#">Export</a>"##
         }
@@ -238,6 +242,7 @@ impl Server {
         let lpb = Arc::new(Lpb {
             investments,
             wallet,
+            balance: Mutex::new("100,00"),
             challenge,
             pushes: broadcast::channel(8).0,
             wrong: Mutex::default(),
@@ -390,6 +395,8 @@ async fn a_failed_wallet_export_leaves_the_loans_and_the_balance() {
     for failure in [
         Answer::Failed,
         Answer::Silent,
+        // A loan was paid from the wallet: one with no operation cannot be true.
+        Answer::Empty,
         Answer::Refused(StatusCode::INTERNAL_SERVER_ERROR),
         investments("750,00"),
     ] {
@@ -408,6 +415,7 @@ async fn a_failed_wallet_export_leaves_the_loans_and_the_balance() {
             assert!(read[field].is_null(), "{field}: {}", read[field]);
         }
         assert_eq!(read["snapshotComplete"], false);
+        assert_eq!(read["portfolioEmpty"], false);
     }
 }
 
@@ -464,6 +472,21 @@ async fn a_member_with_nothing_funded_yet_has_an_empty_portfolio() {
     assert_eq!(amount(&read["loansTotalEur"]), Decimal::ZERO);
     assert_eq!(read["pendingSubscriptions"].as_array().unwrap().len(), 1);
     assert_eq!(read["snapshotComplete"], true);
+    assert_eq!(read["portfolioEmpty"], true);
+}
+
+/// Told apart from a portfolio read with no loan in it: only the connector knows whether the
+/// member had some.
+#[tokio::test]
+async fn a_new_member_with_nothing_to_export_has_an_empty_portfolio() {
+    let server = Server::start(Answer::Empty, Answer::Empty).await;
+    *server.lpb.balance.lock().unwrap() = "0,00";
+
+    let read = server.portfolio().await.unwrap();
+
+    assert_eq!(read["loans"], json!([]));
+    assert_eq!(read["walletOperations"], json!([]));
+    assert_eq!(read["portfolioEmpty"], true);
 }
 
 /// "Nothing to export" next to a repayment, or to a wallet that could not be read or whose

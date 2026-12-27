@@ -206,6 +206,9 @@ pub struct Snapshot {
     /// between the two reads would then be counted in both. The subscriptions are left as they
     /// were until a read agrees.
     pub wallet_reconciled: Option<bool>,
+    /// LPB said it had no loan to export (Picsou Desktop's reader only): see [`check_emptied`].
+    #[serde(default)]
+    pub portfolio_empty: bool,
     #[serde(default)]
     pub snapshot_complete: bool,
     /// Each loan's own figures and schedule, read from the same answer (see [`loans`]); None
@@ -654,6 +657,9 @@ async fn write_loans(
         return Ok(None);
     }
     let retired = retired_accounts(conn, member_id).await?;
+    if snapshot.portfolio_empty {
+        check_emptied(conn, snapshot, existing.as_ref(), &retired).await?;
+    }
     // The subscriptions known before this read: the loans account's lines, or on the first import,
     // the subscription accounts per loan.
     let mut stored: Vec<HoldingDraft> = match &existing {
@@ -713,6 +719,57 @@ async fn write_loans(
     let saved =
         portfolio_write::write(state, conn, member_id, &account, &drafts, synced_at).await?;
     Ok(saved.filter(|_| existing.is_none()))
+}
+
+/// Refuses an empty portfolio that what earlier imports stored contradicts. LPB may say by mistake
+/// that it has nothing to export, and the wallet does not always show it: a member not repaid yet
+/// has no repayment there, and one who invested everything has a balance of 0, which a wallet
+/// without operations adds up to. Importing no loan would take every line out of the account.
+///
+/// So a wallet without operations clears nothing. With some, a stored loan is gone only if its
+/// project was cancelled: one the wallet still shows money in is a loan, not a subscription, since
+/// a funded project never goes back to collecting.
+async fn check_emptied(
+    conn: &mut DbHandle<'_>,
+    snapshot: &Snapshot,
+    existing: Option<&Account>,
+    retired: &[Account],
+) -> JobResult<()> {
+    let mut tickers = HashSet::new();
+    let mut loans_known = false;
+    if let Some(account) = existing {
+        let lines = holdings::find_by_account(&mut *conn, account.id).await?;
+        tickers.extend(lines.into_iter().map(|h| h.ticker));
+        // Repaid loans have no line any more, and LPB's export keeps them.
+        let loans = crowdfunding_loans::find_by_account(&mut *conn, account.id).await?;
+        loans_known = !loans.is_empty();
+    }
+    // Before the first import, the accounts per loan it migrates.
+    let mut unmigrated = retired
+        .iter()
+        .filter(|a| existing.is_none() && a.current_balance > Decimal::ZERO)
+        .peekable();
+    let contradicted = if known_operations(snapshot).is_none_or(Vec::is_empty) {
+        loans_known || !tickers.is_empty() || unmigrated.peek().is_some()
+    } else {
+        let still_lent = known_subscriptions(snapshot)
+            .into_iter()
+            .flatten()
+            .any(|p| portfolio::has_loan(&tickers, &p.project));
+        still_lent
+            || unmigrated.any(|a| {
+                let id = a.external_account_id.as_deref().unwrap_or_default();
+                !id.starts_with(RETIRED_PENDING_PREFIX)
+            })
+    };
+    if contradicted {
+        return Err(error(
+            SidecarErrorCode::PortfolioIncomplete,
+            "La Première Brique exported no loan to a member who has some",
+        )
+        .into());
+    }
+    Ok(())
 }
 
 /// The loans account stays hidden when every account per loan it replaces was: the member had

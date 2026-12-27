@@ -140,6 +140,9 @@ struct Snapshot {
     wallet_operations_total_eur: Option<Decimal>,
     wallet_reconciled: Option<bool>,
     pending_subscriptions: Option<Vec<PendingSubscription>>,
+    /// LPB said it had no loan to export, and the wallet does not contradict it. The connector
+    /// checks it against the loans it stored before, which this reader does not know.
+    portfolio_empty: bool,
     snapshot_complete: bool,
     session_state: String,
 }
@@ -270,7 +273,13 @@ impl Session<'_> {
             }
             None => Portfolio::default(),
         };
-        let operations = self.wallet_operations(&profile_id).await?;
+        let mut operations = self.wallet_operations(&profile_id).await?;
+        if file.is_some() && operations.as_ref().is_some_and(Vec::is_empty) {
+            // A member with a portfolio paid for it from the wallet: a wallet without a single
+            // operation is an error at LPB, and must not clear the subscriptions.
+            tracing::warn!("La Première Brique exported no wallet operation next to a portfolio");
+            operations = None;
+        }
         let total = operations.as_ref().map(|operations| {
             let done = operations.iter().filter(|op| op.succeeded);
             done.map(|op| op.amount_eur).sum::<Decimal>()
@@ -289,6 +298,7 @@ impl Session<'_> {
                 .map(|operations| export::pending_subscriptions(&portfolio.loans, operations)),
             wallet_reconciled: reconciled,
             wallet_operations_total_eur: total,
+            portfolio_empty: file.is_none(),
             snapshot_complete: operations.is_some(),
             wallet_operations: operations,
             loans: portfolio.loans,
@@ -528,4 +538,29 @@ fn renewed_state(session_state: &str, jar: &MemoryCookieJar) -> Option<String> {
         }
     }
     changed.then(|| state.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_workbook_of_lpb_s_export_folder_is_downloaded() {
+        let reader = Reader::default();
+        let origin = EXPORT_URL.trim_end_matches('/');
+        let link = format!("{origin}/store/export/portfolio.xlsx?signature=s");
+        assert!(reader.export_link(&link).is_some());
+        let with_login = link.replace("https://", "https://user:secret@");
+        for refused in [
+            format!("{origin}/other/portfolio.xlsx"),
+            format!("{origin}/store/export/../../other/portfolio.xlsx"),
+            format!("{origin}/store/export/portfolio.html"),
+            link.replace("https://", "http://"),
+            with_login,
+            "https://files.example.com/store/export/portfolio.xlsx".to_owned(),
+            "not a link".to_owned(),
+        ] {
+            assert!(reader.export_link(&refused).is_none(), "{refused}");
+        }
+    }
 }

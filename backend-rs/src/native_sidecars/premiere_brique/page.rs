@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
-use regex::Regex;
+use regex::{Captures, Regex};
 
 use crate::native_sidecars::common::unescape_html;
 
@@ -26,6 +26,12 @@ static FORM: LazyLock<Regex> = LazyLock::new(|| {
 static ATTR: LazyLock<Regex> =
     LazyLock::new(|| regex(r#"([\w:@.-]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?"#));
 
+/// The tags that only style their text: the browser shows what is on both sides of one as a
+/// single run, so an amount may be split over several.
+const INLINE: [&str; 11] = [
+    "a", "abbr", "b", "bdi", "em", "i", "small", "span", "strong", "sub", "sup",
+];
+
 fn regex(pattern: &str) -> Regex {
     Regex::new(&format!("(?is){pattern}")).expect("static regex")
 }
@@ -42,12 +48,12 @@ fn attributes(raw: &str) -> HashMap<String, String> {
         .collect()
 }
 
-/// A page without its comments and scripts.
+/// A page without its comments and scripts, neither of which separates the text around it.
 pub struct Page(String);
 
 impl Page {
     pub fn new(html: &str) -> Self {
-        Self(HIDDEN.replace_all(html, " ").into_owned())
+        Self(HIDDEN.replace_all(html, "").into_owned())
     }
 
     /// The first tag `matches` accepts, by its name and attributes.
@@ -107,8 +113,17 @@ impl Page {
     }
 }
 
+/// The text of a fragment as the browser shows it, on one line.
 fn text(fragment: &str) -> String {
-    unescape_html(&TAG.replace_all(fragment, " "))
+    let text = TAG.replace_all(fragment, |tag: &Captures| {
+        let name = tag["name"].to_ascii_lowercase();
+        if INLINE.contains(&name.as_str()) {
+            ""
+        } else {
+            " "
+        }
+    });
+    unescape_html(&text)
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
@@ -179,6 +194,28 @@ mod tests {
         assert_eq!(page.csrf_token().as_deref(), Some("token&1"));
         assert_eq!(page.profile_id().as_deref(), Some("42"));
         assert_eq!(page.wallet_link().as_deref(), Some("Solde 1 234,56 €"));
+    }
+
+    /// As the browser shows it: an inline tag separates nothing, any other one does.
+    #[test]
+    fn an_amount_split_over_inline_tags_is_read_whole() {
+        for (link, shown) in [
+            ("Solde <b>1 234</b><small>,56 €</small>", "Solde 1 234,56 €"),
+            (
+                "Solde <strong>1&nbsp;<span>234</span></strong><SUP class='c'>,56</SUP> €",
+                "Solde 1 234,56 €",
+            ),
+            (
+                "<div>Solde 2</div><div>1 234,56 €</div>",
+                "Solde 2 1 234,56 €",
+            ),
+            ("Solde<br>1 234,56 €", "Solde 1 234,56 €"),
+        ] {
+            let page = Page::new(&format!(
+                r#"<a href="/fr/mon-compte/portefeuille">{link}</a>"#
+            ));
+            assert_eq!(page.wallet_link().as_deref(), Some(shown), "{link}");
+        }
     }
 
     #[test]
