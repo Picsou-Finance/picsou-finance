@@ -682,9 +682,9 @@ mod tests {
             for (r, row) in rows.iter().enumerate() {
                 for (c, cell) in row.split('|').enumerate().filter(|(_, c)| !c.is_empty()) {
                     let (r, c) = (r as u32, c as u16);
-                    match cell.parse::<f64>() {
-                        Ok(number) => sheet.write_number(r, c, number).expect("a number"),
-                        Err(_) => sheet.write_string(r, c, cell).expect("a text"),
+                    match cell.parse::<Decimal>().ok().and_then(|n| n.to_f64()) {
+                        Some(number) => sheet.write_number(r, c, number).expect("a number"),
+                        None => sheet.write_string(r, c, cell).expect("a text"),
                     };
                 }
             }
