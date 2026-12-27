@@ -68,6 +68,9 @@ export function PropertyKindField({ draft, onChange, errors, idPrefix }: Propert
         labelID={`${idPrefix}-kind-label`}
         isGroupLabel
         status={errorStatus(errors.propertyType)}
+        // Detached: attached, the message's background rises behind a single input and shows between
+        // the cards.
+        statusVariant="detached"
       >
         <SelectableCardGroup
           id={`${idPrefix}-kind`}

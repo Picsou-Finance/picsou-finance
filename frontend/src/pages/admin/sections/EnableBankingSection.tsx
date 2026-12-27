@@ -14,6 +14,7 @@ import { TextArea } from '@astryxdesign/core/TextArea'
 import { TextInput } from '@astryxdesign/core/TextInput'
 import { Key } from '@phosphor-icons/react'
 import { CardHeader } from '@/components/shared/CardHeader'
+import { EnableBankingFormGuide } from '@/components/shared/EnableBankingFormGuide'
 import { EnableBankingPublicKey } from '@/components/shared/EnableBankingPublicKey'
 import type { AdminEnableBankingSettings } from '@/features/admin/api'
 import {
@@ -142,6 +143,16 @@ function ApplicationStep({ settings }: { settings: AdminEnableBankingSettings })
           {t('admin.enableBanking.app.open')}
         </Link>
       </div>
+      {/* Open until the application is known: after that it is only looked up again. */}
+      <Collapsible
+        trigger={<Text weight="medium">{t('setup.enablebanking.redirect.checklistTitle')}</Text>}
+        defaultIsOpen={settings.applicationId.length === 0}
+      >
+        <div className="flex flex-col gap-3 pt-2">
+          <EnableBankingFormGuide />
+          <Text type="supporting" color="secondary">{t('setup.enablebanking.redirect.activationBody')}</Text>
+        </div>
+      </Collapsible>
       <div className="sm:max-w-md">
         <TextInput
           label={t('admin.enableBanking.app.applicationId')}

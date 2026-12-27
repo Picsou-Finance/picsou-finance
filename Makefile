@@ -8,7 +8,7 @@ PYTHON   ?= $(if $(shell command -v python3 2>/dev/null),python3,python)
 
 .PHONY: help docs-index changelog prepare-release dev db dev-backend dev-frontend format deps test test-backend lint-backend unit-backend integration-backend \
         test-frontend lint-frontend unit-frontend test-e2e test-sidecars test-sidecar-base test-sidecar test-repo build desktop release \
-        new-migration new-connector
+        new-migration new-connector readme-screenshots
 
 help:
 	@echo "make dev                       PostgreSQL in Docker, backend on :8080, Vite on :5173"
@@ -25,6 +25,7 @@ help:
 	@echo "make lint-frontend             ESLint (zero warnings) and TypeScript"
 	@echo "make unit-frontend [SHARD=i/n] Vitest, optionally one shard (VITEST_JSON=file writes a JSON report)"
 	@echo "make test-e2e                  Playwright in demo mode"
+	@echo "make readme-screenshots        retake the README's images from the demo, in every language"
 	@echo "make test-sidecar SIDECAR=x    one sidecar image and its tests (x: $(firstword $(SIDECARS)), ...)"
 	@echo "make test-sidecars             the shared base, then every sidecar"
 	@echo "make test-repo [TEST=pattern]  the repository checks in .github/tests (docs, workflows, conventions; needs PyYAML)"
@@ -149,6 +150,11 @@ ifneq ($(PLAYWRIGHT_READY),1)
 endif
 	cd frontend && VITE_DEMO_MODE=true bun run test:e2e
 	cd frontend && bunx playwright test --config playwright.build.config.ts
+
+# Writes docs/screenshots/<language>/*.webp.
+readme-screenshots: | frontend/node_modules
+	cd frontend && bunx playwright install $(PLAYWRIGHT_DEPS) chromium
+	cd frontend && bunx playwright test --config playwright.screenshots.config.ts
 
 test-sidecars: test-sidecar-base
 	for sidecar in $(SIDECARS); do $(MAKE) --no-print-directory test-sidecar SIDECAR=$$sidecar || exit 1; done

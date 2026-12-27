@@ -252,7 +252,7 @@ See the [ADR](../decisions/2026-07-19-ibkr-flex-web-service.md) for the full API
   1012 ("Token has expired.") and a revoked or unknown one with 1015 ("Token is invalid.").
   Both fail the sync with the `SESSION_EXPIRED` code the other connectors use for a session
   only a new login clears, and flip the connection to `REAUTH_REQUIRED`: the member-wide sync
-  reports `NeedsReauth`, the Sync All row says to reconnect and opens the IBKR tab, and the tab
+  reports `NeedsReauth`, the Sync All row asks to reconnect, and the panel, there or on the IBKR tab,
   shows "Token refused" with the form to paste a new token and query id
   (`/api/ibkr/connect` sets the status back to `CONNECTED`). The panel blocks token replacement
   and removal while either request is pending, even if the member closes the confirmation

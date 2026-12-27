@@ -1,10 +1,10 @@
 # Feature: Contributors page
 
-> Last updated: 2026-12-17
+> Last updated: 2026-12-26
 
 ## Context
 
-Settings → System → About links to `/settings/contributors`, a page that credits everyone who
+Settings → Workspace & System → About links to `/settings/contributors`, a page that credits everyone who
 contributed to Picsou: a top-three podium, then the full ranking (#696). It must load instantly,
 work offline and self-hosted, and make no request to GitHub at runtime.
 
@@ -31,8 +31,8 @@ contributors of its own commit, including newcomers since the last committed sna
   three columns from 40rem of page width, read with a container query on the page root: from
   768px the sidebar takes 300px, and the viewport `sm:` grid left the third column 116px. Below
   40rem the three cards are rows. Cards are Astryx `ClickableCard`s to the contributor's profile,
-  with an Astryx `Avatar` and a rank `Badge`. Added lines are green (growth); removed lines stay
-  grey, since red is kept for an overrun, a delay or a failure.
+  with an Astryx `Avatar` and a rank `Badge`. Added lines are green and removed lines red, as in
+  any diff; a count of zero stays in ink.
 
 ### Flow
 

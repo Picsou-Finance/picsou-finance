@@ -1,6 +1,6 @@
 # Feature: Multi-account family system
 
-> Last updated: 2026-12-22
+> Last updated: 2026-12-26
 
 ## Context
 
@@ -86,7 +86,7 @@ own card. A pocket shared without its wallet still counts.
 
 ### Profile activation flow
 
-1. Admin creates a managed profile (no login). In **Settings → Members and access**,
+1. Admin creates a managed profile (no login). In **Settings → Members & Access**,
    « Ajouter un membre » asks whether the member gets their own access (steps 1–2 in one
    go, profile + login, then the activation link) or stays a managed profile.
 2. Admin picks « Créer un accès » in the member's menu → generates an activation token stored on `AppUser`.
@@ -157,7 +157,7 @@ does that with **Unlink SSO** below.
 
 ### Sign-in methods and SSO-managed admins
 
-`FamilyMemberResponse` also carries `hasPassword` and `ssoLinked`; Admin → Members shows them as
+`FamilyMemberResponse` also carries `hasPassword` and `ssoLinked`; Settings → Members & Access shows them as
 badges. **Unlink SSO** (`DELETE /api/admin/members/{memberId}/identities`, admin only, never on
 oneself) removes every identity of a member, bumps their `tokenVersion` and revokes their
 Remember-Me sessions, e.g. after an IdP account was compromised. A password-less member then
@@ -235,9 +235,9 @@ name) that the admin must retype before the destructive call is enabled.
 `PATCH /api/auth/username` updates the username of the currently authenticated user:
 1. Validates format and uniqueness (409 if taken)
 2. Updates `AppUser.username`
-3. **Re-issues both JWT cookies** (access + refresh) with the new username as subject
+3. **Re-issues both JWT cookies** (access + refresh) with the new username as subject, tied to the same device
 
-Step 3 is critical: without it, the next request would fail because the old JWT still contains the old username, which no longer exists in the DB.
+A request with only an `access_token` renames without new cookies, and a revoked device gets a 401 before any change (see [mfa-and-remember-me.md](mfa-and-remember-me.md)). The old tokens keep working either way: they name the user by `uid`, not by username.
 
 ### Key files
 
@@ -319,7 +319,7 @@ up, with a message, since it would leave for the member shown by then.
 - **PG native enum columns**: PostgreSQL enum types (`sharing_level`, `requisition_status`, `account_type`) require `@JdbcTypeCode(SqlTypes.NAMED_ENUM)` + `columnDefinition`. Without it, Hibernate sends a varchar and PG rejects the INSERT/UPDATE.
 - **Admin-only endpoints**: `FamilyController` member management methods call `requireAdmin()`. If a non-admin hits these, they get 403, and the global Axios interceptor turns any GET 403 into a full-app redirect to `/error/403`. The frontend must therefore **never call these for non-admins**: `FamilySettingsPage` lists no members (it only links an admin to Members and access), and admin pages sit under `RequireAdmin`. Regression: a non-admin's first login used to fire `/api/family/members` from the sidebar → 403 → `/error/403`.
 - **Stale auth store**: The frontend caches user info (including role) at login time. Changing role in DB requires re-login to take effect in the UI.
-- **Username change requires token rotation**: `PATCH /api/auth/username` must re-issue the JWT cookies. If you only update the DB row, the existing tokens still carry the old username — the filter can't find the user → immediate 401 on next request.
+- **Username change and tokens**: tokens resolve the user by the immutable `uid` claim, so those issued before a rename stay valid. `PATCH /api/auth/username` still re-issues the cookies to refresh the name in `sub`, except for a request with only an `access_token`, which must not gain a refresh token.
 - **A member's status tests `managed` first**: `memberStatus` in `MemberSummary.tsx` returns Administrator for `!managed` before looking at `activated`. Admins are also `hasLogin && activated`; testing those first would label them as an active access.
 - **Member deletion cascades everything — but order matters**: `FamilyService.deleteMember(id, requesterMemberId)` must delete the loaded `AppUser` **before** the member. `AppUser.member` is a non-nullable `@OneToOne`; deleting the member while a managed `AppUser` still references it makes Hibernate throw `TransientObjectException` at flush (before any SQL), so the DB `ON DELETE CASCADE` never runs. After the `AppUser` is removed, `memberRepository.delete(member)` cascades the rest (accounts, goals, sessions…) at the DB level. A Mockito `InOrder` test (`FamilyServiceTest.deleteMember_withLogin_deletesUserBeforeMember`) locks the ordering; a true flush test isn't possible because the PG-specific schema (`TIMESTAMPTZ`, native enums) won't replay on H2 (see "Member deletion" and `docs/conventions/testing.md`). Only two 403 guards remain — self-delete and last-admin (see "Member deletion"). Activated members are deletable (the old "cannot delete an activated member" rule was removed). The frontend requires retyping the display name (`ConfirmDialog confirmPhrase`) before deleting an activated member, and surfaces any backend error inside the dialog via `formatApiError` (see `docs/conventions/error-handling.md`).
 - **Cannot impersonate independent members or peer admins**: `Auth::effective_member` returns 403 when an admin's `?memberId=X` targets any activated user, any `ADMIN` user (even when deactivated during `ADMIN_RECOVERY_ENABLED=true`), any user with a password set, or any non-managed profile other than themselves. The sidebar switcher hides them via `selectSwitchableMembers`, but the backend is the authoritative guard — never rely on the frontend filter alone.

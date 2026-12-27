@@ -17,6 +17,7 @@ import { ACCOUNT_COLORS, ACCOUNT_TYPES, NON_LEDGER_ACCOUNT_TYPES, SUPPORTED_CURR
 import { extractErrorMessage } from '@/lib/errors'
 import { formatDate } from '@/lib/utils'
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog'
+import { FactRow, FactTable } from '@/components/shared/FactTable'
 import { FileDropZone } from '@/components/shared/FileDropZone'
 import { useImportActualBudget, usePlanActualImport, usePreviewActualBudget } from '@/features/actual/hooks'
 import type {
@@ -531,16 +532,10 @@ export function ActualBudgetTab() {
 
       {result && (
         <div className="flex flex-col gap-5">
-          {/* Counts, not money: one ink for all, the labels say which is which. Rows rather than
-              tiles, so a label that wraps on a phone never pushes its number out of line. */}
-          <dl className="flex flex-col divide-y divide-border">
-            {RESULT_KEYS.map((key) => (
-              <div key={key} className="flex items-baseline justify-between gap-3 py-2 first:pt-0">
-                <dt><Text color="secondary">{t(`sync.actual.${key}`)}</Text></dt>
-                <dd><Text weight="semibold" hasTabularNumbers>{result[key]}</Text></dd>
-              </div>
-            ))}
-          </dl>
+          {/* Counts, not money: one ink for all, the labels say which is which. */}
+          <FactTable>
+            {RESULT_KEYS.map((key) => <FactRow key={key} id={key} label={t(`sync.actual.${key}`)} value={result[key]} />)}
+          </FactTable>
           {/* Information, not an alarm: nothing was changed for these rows. */}
           {result.warnings.map((warning) => (
             <p key={warning.reason} role="status">

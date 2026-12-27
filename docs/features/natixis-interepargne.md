@@ -1,6 +1,6 @@
 # Feature: Natixis Interépargne sync
 
-> Last updated: 2026-12-15
+> Last updated: 2026-12-26
 
 ## Context
 
@@ -264,7 +264,7 @@ spending. The rows stay visible on the account page and in exports.
 - **Disconnecting during the second factor** cancels the login on the sidecar (`/cancel`,
   best effort, 10 s). When this happens through an account deletion, the call runs inside
   that deletion's transaction.
-- **Dev port: 8015** (`application-dev.yml`).
+- **Dev port: 8016** (`backend-rs/src/sidecars.tsv`), used only with `APP_NATIVE_SIDECARS=false`.
 - **In-process Rust sidecar (`backend-rs/src/native_sidecars/natixis/mod.rs`):** used by the
   desktop app (and when `APP_NATIVE_SIDECARS=true`). When the profile check answers `403`
   `WEBAUTHN_REGISTRATION_REQUIRED`, it puts off the passkey registration

@@ -110,6 +110,24 @@ class DocsTest(unittest.TestCase):
                     broken.append(f"{name} -> {target}")
         self.assertEqual(broken, [])
 
+    def test_the_translated_readmes_say_as_much_as_the_english_one(self):
+        # A line added to README.md alone leaves the other languages behind without a sound. Their
+        # text cannot be compared, so their skeleton is: headings, list items, table rows, links.
+        def skeleton(path, language):
+            text = path.read_text(encoding="utf-8").replace(f"docs/screenshots/{language}/", "docs/screenshots/")
+            links = [target for target in re.findall(r"\]\(([^)\s]+)\)|src(?:set)?=\"([^\"]+)\"", text)]
+            links = [a or b for a, b in links]
+            return {
+                "blocks": re.findall(r"^(#+ |- |\||> |```)", text, re.M),
+                # Badges carry translated words, and a page's own headings are translated too.
+                "links": [target for target in links if not target.startswith(("#", "https://img.shields.io/"))],
+            }
+
+        english = skeleton(ROOT / "README.md", "en")
+        for language in ("fr", "de", "es"):
+            with self.subTest(language=language):
+                self.assertEqual(skeleton(ROOT / f"README.{language}.md", language), english)
+
     def test_every_note_has_the_header_that_the_index_reads(self):
         # docs/INDEX.md itself may miss a note merged since the last release: no pull request edits it.
         for folder in ("features", "decisions", "conventions", "lessons"):
@@ -143,6 +161,9 @@ class DocsTest(unittest.TestCase):
         french = {"le", "les", "des", "est", "une", "pour", "avec", "dans", "sur", "pas", "qui", "que",
                   "du", "au", "aux", "ce", "cette", "sont", "vous", "nous"}
         for name in tracked("docs/*.md", "*.md"):
+            # README.fr.md and its siblings translate the front page, for readers who do not code here.
+            if re.fullmatch(r"README\.[a-z]{2}\.md", name):
+                continue
             text = (ROOT / name).read_text(encoding="utf-8")
             text = re.sub(r"```.*?```|`[^`]*`|\"[^\"\n]*\"|«[^»]*»", "", text, flags=re.S)
             words = re.findall(r"[a-zàâçéèêëîïôûùüÿœ']+", text.lower())

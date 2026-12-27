@@ -97,6 +97,7 @@ vi.mock('@/features/accounts/hooks', () => ({
   useUpdateDebtMetadata: () => ({ mutateAsync: updateDebtMetadata, isPending: false }),
   useAllAccounts: () => ({ data: accounts.current, refetch: refetchAccounts }),
   useToggleAccountVisibility: () => ({ mutate: toggleVisibility, isPending: false }),
+  useInstitutionLogoUrl: () => () => null,
 }))
 
 vi.mock('@/features/sync/hooks', () => ({

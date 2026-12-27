@@ -135,7 +135,8 @@ export function failureKey(code: string, reconnect: boolean) {
 
 type StatusQuery = { data?: SidecarSessionStatus; isError: boolean; error: unknown }
 
-export function useSidecarErrors(prefix: string, status: StatusQuery) {
+/** `signingIn`: the last import's failure stays unsaid while the member signs in again because of it. */
+export function useSidecarErrors(prefix: string, status: StatusQuery, signingIn = false) {
   const { t: translate, i18n } = useTranslation()
   // The allowlist spans all banks. Even a known code might not have a
   // translation for this provider, for example after a server upgrade.
@@ -151,7 +152,7 @@ export function useSidecarErrors(prefix: string, status: StatusQuery) {
 
   // Keep the text, code and report action on the same failure. A local validation
   // error takes precedence over a stale job and must never offer a public report.
-  const failed = status.data?.syncStatus === 'FAILED'
+  const failed = !signingIn && status.data?.syncStatus === 'FAILED'
   const statusError = status.isError ? formatError(status.error) : null
   const visibleError = state.error ?? (failed ? messageForCode(status.data?.lastSyncError, 'sync') : statusError)
   const visibleErrorCode = state.error ? state.errorCode

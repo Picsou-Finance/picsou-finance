@@ -71,12 +71,12 @@ export function AnalysisPage() {
       />
 
       {pyramid.isLoading && (
-        <div className="flex flex-col gap-4" aria-busy="true">
-          <Skeleton height={120} index={0} />
-          <div className="grid gap-4 lg:grid-cols-2">
-            <Skeleton height={240} index={1} />
-            <Skeleton height={240} index={2} />
+        <div className="grid items-start gap-4 lg:grid-cols-2" aria-busy="true">
+          <div className="flex flex-col gap-4">
+            <Skeleton height={144} index={0} />
+            <Skeleton height={176} index={1} />
           </div>
+          <Skeleton height={336} index={2} />
         </div>
       )}
 
@@ -127,7 +127,10 @@ export function AnalysisPage() {
               diversification.isError ? (
                 <ErrorState title={t('analysis.error')} onRetry={() => void diversification.refetch()} />
               ) : diversification.isLoading ? (
-                <Skeleton height={288} />
+                <div className="grid items-start gap-4 lg:grid-cols-2" aria-busy="true">
+                  <Skeleton height={400} index={0} />
+                  <Skeleton height={400} index={1} />
+                </div>
               ) : diversification.data ? (
                 <DiversificationSection data={diversification.data} />
               ) : null
@@ -135,10 +138,12 @@ export function AnalysisPage() {
 
             {activeTab === 'projection' && <ProjectionSection />}
 
-            {activeTab === 'simulation' && <SimulationSection
+            {activeTab === 'simulation' && (
+              <SimulationSection
                 pyramid={pyramid.data}
                 onConfigureExpenses={targets.data ? () => openTargets('expenses') : undefined}
-              />}
+              />
+            )}
           </div>
         </div>
       )}
