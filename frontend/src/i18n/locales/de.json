@@ -953,7 +953,7 @@
     "jouissanceDate": "Datum der Nutzungsberechtigung",
     "annualDistribution": "Jährliche Ausschüttung je Anteil (€)",
     "annualDistributionHint": "Betrag und Rhythmus gehören zusammen: beides oder keins. Schätzt die kommenden Zahlungen. Reinvestierte Beträge bleiben außerhalb des Budgets.",
-    "distributionFrequency": "Ausschüttungsrhythmus",
+    "distributionFrequency": "Ausschüttungs\u00adrhythmus",
     "frequencyMonthly": "Monatlich",
     "frequencyQuarterly": "Vierteljährlich",
     "frequencyNone": "Nicht angegeben",

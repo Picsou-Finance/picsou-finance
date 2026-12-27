@@ -141,9 +141,8 @@ left at end = left so far + Σ signed recurring dues from today to the cycle's l
 ```
 
 `left so far` is the flow diagram's unspent (or shortfall) node, so the figure and the diagram below
-it never disagree. The parts are cells (`FactTable`) beside the figure from a 48rem card, under it
-below, each with its sign under its label; a part that is zero (nothing saved, nothing sent out) is
-left out.
+it never disagree. The parts are tiles (`FactTable`) under the figure, each with its sign under its
+label; a part that is zero (nothing saved, nothing sent out) is left out.
 Under the figure, only its date (« Au 31 décembre 2026 »): how it is reached is behind its info
 icon. A past cycle has no dues ahead: it shows what was left
 on its last day, and the envelopes and dues cards make way for a note. The home page's This month
