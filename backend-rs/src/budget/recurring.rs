@@ -115,8 +115,9 @@ pub struct Series {
     pub edited: bool,
     /// The expected amount is the one the member typed, not one detected.
     pub amount_typed: bool,
-    /// How many days after its due date a payment may still come, from how much the recent ones
-    /// moved. None until a detection measured it.
+    /// How many days after its due date a payment may still come, from how late the recent ones came.
+    /// None while the due date is the member's own, or one period after it: nothing was measured
+    /// around that day.
     pub due_margin_days: Option<i32>,
 }
 
@@ -329,7 +330,7 @@ pub fn is_stale(
 }
 
 /// The last day a payment due on `due` is still awaited: a day later, it is late.
-fn awaited_until(due: NaiveDate, margin_days: Option<i32>) -> NaiveDate {
+pub(super) fn awaited_until(due: NaiveDate, margin_days: Option<i32>) -> NaiveDate {
     let margin = u64::try_from(margin_days.unwrap_or(0)).unwrap_or(0);
     due.checked_add_days(Days::new(margin))
         .unwrap_or(NaiveDate::MAX)
@@ -549,7 +550,7 @@ pub struct RecurringOccurrenceResponse {
 
 /// Projects confirmed, non-stale series from today through today + horizon, plus credit-card
 /// payments due in the window. A payment past its due date but within its margin is still to come:
-/// it counts today, not one period later.
+/// it counts today, not one period later, unless it is already on an account.
 pub async fn upcoming(
     state: &AppState,
     member_id: i64,
@@ -567,12 +568,22 @@ pub async fn upcoming(
         NaiveDate::MIN
     });
     let mut occurrences = Vec::new();
-    for s in series_of_member(&state.db, member_id, Some(RecurringStatus::Confirmed)).await? {
+    let followed = series_of_member(&state.db, member_id, Some(RecurringStatus::Confirmed)).await?;
+    let awaited = |s: &&Series| {
+        s.next_due_date
+            .is_some_and(|due| due < today && awaited_until(due, s.due_margin_days) >= today)
+    };
+    let awaited: Vec<&Series> = followed.iter().filter(awaited).collect();
+    let received = detection::received(state, member_id, &awaited, today).await?;
+    for s in &followed {
         let Some(mut due) = s.next_due_date else {
             continue;
         };
         if is_stale(Some(due), Some(today), s.cadence) {
             continue;
+        }
+        if received.contains(&s.id) {
+            due = next(s.cadence, due);
         }
         while awaited_until(due, s.due_margin_days) < today {
             due = next(s.cadence, due);
@@ -760,13 +771,11 @@ pub async fn update(
     // A new name or category is no figure: the series keeps following its payments.
     let new_amount = s.expected_amount != stored.expected_amount;
     s.amount_typed |= new_amount;
-    if s.cadence != stored.cadence {
+    let new_due = s.cadence != stored.cadence || s.next_due_date != stored.next_due_date;
+    if new_due {
         s.due_margin_days = None;
     }
-    s.edited |= new_amount
-        || s.cadence != stored.cadence
-        || s.next_due_date != stored.next_due_date
-        || s.counterparty != stored.counterparty;
+    s.edited |= new_amount || new_due || s.counterparty != stored.counterparty;
     save_typed(&mut tx, auth.member_id, &s, state.clock.now()).await?;
     tx.commit().await?;
     Ok(axum::Json(response(&s, None)))

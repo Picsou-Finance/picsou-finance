@@ -564,15 +564,21 @@ silently**, with a safety net so silent ≠ unexplained.
   `analyse(transactions)` then scores a `Candidate`:
   `confidence = 0.45·regularity + 0.35·amountStability + 0.20·volume`. Amounts are classified
   `FIXED` (≤ 0.15 spread) / `VARIABLE` (≤ 0.40) / `UNSTABLE` (rejected). A series **auto-confirms**
-  only with **≥ 3 occurrences, regular intervals, FIXED amount, and confidence ≥ 0.80**.
+  only with **≥ 3 occurrences, regular intervals, FIXED amount, and confidence ≥ 0.80**. An income
+  must also have been steady over the whole lookback, not just over its last four payments.
   What is not regular that way gets a second look, with a `Latitude`:
-  - **Income** (every payment comes in, none is an internal transfer, or the member follows the
-    series): regular by its dates alone, whatever its amounts. A wage follows the hours worked. It is
-    `VARIABLE`, so it waits for the member's word, and its moving median makes no price step.
+  - **Income** (every payment comes in, none is an internal transfer or pays back a loan or a card, or
+    the member follows the series): regular by its dates alone, whatever its amounts. A wage follows
+    the hours worked. It is `VARIABLE`, so it waits for the member's word, and its moving median makes
+    no price step.
   - **Followed** (an expense of a `CONFIRMED` series): one odd amount among the last four does not
     end it. Other expenses keep the 40% limit, or the weekly shopping would look like a subscription.
   - Both may miss one payment, and have a few extra ones (`without_extras`: one in five at most),
-    such as a bonus the employer pays apart. An extra payment is not linked to the series.
+    such as a bonus the employer pays apart. An extra payment is not linked to the series, nor is
+    what a followed payee pays back.
+  - An odd amount before the usual day is left undecided (`without_undecided`): expenses paid back by
+    the employer do not stand for the wage, which is still due. Once that day has passed without
+    another payment, it was the payment of that period.
 
   These come after the others, so they never take the name of a series regular on its own, and are
   never confirmed silently.
@@ -599,11 +605,16 @@ silently**, with a safety net so silent ≠ unexplained.
 - **Due date and margin** — `next_due` asks each of the last five payments where the next one falls if
   it keeps its day, and takes the latest day that two of them share, give or take 2. A wage paid early
   before a holiday so leaves the next one on its usual day, while a new day counts from its second
-  payment on. Without a shared day, it is one period after the last payment. When the member typed the
-  due date and the payment came that day, their day stands. The margin (`due_margin_days`, V185,
-  SQLite V32) is how far those payments fell from the due date, up to 30% of the period: nothing is
-  set by country, employer or day of the month. Until it has passed, the series is not `LATE`, the row
-  reads "Expected since …", and the calendar counts the payment today instead of one period later.
+  payment on. A payment on the last day of a month may stand for any later day: 28 February does not
+  turn the 31st into the 28th. Without a shared day, or when the payments count the days instead (every
+  28 days), it is one period after the last payment. When the member typed the due date and the payment
+  came that day, their day stands. The margin (`due_margin_days`, V185, SQLite V32) is how late those
+  payments came, up to 30% of the period; coming early gives no more time, and nothing is set by
+  country, employer or day of the month. It is `NULL`, which counts as 0, around a date the member
+  typed. Until it has passed, the series is not `LATE`, the row reads "Expected since …" from the second
+  day on, and the calendar counts the payment today instead of one period later. Not every sync runs the
+  detection, so the calendar first checks that the payment is not already on an account
+  (`detection::received`).
 - **Price-change detection** — `isPriceChange(prev, curr)` fires only on a step that is **both**
   ≥ 0.01 absolute **and** > 5% relative, so cent-level drift on a "fixed" subscription stays quiet.
 - **Runtime status is computed, never stored** — `recurring_status` is a native PG enum
