@@ -1232,6 +1232,7 @@ pub fn cookie_in_scope(cookie: &StoredCookie) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::webview_bank::{FakeWindow, Shown};
 
     #[test]
     fn a_harvest_of_a_failed_attempt_connects_nobody() {
@@ -1280,6 +1281,31 @@ mod tests {
         ));
         assert!(manager.sessions.lock().unwrap().contains_key("member"));
         assert!(manager.take_cached_snapshot("member").is_some());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_page_that_cannot_be_loaded_is_not_a_window_the_member_closed() {
+        for (shown, status, error_code, seconds) in [
+            (Shown::Nothing, "FAILED", Some("UPSTREAM_UNAVAILABLE"), 3),
+            (Shown::Closed, "CANCELLED", None, 0),
+        ] {
+            let manager = RevolutWebviewManager::new();
+            manager.processes.lock().unwrap().insert(
+                "p".to_owned(),
+                ProcessEntry {
+                    status: ProcessStatus::WaitingLogin,
+                    window_label: "w".to_owned(),
+                    created_at: Instant::now(),
+                },
+            );
+            let (page, after) = FakeWindow::new(vec![(0, shown)]).follow(&manager).await;
+            assert_eq!((page, after), (None, seconds));
+            let ended = manager.get_status("p").unwrap();
+            assert_eq!(
+                (ended.status, ended.error_code.as_deref()),
+                (status, error_code)
+            );
+        }
     }
 
     #[test]

@@ -1444,6 +1444,33 @@ pub(crate) fn random_hex(num_bytes: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::webview_bank::{FakeWindow, Shown};
+
+    #[tokio::test(start_paused = true)]
+    async fn a_page_that_cannot_be_loaded_is_not_a_window_the_member_closed() {
+        for (shown, status, error_code, seconds) in [
+            (Shown::Nothing, "FAILED", Some("UPSTREAM_UNAVAILABLE"), 3),
+            (Shown::Closed, "CANCELLED", None, 0),
+        ] {
+            let manager = BnpWebviewManager::new();
+            manager.processes.lock().unwrap().insert(
+                "p".to_owned(),
+                ProcessEntry {
+                    brand: BNP_BRAND,
+                    status: ProcessStatus::WaitingLogin,
+                    window_label: "w".to_owned(),
+                    created_at: Instant::now(),
+                },
+            );
+            let (page, after) = FakeWindow::new(vec![(0, shown)]).follow(&manager).await;
+            assert_eq!((page, after), (None, seconds));
+            let ended = manager.get_status("p").unwrap();
+            assert_eq!(
+                (ended.status, ended.error_code.as_deref()),
+                (status, error_code)
+            );
+        }
+    }
 
     #[test]
     fn a_snapshot_arriving_after_the_attempt_failed_does_not_revive_it() {

@@ -1,6 +1,6 @@
 # Feature: Desktop app
 
-> Last updated: 2026-12-26
+> Last updated: 2026-12-27
 
 ## Opening the unsigned desktop app (macOS Gatekeeper & Windows SmartScreen)
 
@@ -191,6 +191,14 @@ The title bar and the loading page follow the theme chosen in Settings, Appearan
   bridge), including when the disconnect lands while the window is still opening; a status poll
   that arrives after the disconnect answers `AUTH_ATTEMPT_EXPIRED` and starts no sync. A WebView
   `processId` is refused by `POST /api/bnp/auth/complete` and stays usable by its own window.
+- **A bank that cannot be reached is not a window the member closed.** `next_page`
+  (`webview_bank/mod.rs`) follows the window for the three banks. When the first page fails to load
+  (offline, site down), macOS gives the window no address and `window.url()` fails, as it does for a
+  window that is gone. So an error counts as `CANCELLED`, which the panel shows without a message, only
+  when `get_webview_window` no longer finds the window. An open window without a page for `BLANK_TTL`
+  (3 s) closes and ends the attempt with `FAILED` / `UPSTREAM_UNAVAILABLE`, which each panel shows as
+  its own error. Not tried on Windows and Linux, where `wry` answers with an address: the attempt then
+  goes on until the member closes the window or its five minutes run out.
 - On a later read, BNP Paribas and Hello bank! can return a cookie renewal after
   the session check, and Amex after the balance is parsed. The bridge keeps
   the original cookie scope. A subsequent collection failure can return
@@ -478,7 +486,8 @@ SmartScreen still warns on the first install (see Windows above).
   downgrade guard, migration failure classification, the window's theme kept between launches and
   in the page's colours, the main-window navigation guard, runtime
   port-scoped IPC capabilities, splash CSP, the WebView navigation scheme filter and
-  main-frame host allowlists, the external link filter, and the shell texts in four languages.
+  main-frame host allowlists, a bank window without a page told from a closed one, the external
+  link filter, and the shell texts in four languages.
 - `backend-rs`: `sqlite_foundation` and `desktop_mode` integration tests cover SQLite schema
   parity, exact `Decimal` precision, V1->V2 migrations, and Desktop auth/setup flows.
 - Manual run: `make desktop`, or `PICSOU_DESKTOP_RUNTIME=../runtime cargo run` from `desktop/src-tauri`.
