@@ -568,9 +568,7 @@ pub async fn upcoming(
         NaiveDate::MIN
     });
     let mut occurrences = Vec::new();
-    let followed = series_of_member(&state.db, member_id, Some(RecurringStatus::Confirmed)).await?;
-    let received = detection::received(state, member_id, &followed, today).await?;
-    for s in &followed {
+    for s in detection::followed_today(state, member_id, today).await? {
         let Some(due) = s.next_due_date else {
             continue;
         };
@@ -580,7 +578,6 @@ pub async fn upcoming(
         // Counted from the due date itself, or the 31st would stay on the 28th after February.
         let dues = (0..)
             .map(|periods| after(s.cadence, due, periods))
-            .skip(usize::from(received.contains(&s.id)))
             .skip_while(|due| awaited_until(*due, s.due_margin_days) < today)
             .map(|due| due.max(today))
             .take_while(|due| *due <= end);
