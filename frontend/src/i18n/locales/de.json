@@ -565,6 +565,7 @@
       "series": {
         "reference": "Referenz",
         "range": "Je nach Marktlage",
+        "gains": "Gewinne",
         "custom": "Deine Rendite"
       },
       "rangeValue": "{{low}} bis {{high}}",

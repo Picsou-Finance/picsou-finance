@@ -171,6 +171,7 @@ Shape, sizing and variants are defined in `frontend/src/components/ui/{button,ba
 ### Charts
 - **Series colors:** the Growth Green family, lightened for fills, deepened for primary lines.
 - **Curves:** smooth, dot-free curves at rest (`dot={false}` required on every Recharts `<Area>` and `<Line>` series; use `activeDot` on hover only). Enforced in CI via `design-guardrails.test.ts`.
+- **Areas:** what a curve adds up is filled down to the axis. The card never shows between two areas of one chart: a gap in the middle reads as missing data.
 - **Grid:** hairline, low-contrast — the data owns the chart, the grid only orients.
 - **Tooltips:** inverted surface (`bg-foreground text-background`), `rounded-md`, no shadow.
 

@@ -575,6 +575,7 @@
       "series": {
         "reference": "Référence",
         "range": "Selon les marchés",
+        "gains": "Gains",
         "custom": "Votre rendement"
       },
       "rangeValue": "{{low}} à {{high}}",

@@ -117,6 +117,11 @@
     --chart-3: oklch(0.508 0.118 165.612);
     --chart-4: oklch(0.555 0.128 164.4);
     --chart-5: oklch(0.596 0.145 163.225);
+    /* The projection's two filled bands: the payments as the deep ground, the gains lighter over
+       them. Named apart from the ramp, whose order turns over on dark: there the payments would be
+       the brightest slab of the page. */
+    --projection-paid: var(--slice-3);
+    --projection-gain: var(--slice-7);
     --chart-area-opacity: 0.18;
 
     /* Slice colours: the app's one green, from the largest slice to the smallest, so a breakdown
@@ -194,6 +199,8 @@
        the foreground overshoot arc above it (the goal calendar). chart-5 rose with the card. */
     --chart-4: oklch(0.58 0.145 163.225);
     --chart-5: oklch(0.55 0.118 165.612);
+    --projection-paid: var(--slice-9);
+    --projection-gain: var(--slice-5);
     /* The net-worth area's green wash lifts the dark card toward the darker series drawn over it,
        so it stays faint enough for the dashed invested line to keep 3:1. */
     --chart-area-opacity: 0.08;
