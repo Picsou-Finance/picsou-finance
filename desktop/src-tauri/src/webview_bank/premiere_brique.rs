@@ -1,0 +1,485 @@
+//! La Première Brique (LPB) sign-in in a native window.
+//!
+//! The member signs in on LPB's own page: only its form carries a reCAPTCHA, and Picsou never
+//! sees the e-mail or the password. The pages behind it need the session's cookies alone, so the
+//! window closes as soon as `picsou::native_sidecars::premiere_brique` confirms them, and the same
+//! reader then fetches the portfolio over plain HTTP for every sync.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+
+use axum::http::StatusCode;
+use picsou::native_sidecars::NativeSidecarError;
+use picsou::native_sidecars::premiere_brique::Reader;
+use serde_json::{Value, json};
+use tauri::{
+    AppHandle, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
+};
+use uuid::Uuid;
+
+use super::bnp::{ApiError, WebviewStartResponse, WebviewStatusResponse};
+use super::{
+    check_navigation_scheme, document_ready_complete, enforce_main_frame_url,
+    is_allowed_main_frame_url, is_domain_or_subdomain,
+};
+
+const BANK: &str = "LPB";
+const DOMAIN: &str = "lapremierebrique.fr";
+const APP_HOST: &str = "app.lapremierebrique.fr";
+const LOGIN_URL: &str = "https://app.lapremierebrique.fr/fr/users/sign_in";
+const WINDOW_TITLE: &str = "Connexion — La Première Brique";
+
+const LOGIN_TTL: Duration = Duration::from_secs(300);
+/// How long a session waits for the backend, which polls every few seconds.
+const DONE_TTL: Duration = Duration::from_secs(180);
+const POLL_INTERVAL: Duration = Duration::from_millis(600);
+
+/// Prepares LPB's sign-in page, each time it is shown:
+/// - "Se souvenir de moi" is ticked, or LPB would end the session within hours and every sync
+///   would ask the member to sign in again. The box stays theirs to untick.
+/// - The Google, Apple and LinkedIn buttons are hidden: those providers refuse to sign in inside
+///   an app's window. `navigation_allowed` blocks them too.
+///
+/// Set through the CSSOM: LPB's content security policy may refuse a style element.
+const PREPARE_PAGE_JS: &str = r#"(function () {
+  if (location.hostname !== "app.lapremierebrique.fr") return;
+  function prepare() {
+    document.querySelectorAll('input[type="checkbox"][name="user[remember_me]"]').forEach(function (box) {
+      if (box.dataset.picsou) return;
+      box.dataset.picsou = "1";
+      box.checked = true;
+    });
+    document.querySelectorAll('a[href*="/users/auth/"], form[action*="/users/auth/"]').forEach(function (el) {
+      el.style.setProperty("display", "none", "important");
+    });
+  }
+  ["DOMContentLoaded", "turbo:load", "turbo:render"].forEach(function (event) {
+    document.addEventListener(event, prepare);
+  });
+})();"#;
+
+#[derive(Debug, Clone)]
+enum Status {
+    Waiting,
+    Done { session_state: String, at: Instant },
+    Cancelled,
+    Failed(String),
+}
+
+struct Process {
+    status: Status,
+    window_label: String,
+    created_at: Instant,
+}
+
+pub struct PremiereBriqueWebviewManager {
+    processes: Mutex<HashMap<String, Process>>,
+    reader: Reader,
+}
+
+impl PremiereBriqueWebviewManager {
+    pub fn new() -> Self {
+        Self {
+            processes: Mutex::default(),
+            reader: Reader::default(),
+        }
+    }
+
+    fn processes(&self) -> MutexGuard<'_, HashMap<String, Process>> {
+        self.processes.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Opens the sign-in window, closing the one an earlier attempt left open.
+    pub async fn start_login(
+        self: &Arc<Self>,
+        app: AppHandle,
+    ) -> Result<WebviewStartResponse, ApiError> {
+        let internal = || ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR");
+        self.close_all(&app);
+        let process_id = Uuid::new_v4().simple().to_string();
+        let window_label = format!("picsou-premiere-brique-{process_id}");
+        let login_url = Url::parse(LOGIN_URL).map_err(|_| internal())?;
+        self.insert(&process_id, &window_label);
+
+        let (manager, pid) = (Arc::clone(self), process_id.clone());
+        let window = tokio::task::spawn_blocking(move || {
+            let (on_load, load_pid) = (Arc::clone(&manager), pid.clone());
+            let back_to = login_url.clone();
+            let window =
+                WebviewWindowBuilder::new(&app, &window_label, WebviewUrl::External(login_url))
+                    .title(WINDOW_TITLE)
+                    .inner_size(1040.0, 780.0)
+                    .min_inner_size(720.0, 560.0)
+                    .center()
+                    .incognito(true)
+                    .visible(true)
+                    .focused(true)
+                    .initialization_script(PREPARE_PAGE_JS)
+                    .on_navigation(navigation_allowed)
+                    .on_page_load(move |window, payload| {
+                        enforce_main_frame_url(
+                            BANK,
+                            &window,
+                            payload.url(),
+                            &back_to,
+                            |url| is_allowed_main_frame_url(url, &[DOMAIN]),
+                            || {
+                                on_load.end(
+                                    &load_pid,
+                                    Status::Failed("UPSTREAM_UNAVAILABLE".to_owned()),
+                                );
+                            },
+                        );
+                    })
+                    .build()?;
+            window.on_window_event(move |event| {
+                if matches!(
+                    event,
+                    WindowEvent::CloseRequested { .. } | WindowEvent::Destroyed
+                ) {
+                    manager.end(&pid, Status::Cancelled);
+                }
+            });
+            Ok::<WebviewWindow, tauri::Error>(window)
+        })
+        .await
+        .map_err(|_| internal())?
+        .map_err(|_| {
+            self.processes().remove(&process_id);
+            ApiError::new(StatusCode::BAD_GATEWAY, "UPSTREAM_UNAVAILABLE")
+        })?;
+        tracing::info!("La Première Brique sign-in window opened");
+
+        let (manager, pid) = (Arc::clone(self), process_id.clone());
+        tokio::spawn(async move { manager.watch(&pid, window).await });
+        Ok(WebviewStartResponse {
+            process_id,
+            status: "WAITING_LOGIN",
+        })
+    }
+
+    fn insert(&self, process_id: &str, window_label: &str) {
+        self.processes().insert(
+            process_id.to_owned(),
+            Process {
+                status: Status::Waiting,
+                window_label: window_label.to_owned(),
+                created_at: Instant::now(),
+            },
+        );
+    }
+
+    /// The state of an attempt. Its session is given once, then forgotten.
+    pub fn get_status(&self, process_id: &str) -> Result<WebviewStatusResponse, ApiError> {
+        let gone = || ApiError::new(StatusCode::GONE, "SESSION_EXPIRED");
+        let mut processes = self.processes();
+        let process = processes.get(process_id).ok_or_else(gone)?;
+        if matches!(process.status, Status::Waiting) {
+            return Ok(answer("WAITING_LOGIN"));
+        }
+        let ended = processes.remove(process_id).ok_or_else(gone)?;
+        match ended.status {
+            Status::Done { at, .. } if at.elapsed() >= DONE_TTL => Err(gone()),
+            Status::Done { session_state, .. } => Ok(WebviewStatusResponse {
+                session_state: Some(session_state),
+                ..answer("DONE")
+            }),
+            Status::Failed(code) => Ok(WebviewStatusResponse {
+                error_code: Some(code),
+                ..answer("FAILED")
+            }),
+            Status::Waiting | Status::Cancelled => Ok(answer("CANCELLED")),
+        }
+    }
+
+    pub fn cancel(&self, app: &AppHandle, process_id: &str) -> bool {
+        let removed = self.processes().remove(process_id);
+        removed.is_some_and(|process| {
+            destroy(app, &process.window_label);
+            true
+        })
+    }
+
+    /// Closes every window; the backend is told their attempts expired.
+    pub fn close_all(&self, app: &AppHandle) {
+        let open: Vec<Process> = self.processes().drain().map(|(_, p)| p).collect();
+        for process in open {
+            destroy(app, &process.window_label);
+        }
+    }
+
+    /// The portfolio as `/portfolio` of the Docker sidecar answers it.
+    pub async fn portfolio(&self, session_state: &str) -> Result<Value, NativeSidecarError> {
+        self.reader.portfolio(session_state).await
+    }
+
+    /// Ends an attempt still waiting for the member; whether it was.
+    fn end(&self, process_id: &str, status: Status) -> bool {
+        let mut processes = self.processes();
+        let waiting = processes
+            .get_mut(process_id)
+            .filter(|p| matches!(p.status, Status::Waiting));
+        waiting.is_some_and(|process| {
+            process.status = status;
+            true
+        })
+    }
+
+    fn is_waiting(&self, process_id: &str) -> bool {
+        self.processes()
+            .get(process_id)
+            .is_some_and(|p| matches!(p.status, Status::Waiting))
+    }
+
+    /// Follows the window until LPB takes its cookies for a signed-in member's.
+    async fn watch(self: Arc<Self>, process_id: &str, window: WebviewWindow) {
+        let mut signed_out: Option<Url> = None;
+        while self.is_waiting(process_id) {
+            if self.expired(process_id) {
+                tracing::warn!("La Première Brique sign-in window timed out");
+                self.end(process_id, Status::Failed("SESSION_EXPIRED".to_owned()));
+                break;
+            }
+            let Ok(url) = window.url() else {
+                self.end(process_id, Status::Cancelled);
+                break;
+            };
+            if !may_be_signed_in(&url) {
+                signed_out = None;
+            } else if signed_out.as_ref() != Some(&url) && document_ready_complete(&window).await {
+                match self.session(&window).await {
+                    Ok(session_state) => {
+                        self.finish(process_id, session_state);
+                        break;
+                    }
+                    // One of LPB's public pages (its projects, a sign-up): asked again only once
+                    // the member moves on.
+                    Err(error) if error.detail == "SESSION_EXPIRED" => signed_out = Some(url),
+                    Err(error) => {
+                        tracing::warn!(
+                            "La Première Brique session check failed (code={})",
+                            error.detail
+                        );
+                        self.end(process_id, Status::Failed(error.detail));
+                        break;
+                    }
+                }
+            }
+            tokio::time::sleep(POLL_INTERVAL).await;
+        }
+        let _ = window.destroy();
+    }
+
+    fn expired(&self, process_id: &str) -> bool {
+        self.processes()
+            .get(process_id)
+            .is_none_or(|p| p.created_at.elapsed() >= LOGIN_TTL)
+    }
+
+    /// Hands the session to the backend's next poll, and drops it if none comes.
+    fn finish(self: &Arc<Self>, process_id: &str, session_state: String) {
+        let done = Status::Done {
+            session_state,
+            at: Instant::now(),
+        };
+        if !self.end(process_id, done) {
+            return;
+        }
+        tracing::info!("La Première Brique signed in, closing the window");
+        let (manager, pid) = (Arc::clone(self), process_id.to_owned());
+        tokio::spawn(async move {
+            tokio::time::sleep(DONE_TTL).await;
+            manager.processes().remove(&pid);
+        });
+    }
+
+    /// The window's cookies as a session LPB confirms, `SESSION_EXPIRED` when it does not.
+    async fn session(&self, window: &WebviewWindow) -> Result<String, NativeSidecarError> {
+        let window = window.clone();
+        // WebView2 answers from the main thread: asking from an async task could deadlock.
+        let cookies = tokio::task::spawn_blocking(move || window.cookies())
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .unwrap_or_default();
+        let state = session_state(cookies.iter().map(|c| Cookie {
+            name: c.name(),
+            value: c.value(),
+            domain: c.domain().unwrap_or(APP_HOST),
+            path: c.path().unwrap_or("/"),
+        }))
+        .ok_or_else(|| NativeSidecarError::new(StatusCode::UNAUTHORIZED, "SESSION_EXPIRED"))?;
+        self.reader.confirm_session(&state).await
+    }
+}
+
+fn answer(status: &'static str) -> WebviewStatusResponse {
+    WebviewStatusResponse {
+        status,
+        session_state: None,
+        error_code: None,
+    }
+}
+
+fn destroy(app: &AppHandle, label: &str) {
+    if let Some(window) = app.get_webview_window(label) {
+        let _ = window.destroy();
+    }
+}
+
+/// Every frame's navigation, reCAPTCHA's included; the hosts are checked by the main frame only.
+fn navigation_allowed(url: &Url) -> bool {
+    let provider_sign_in = url.host_str() == Some(APP_HOST) && url.path().contains("/users/auth/");
+    !provider_sign_in && check_navigation_scheme(BANK, url)
+}
+
+/// A page of the app past the account pages (sign-in, sign-up, forgotten password). Some are
+/// public, so only [`Reader::confirm_session`] tells.
+fn may_be_signed_in(url: &Url) -> bool {
+    url.scheme() == "https"
+        && url.host_str() == Some(APP_HOST)
+        && !url.path().split('/').any(|part| part == "users")
+}
+
+struct Cookie<'a> {
+    name: &'a str,
+    value: &'a str,
+    domain: &'a str,
+    path: &'a str,
+}
+
+/// LPB's cookies in the shape the backend stores, None when the window holds none.
+fn session_state<'a>(cookies: impl Iterator<Item = Cookie<'a>>) -> Option<String> {
+    let kept: Vec<Value> = cookies
+        .filter(|c| {
+            let domain = c.domain.trim_start_matches('.').to_ascii_lowercase();
+            is_domain_or_subdomain(&domain, DOMAIN) && !c.value.is_empty()
+        })
+        .map(|c| json!({ "name": c.name, "value": c.value, "domain": c.domain, "path": c.path }))
+        .collect();
+    (!kept.is_empty()).then(|| json!({ "cookies": kept }).to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn url(value: &str) -> Url {
+        Url::parse(value).unwrap()
+    }
+
+    fn manager() -> Arc<PremiereBriqueWebviewManager> {
+        Arc::new(PremiereBriqueWebviewManager::new())
+    }
+
+    #[test]
+    fn only_the_app_past_its_account_pages_is_worth_a_check() {
+        for page in [
+            "https://app.lapremierebrique.fr/?locale=fr",
+            "https://app.lapremierebrique.fr/fr/investissements",
+            "https://app.lapremierebrique.fr/fr/projects",
+        ] {
+            assert!(may_be_signed_in(&url(page)), "{page}");
+        }
+        for page in [
+            "about:blank",
+            "https://app.lapremierebrique.fr/users/sign_in",
+            "https://app.lapremierebrique.fr/fr/users/sign_in",
+            "https://app.lapremierebrique.fr/fr/users/password/new",
+            "https://www.lapremierebrique.fr/",
+            "http://app.lapremierebrique.fr/",
+        ] {
+            assert!(!may_be_signed_in(&url(page)), "{page}");
+        }
+    }
+
+    #[test]
+    fn a_provider_sign_in_is_blocked_and_the_recaptcha_is_not() {
+        for page in [
+            "https://app.lapremierebrique.fr/users/auth/google_oauth2?locale=fr",
+            "http://app.lapremierebrique.fr/",
+        ] {
+            assert!(!navigation_allowed(&url(page)), "{page}");
+        }
+        for page in [
+            LOGIN_URL,
+            "https://www.google.com/recaptcha/api2/anchor",
+            "about:blank",
+        ] {
+            assert!(navigation_allowed(&url(page)), "{page}");
+        }
+    }
+
+    #[test]
+    fn the_session_keeps_lpb_s_cookies_only() {
+        let cookie = |name, value, domain| Cookie {
+            name,
+            value,
+            domain,
+            path: "/",
+        };
+        let state = session_state(
+            [
+                cookie("_session", "s", "app.lapremierebrique.fr"),
+                cookie("remember", "r", ".LaPremiereBrique.fr"),
+                cookie("empty", "", "app.lapremierebrique.fr"),
+                cookie("_GRECAPTCHA", "g", "www.google.com"),
+                cookie("fake", "f", "notlapremierebrique.fr"),
+            ]
+            .into_iter(),
+        )
+        .unwrap();
+        let state: Value = serde_json::from_str(&state).unwrap();
+        let names: Vec<&str> = state["cookies"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(names, ["_session", "remember"]);
+
+        let none = session_state([cookie("_GRECAPTCHA", "g", "www.google.com")].into_iter());
+        assert_eq!(none, None);
+    }
+
+    #[test]
+    fn a_session_is_given_once() {
+        let manager = manager();
+        manager.insert("p", "w");
+        assert_eq!(manager.get_status("p").unwrap().status, "WAITING_LOGIN");
+        assert!(manager.end(
+            "p",
+            Status::Done {
+                session_state: "state".to_owned(),
+                at: Instant::now(),
+            },
+        ));
+
+        let done = manager.get_status("p").unwrap();
+        assert_eq!(done.status, "DONE");
+        assert_eq!(done.session_state.as_deref(), Some("state"));
+        let again = manager.get_status("p").unwrap_err();
+        assert_eq!(
+            (again.status, again.detail),
+            (StatusCode::GONE, "SESSION_EXPIRED")
+        );
+    }
+
+    /// Closing the window the sign-in just ended also fires its close event.
+    #[test]
+    fn an_ended_attempt_keeps_how_it_ended() {
+        let manager = manager();
+        manager.insert("p", "w");
+        assert!(manager.end("p", Status::Failed("RATE_LIMITED".to_owned())));
+        assert!(!manager.end("p", Status::Cancelled));
+
+        let failed = manager.get_status("p").unwrap();
+        assert_eq!(failed.status, "FAILED");
+        assert_eq!(failed.error_code.as_deref(), Some("RATE_LIMITED"));
+
+        manager.insert("q", "w");
+        assert!(manager.end("q", Status::Cancelled));
+        assert_eq!(manager.get_status("q").unwrap().status, "CANCELLED");
+    }
+}

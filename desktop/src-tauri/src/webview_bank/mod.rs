@@ -1,13 +1,14 @@
 //! Reusable native Tauri WebView bank connector bridge (`127.0.0.1` loopback HTTP).
 //!
 //! Hosts interactive WebView bank connectors inside `picsou-desktop` for BNP Paribas / Hello bank!,
-//! American Express, and Revolut. Every route except health checks requires the shared
-//! `X-Picsou-Sidecar-Key` (`APP_SIDECAR_API_KEY`) verified in constant time.
+//! American Express, Revolut and La Première Brique. Every route except health checks requires the
+//! shared `X-Picsou-Sidecar-Key` (`APP_SIDECAR_API_KEY`) verified in constant time.
 
 pub mod amex;
 pub mod amex_parsers;
 pub mod bnp;
 pub mod bnp_parsers;
+pub mod premiere_brique;
 mod renewal;
 pub mod revolut;
 pub mod revolut_parsers;
@@ -31,10 +32,16 @@ use tokio::sync::oneshot;
 use crate::supervisor::LOOPBACK;
 use amex::AmexWebviewManager;
 use bnp::{ApiError, BnpWebviewManager};
+use premiere_brique::PremiereBriqueWebviewManager;
 use revolut::RevolutWebviewManager;
 
 /// Sidecar services natively served by this WebView bridge on Desktop (removed from unavailable).
-pub const PROVIDED_SERVICES: &[&str] = &["bnp-auth", "amex-auth", "revolut-auth"];
+pub const PROVIDED_SERVICES: &[&str] = &[
+    "bnp-auth",
+    "amex-auth",
+    "revolut-auth",
+    "premiere-brique-auth",
+];
 
 const API_KEY_HEADER: &str = "X-Picsou-Sidecar-Key";
 const AUTH_CHALLENGE: &str = "Picsou-Sidecar-Key";
@@ -45,6 +52,7 @@ struct BridgeState {
     bnp: Arc<BnpWebviewManager>,
     amex: Arc<AmexWebviewManager>,
     revolut: Arc<RevolutWebviewManager>,
+    premiere_brique: Arc<PremiereBriqueWebviewManager>,
 }
 
 /// Running loopback WebView bridge; dropping or calling `stop` shuts down the HTTP server and
@@ -55,6 +63,7 @@ pub struct WebviewBridge {
     bnp: Arc<BnpWebviewManager>,
     amex: Arc<AmexWebviewManager>,
     revolut: Arc<RevolutWebviewManager>,
+    premiere_brique: Arc<PremiereBriqueWebviewManager>,
     shutdown: Option<oneshot::Sender<()>>,
 }
 
@@ -71,10 +80,15 @@ impl WebviewBridge {
         format!("{}/revolut", self.url)
     }
 
+    pub fn premiere_brique_url(&self) -> String {
+        format!("{}/premiere-brique", self.url)
+    }
+
     pub fn stop(&mut self) {
         self.bnp.close_all(&self.app);
         self.amex.close_all(&self.app);
         self.revolut.close_all(&self.app);
+        self.premiere_brique.close_all(&self.app);
         if let Some(tx) = self.shutdown.take() {
             let _ = tx.send(());
         }
@@ -90,12 +104,14 @@ pub fn start(app: AppHandle, api_key: String) -> io::Result<WebviewBridge> {
     let bnp = Arc::new(BnpWebviewManager::new());
     let amex = Arc::new(AmexWebviewManager::new());
     let revolut = Arc::new(RevolutWebviewManager::new());
+    let premiere_brique = Arc::new(PremiereBriqueWebviewManager::new());
     let state = Arc::new(BridgeState {
         app: app.clone(),
         api_key,
         bnp: Arc::clone(&bnp),
         amex: Arc::clone(&amex),
         revolut: Arc::clone(&revolut),
+        premiere_brique: Arc::clone(&premiere_brique),
     });
 
     let (shutdown_tx, shutdown_rx) = oneshot::channel();
@@ -133,6 +149,7 @@ pub fn start(app: AppHandle, api_key: String) -> io::Result<WebviewBridge> {
         bnp,
         amex,
         revolut,
+        premiere_brique,
         shutdown: Some(shutdown_tx),
     })
 }
@@ -174,6 +191,24 @@ fn build_router(state: Arc<BridgeState>) -> axum::Router {
         .route(
             "/revolut/session/{member_id}",
             delete(revolut_delete_session),
+        )
+        // La Première Brique
+        .route("/premiere-brique/health", get(health))
+        .route(
+            "/premiere-brique/webview/start",
+            post(premiere_brique_webview_start),
+        )
+        .route(
+            "/premiere-brique/webview/status/{process_id}",
+            get(premiere_brique_webview_status),
+        )
+        .route(
+            "/premiere-brique/webview/cancel/{process_id}",
+            post(premiere_brique_webview_cancel),
+        )
+        .route(
+            "/premiere-brique/portfolio",
+            post(premiere_brique_portfolio),
         )
         .with_state(state)
 }
@@ -739,6 +774,67 @@ async fn revolut_delete_session(
     (StatusCode::OK, Json(json!({ "cleared": cleared }))).into_response()
 }
 
+// ─── La Première Brique routes ───────────────────────────────────────────────
+
+async fn premiere_brique_webview_start(
+    State(state): State<Arc<BridgeState>>,
+    headers: HeaderMap,
+) -> Response {
+    if !sidecar_key_valid(&headers, &state.api_key) {
+        return unauthorized_response();
+    }
+    match state.premiere_brique.start_login(state.app.clone()).await {
+        Ok(reply) => (StatusCode::OK, Json(reply)).into_response(),
+        Err(err) => error_response(err),
+    }
+}
+
+async fn premiere_brique_webview_status(
+    State(state): State<Arc<BridgeState>>,
+    headers: HeaderMap,
+    Path(process_id): Path<String>,
+) -> Response {
+    if !sidecar_key_valid(&headers, &state.api_key) {
+        return unauthorized_response();
+    }
+    match state.premiere_brique.get_status(&process_id) {
+        Ok(reply) => (StatusCode::OK, Json(reply)).into_response(),
+        Err(err) => error_response(err),
+    }
+}
+
+async fn premiere_brique_webview_cancel(
+    State(state): State<Arc<BridgeState>>,
+    headers: HeaderMap,
+    Path(process_id): Path<String>,
+) -> Response {
+    if !sidecar_key_valid(&headers, &state.api_key) {
+        return unauthorized_response();
+    }
+    let cancelled = state.premiere_brique.cancel(&state.app, &process_id);
+    (StatusCode::OK, Json(json!({ "cancelled": cancelled }))).into_response()
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct PremiereBriquePortfolioRequest {
+    session_state: String,
+}
+
+async fn premiere_brique_portfolio(
+    State(state): State<Arc<BridgeState>>,
+    headers: HeaderMap,
+    Json(body): Json<PremiereBriquePortfolioRequest>,
+) -> Response {
+    if !sidecar_key_valid(&headers, &state.api_key) {
+        return unauthorized_response();
+    }
+    match state.premiere_brique.portfolio(&body.session_state).await {
+        Ok(reply) => (StatusCode::OK, Json(reply)).into_response(),
+        Err(err) => (err.status, Json(err.to_json_body())).into_response(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -762,10 +858,11 @@ mod tests {
     }
 
     #[test]
-    fn provided_services_covers_all_three_webview_banks() {
+    fn provided_services_covers_every_webview_bank() {
         assert!(PROVIDED_SERVICES.contains(&"bnp-auth"));
         assert!(PROVIDED_SERVICES.contains(&"amex-auth"));
         assert!(PROVIDED_SERVICES.contains(&"revolut-auth"));
+        assert!(PROVIDED_SERVICES.contains(&"premiere-brique-auth"));
     }
 
     #[test]
