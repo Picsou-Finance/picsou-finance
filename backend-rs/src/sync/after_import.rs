@@ -3,9 +3,11 @@
 //! `detect_recurring`: `tests/integration/foundation/after_import.rs` finds one that does not.
 
 use std::collections::HashMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::{Mutex, PoisonError};
+use std::time::Duration;
 
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, Days, NaiveDate, Utc};
 
 use crate::AppState;
 use crate::budget::{detection, repo};
@@ -13,13 +15,20 @@ use crate::connectors::sidecar::jobs::Pool;
 use crate::error::AppResult;
 use crate::ledger::transfers;
 
-/// One worker: two detections of a member at once would each start the same series.
+/// One worker: of two detections that start the same series at once, one fails. The detections a
+/// member asks for are not in this queue.
 const EXECUTOR: &str = "recurring-detection";
 
-/// The day of each member's last successful detection and the rows it could read. The day counts
-/// too: a series ends, and a missing exchange rate comes back, without a new row. Lost on a restart,
-/// so the first import that follows always detects, which makes up for a detection it cut short.
-type Detected = Mutex<HashMap<i64, (NaiveDate, repo::DetectableRows)>>;
+/// How long a detection waits for the bank syncs under way: one may never end.
+const OTHER_SYNCS: Duration = Duration::from_secs(600);
+
+/// As far back as `detection::detect` reads.
+const LOOKBACK_DAYS: u64 = 400;
+
+/// The day of each member's last successful detection and the payments it read. The day counts too:
+/// a series ends without a new payment. Lost on a restart, so the first import that follows always
+/// detects, which makes up for a detection it cut short.
+type Detected = Mutex<HashMap<i64, (NaiveDate, u64)>>;
 
 /// Dividends, PayPal copies and transfer pairing, then recurring detection, which leaves the paired
 /// transfers out. `started` is read before the first row is written. Never fails the import.
@@ -37,13 +46,19 @@ pub async fn run(state: &AppState, member_id: i64, started: DateTime<Utc>) {
 }
 
 /// Queues a detection of the member's recurring payments and returns at once: the caller neither
-/// waits for it nor learns that it failed. The job does nothing when no transaction was added since
-/// the last one of the day, so a sync may call this whatever it stored.
+/// waits for it nor learns that it failed. The job does nothing when the payments are those of the
+/// last one of the day, so a sync may call this whatever it stored.
 pub fn detect_recurring(state: &AppState, member_id: i64) {
+    let deadline = tokio::time::Instant::now() + OTHER_SYNCS;
     let job = {
         let state = state.clone();
         async move {
-            if let Err(e) = detect_added(&state, member_id).await {
+            // A bank rewrites its rows in the order of its statement, a detection links them series
+            // by series: on PostgreSQL each could wait for the other, and the sync could be the one
+            // that fails.
+            let others = state.connectors.jobs.wait_for_others(EXECUTOR);
+            let _ = tokio::time::timeout_at(deadline, others).await;
+            if let Err(e) = detect_changed(&state, member_id).await {
                 tracing::warn!("Recurring detection skipped for member {member_id}: {e}");
             }
         }
@@ -54,11 +69,11 @@ pub fn detect_recurring(state: &AppState, member_id: i64) {
     }
 }
 
-async fn detect_added(state: &AppState, member_id: i64) -> AppResult<()> {
+async fn detect_changed(state: &AppState, member_id: i64) -> AppResult<()> {
     let detected = state.connectors.jobs.local::<Detected>(EXECUTOR);
     let today = state.clock.today();
-    // Read first: a row committed while the detection runs is then new to the next one.
-    let current = (today, repo::detectable_rows(&state.db, member_id).await?);
+    // Read first: a payment stored while the detection runs is then new to the next one.
+    let current = (today, payments(state, member_id, today).await?);
     let known = detected
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
@@ -73,4 +88,21 @@ async fn detect_added(state: &AppState, member_id: i64) -> AppResult<()> {
         .unwrap_or_else(PoisonError::into_inner)
         .insert(member_id, current);
     Ok(())
+}
+
+/// A hash of what a detection would read, which changes when a bank corrects a payment in place and
+/// when a missing exchange rate comes back, as well as with a new payment.
+async fn payments(state: &AppState, member_id: i64, today: NaiveDate) -> AppResult<u64> {
+    let from = today - Days::new(LOOKBACK_DAYS);
+    let rows = repo::member_between(&state.db, member_id, from, today).await?;
+    let mut hasher = DefaultHasher::new();
+    for t in &rows {
+        (t.id, t.date, t.amount, &t.native_currency, t.category_id).hash(&mut hasher);
+        (&t.description, &t.counterparty, &t.merchant_label).hash(&mut hasher);
+    }
+    // The ids alone: a rate that moves is no news.
+    for t in repo::known_in_eur(&*state.ledger.prices, today, rows).await {
+        t.id.hash(&mut hasher);
+    }
+    Ok(hasher.finish())
 }

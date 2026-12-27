@@ -3,6 +3,8 @@
 //! beside their fixtures.
 
 use std::collections::HashSet;
+use std::sync::Arc;
+use std::time::Duration;
 
 use picsou::connectors::sidecar::jobs::Pool;
 use picsou::ledger::accounts::{self, NewAccount};
@@ -12,6 +14,7 @@ use picsou::ledger::transactions;
 use picsou::sync::member_sync;
 use picsou::testing::{Client, TestApp};
 use serde_json::{Value, json};
+use tokio::sync::Notify;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -57,22 +60,43 @@ async fn bourso() -> (TestApp, Client, i64, MockServer) {
 }
 
 async fn sync_bourso(app: &TestApp, client: &Client) {
+    sync_bourso_alone(client).await;
+    settle(app).await;
+}
+
+/// Returns once the sync ended, whatever still runs behind it.
+async fn sync_bourso_alone(client: &Client) {
     let queued = client.post("/api/bourso/sync").send().await;
     assert_eq!(queued.status, 202, "{}", queued.text());
-    settle(app).await;
-    let status = client.get("/api/bourso/status").send().await.json();
-    assert_eq!(status["syncStatus"], "SUCCESS", "{status}");
+    tokio::time::timeout(Duration::from_secs(30), async {
+        while client.get("/api/bourso/status").send().await.json()["syncStatus"] != "SUCCESS" {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the sync succeeds");
+}
+
+/// Keeps `executor` busy until the answer is notified.
+fn hold(app: &TestApp, executor: &'static str) -> Arc<Notify> {
+    let release = Arc::new(Notify::new());
+    let held = release.clone();
+    let job = async move { held.notified().await };
+    let jobs = &app.state.connectors.jobs;
+    jobs.submit(executor, Pool::SINGLE_WORKER, job).unwrap();
+    release
 }
 
 /// Monthly payments nobody imported: rows a sync would find already stored.
-async fn store_payments(app: &TestApp, member_id: i64, label: &str) {
+async fn store_payments(app: &TestApp, member_id: i64, label: &str, currency: &str) {
     let mut draft = NewAccount::new(member_id, "Checking", AccountType::Checking);
     draft.is_manual = false;
     let account = accounts::insert(&app.state.db, &draft, app.state.clock.now())
         .await
         .unwrap();
     for date in MONTHLY {
-        let row = NewTransaction::new(account.id, date.parse().unwrap(), label, d("-10.00"));
+        let mut row = NewTransaction::new(account.id, date.parse().unwrap(), label, d("-10.00"));
+        row.native_currency = currency.to_owned();
         transactions::insert(&app.state.db, &row, app.state.clock.now())
             .await
             .unwrap();
@@ -83,7 +107,7 @@ async fn store_payments(app: &TestApp, member_id: i64, label: &str) {
 async fn a_sidecar_sync_finds_the_series_of_the_member_who_synced() {
     let (app, client, _, sidecar) = bourso().await;
     let (other, other_id) = member(&app, "alice").await;
-    store_payments(&app, other_id, "GYM CLUB").await;
+    store_payments(&app, other_id, "GYM CLUB", "EUR").await;
     bourso_answers(&sidecar, payments("SPOTIFY")).await;
 
     sync_bourso(&app, &client).await;
@@ -122,7 +146,7 @@ async fn a_sync_detects_again_only_with_new_payments_or_on_another_day() {
     assert_eq!(series(&app, &client).await, ["GYM CLUB", "SPOTIFY"]);
 
     delete_all(&client).await;
-    app.clock.advance(std::time::Duration::from_secs(86_400));
+    app.clock.advance(Duration::from_secs(86_400));
     let client = app.login_admin().await;
     sync_bourso(&app, &client).await;
     assert_eq!(series(&app, &client).await, ["GYM CLUB", "SPOTIFY"]);
@@ -152,45 +176,29 @@ async fn a_failed_detection_leaves_the_sync_successful_and_runs_again_on_the_nex
 async fn a_sync_ends_while_a_detection_is_still_running() {
     let (app, client, _, sidecar) = bourso().await;
     bourso_answers(&sidecar, payments("SPOTIFY")).await;
-    let release = std::sync::Arc::new(tokio::sync::Notify::new());
-    let held = release.clone();
-    app.state
-        .connectors
-        .jobs
-        .submit("recurring-detection", Pool::SINGLE_WORKER, async move {
-            held.notified().await;
-        })
-        .unwrap();
+    let release = hold(&app, "recurring-detection");
 
-    let queued = client.post("/api/bourso/sync").send().await;
-    assert_eq!(queued.status, 202, "{}", queued.text());
-    tokio::time::timeout(std::time::Duration::from_secs(30), async {
-        while client.get("/api/bourso/status").send().await.json()["syncStatus"] != "SUCCESS" {
-            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-        }
-    })
-    .await
-    .expect("the sync waits for the detection");
+    sync_bourso_alone(&client).await;
     assert_eq!(client.get("/api/recurring").send().await.json(), json!([]));
 
     release.notify_one();
     assert_eq!(series(&app, &client).await, ["SPOTIFY"]);
 }
 
-#[tokio::test]
-async fn a_banque_postale_sync_finds_the_series() {
-    let sidecar = MockServer::start().await;
+/// A checking account paying `amount` every month, replacing what the sidecar answered before.
+async fn lbp_answers(sidecar: &MockServer, amount: &str) {
     let transactions: Vec<Value> = MONTHLY
         .iter()
         .map(|date| {
             json!({
-                "externalId": date, "date": date, "amount": "-10.00", "currency": "EUR",
+                "externalId": date, "date": date, "amount": amount, "currency": "EUR",
                 "label": "SPOTIFY",
             })
         })
         .collect();
+    sidecar.reset().await;
     answer(
-        &sidecar,
+        sidecar,
         "/accounts",
         json!({
             "accounts": [{
@@ -202,13 +210,75 @@ async fn a_banque_postale_sync_finds_the_series() {
         }),
     )
     .await;
+}
+
+/// This bank rewrites the rows it already stored, and adds none the second time.
+#[tokio::test]
+async fn a_banque_postale_sync_finds_the_series_then_follows_an_amount_the_bank_corrects() {
+    let sidecar = MockServer::start().await;
     let app = app_with_sidecar("LBP_AUTH_URL", &sidecar).await;
     let (client, member_id) = admin(&app).await;
     crate::connectors::lbp::store_lbp_session(&app, member_id, "plain-state").await;
 
-    let queued = client.post("/api/lbp/sync").send().await;
-    assert_eq!(queued.status, 202, "{}", queued.text());
+    for amount in ["-10.00", "-12.00"] {
+        lbp_answers(&sidecar, amount).await;
+        let queued = client.post("/api/lbp/sync").send().await;
+        assert_eq!(queued.status, 202, "{}", queued.text());
+        assert_eq!(series(&app, &client).await, ["SPOTIFY"]);
+        let found = client.get("/api/recurring").send().await.json();
+        assert_eq!(d(&found[0]["expectedAmount"].to_string()), d(amount));
+    }
+}
 
+/// Detection leaves a payment without a rate out: it takes it as soon as the rate is back, not on
+/// the next day.
+#[tokio::test]
+async fn a_sync_detects_again_once_a_missing_exchange_rate_is_back() {
+    let (sidecar, yahoo) = (MockServer::start().await, MockServer::start().await);
+    let app = TestApp::builder()
+        .with_admin()
+        .env("BOURSO_AUTH_URL", sidecar.uri())
+        .env("YAHOO_FINANCE_BASE_URL", yahoo.uri())
+        .spawn()
+        .await;
+    let (client, member_id) = admin(&app).await;
+    store_session(&app, SidecarBank::Bourso, member_id, "plain-state").await;
+    store_payments(&app, member_id, "SPOTIFY", "USD").await;
+    bourso_answers(&sidecar, vec![]).await;
+    sync_bourso(&app, &client).await;
+    assert!(series(&app, &client).await.is_empty());
+
+    Mock::given(method("GET"))
+        .and(path("/v8/finance/chart/USDEUR=X"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "chart": { "result": [{
+                "meta": { "currency": "EUR", "regularMarketPrice": 0.9 },
+                "timestamp": [1768471200],
+                "indicators": { "quote": [{ "close": [0.9] }] },
+            }], "error": null }
+        })))
+        .mount(&yahoo)
+        .await;
+    // Past the minute a missing rate is remembered.
+    app.clock.advance(Duration::from_secs(120));
+    sync_bourso(&app, &client).await;
+    assert_eq!(series(&app, &client).await, ["SPOTIFY"]);
+}
+
+/// Another bank may be rewriting the rows a detection links: on PostgreSQL, each would wait for the
+/// other, and one of them would fail.
+#[tokio::test]
+async fn a_detection_waits_for_the_syncs_of_the_other_banks() {
+    let (app, client, _, sidecar) = bourso().await;
+    bourso_answers(&sidecar, payments("SPOTIFY")).await;
+    let release = hold(&app, "another-bank");
+
+    sync_bourso_alone(&client).await;
+    // Long enough for a detection that would not wait.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(client.get("/api/recurring").send().await.json(), json!([]));
+
+    release.notify_one();
     assert_eq!(series(&app, &client).await, ["SPOTIFY"]);
 }
 
@@ -276,7 +346,7 @@ async fn a_simplefin_sync_finds_the_series() {
 async fn the_member_sync_finds_the_series_once_its_sources_have_run() {
     let app = TestApp::with_admin().await;
     let (client, member_id) = admin(&app).await;
-    store_payments(&app, member_id, "SPOTIFY").await;
+    store_payments(&app, member_id, "SPOTIFY", "EUR").await;
 
     let source: HashSet<String> = HashSet::from(["wise".to_owned()]);
     member_sync::resync_for_user(&app.state, member_id, Some(&source)).await;

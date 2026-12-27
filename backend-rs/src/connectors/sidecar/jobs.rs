@@ -39,22 +39,21 @@ pub struct Refused(pub &'static str);
 pub struct Jobs {
     executors: Mutex<HashMap<&'static str, Arc<Executor>>>,
     running: Arc<AtomicUsize>,
-    idle: Arc<Notify>,
+    ended: Arc<Notify>,
     locals: Mutex<HashMap<&'static str, Arc<dyn Any + Send + Sync>>>,
 }
 
 struct Running {
     executor: Arc<Executor>,
     running: Arc<AtomicUsize>,
-    idle: Arc<Notify>,
+    ended: Arc<Notify>,
 }
 
 impl Drop for Running {
     fn drop(&mut self) {
         self.executor.accepted.fetch_sub(1, Ordering::SeqCst);
-        if self.running.fetch_sub(1, Ordering::SeqCst) == 1 {
-            self.idle.notify_waiters();
-        }
+        self.running.fetch_sub(1, Ordering::SeqCst);
+        self.ended.notify_waiters();
     }
 }
 
@@ -88,7 +87,7 @@ impl Jobs {
         let guard = Running {
             executor: executor.clone(),
             running: self.running.clone(),
-            idle: self.idle.clone(),
+            ended: self.ended.clone(),
         };
         tokio::spawn(async move {
             let _guard = guard;
@@ -117,8 +116,25 @@ impl Jobs {
     /// Resolves once no submitted job is queued or running.
     pub async fn wait_idle(&self) {
         loop {
-            let notified = self.idle.notified();
+            let notified = self.ended.notified();
             if self.running.load(Ordering::SeqCst) == 0 {
+                return;
+            }
+            notified.await;
+        }
+    }
+
+    /// Resolves once the executors other than `name` have no job queued or running.
+    pub async fn wait_for_others(&self, name: &str) {
+        loop {
+            let notified = self.ended.notified();
+            let busy = self
+                .executors
+                .lock()
+                .expect("executor registry")
+                .iter()
+                .any(|(other, e)| *other != name && e.accepted.load(Ordering::SeqCst) > 0);
+            if !busy {
                 return;
             }
             notified.await;

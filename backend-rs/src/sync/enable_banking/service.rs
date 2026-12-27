@@ -255,9 +255,20 @@ pub async fn all_requisitions(state: &AppState, member_id: i64) -> AppResult<Vec
     Ok(requisitions::find_all_by_member(&state.db, member_id).await?)
 }
 
+/// [`retry_one`] at the member's request, with the detection that follows an import.
+pub async fn retry_sync(
+    state: &AppState,
+    id: i64,
+    member_id: i64,
+) -> Result<Vec<serde_json::Value>, EbError> {
+    let accounts = retry_one(state, id, member_id).await?;
+    after_import::detect_recurring(state, member_id);
+    Ok(accounts)
+}
+
 /// Refetches the accounts of a requisition with its stored session id. A SyncException marks it
 /// FAILED, and that status is kept.
-pub async fn retry_sync(
+async fn retry_one(
     state: &AppState,
     id: i64,
     member_id: i64,
@@ -321,7 +332,6 @@ async fn retry_sync_inner(
     req.last_synced_at = Some(now);
     requisitions::save(&mut tx, &req, now).await?;
     tx.commit().await?;
-    after_import::detect_recurring(state, member_id);
     back_propagate_history(state, member_id).await;
     tracing::info!(
         "Retry sync OK for {}: {} accounts linked",
@@ -395,7 +405,8 @@ pub async fn delete_requisition(state: &AppState, id: i64, member_id: i64) -> Ap
     Ok(())
 }
 
-/// SyncService.retryFailedReporting: retries every retryable FAILED requisition of the member.
+/// SyncService.retryFailedReporting: retries every retryable FAILED requisition of the member. The
+/// member sync detects the recurring payments itself, once it paired the transfers.
 pub async fn retry_failed_reporting(state: &AppState, member_id: i64) -> SourceSyncResult {
     let failed_before = state.clock.now() - RETRY_COOLDOWN;
     let failed =
@@ -414,7 +425,7 @@ pub async fn retry_failed_reporting(state: &AppState, member_id: i64) -> SourceS
     }
     let mut had_failure = false;
     for req in failed {
-        if let Err(e) = retry_sync(state, req.id, member_id).await {
+        if let Err(e) = retry_one(state, req.id, member_id).await {
             tracing::warn!(
                 "Scheduled retry failed for {} (requisition #{}): {}",
                 req.institution_name.as_deref().unwrap_or("null"),

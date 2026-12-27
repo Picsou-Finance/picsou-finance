@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 use wiremock::matchers::{body_string_contains, header, method, path, path_regex, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
+use crate::connectors::support::{MONTHLY, series};
 use crate::native_sidecars_a::euro_info_login::capture_logs;
 
 type TxRow = (String, String, Decimal, Option<String>, Option<String>);
@@ -1309,6 +1310,30 @@ async fn auto_sync_executes_when_every_account_is_mapped() {
         r.json(),
         json!({"status": "NEEDS_MAPPING", "accountsSynced": 0, "newAccountCount": 2})
     );
+}
+
+#[tokio::test]
+async fn auto_sync_finds_the_recurring_payments() {
+    let f = Finary::start().await;
+    f.ready().await;
+    f.accounts("checkings", json!([eur_checking("chk-1", "1000")]))
+        .await;
+    let rows: Vec<Value> = (0..)
+        .zip(MONTHLY)
+        .map(|(id, day)| {
+            json!({"id": id, "name": "SPOTIFY", "date": format!("{day}T10:00:00Z"), "value": -10,
+                   "transactionType": "debit", "currency": {"code": "EUR"}, "account": {"id": "chk-1"}})
+        })
+        .collect();
+    f.transactions("checkings", json!(rows)).await;
+    f.account("Courant", AccountType::Checking, |a| {
+        a.external_account_id = Some("finary_checkings_chk-1".into())
+    })
+    .await;
+
+    f.sync_later().await;
+
+    assert_eq!(series(&f.app, &f.admin).await, ["SPOTIFY"]);
 }
 
 #[tokio::test]
