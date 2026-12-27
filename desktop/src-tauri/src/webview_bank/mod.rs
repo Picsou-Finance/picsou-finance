@@ -412,6 +412,17 @@ pub(crate) enum Shown {
     Closed,
 }
 
+impl Shown {
+    /// Reads the answer of `WebviewWindow::url`: only the app can tell which of the two an error is.
+    fn from_url<E>(url: Result<Url, E>, still_open: impl FnOnce() -> bool) -> Self {
+        match url {
+            Ok(url) => Self::Page(url),
+            Err(_) if still_open() => Self::Nothing,
+            Err(_) => Self::Closed,
+        }
+    }
+}
+
 /// What following a sign-in needs of its window.
 pub(crate) trait SignInWindow {
     fn shown(&self) -> Shown;
@@ -420,13 +431,9 @@ pub(crate) trait SignInWindow {
 
 impl SignInWindow for WebviewWindow {
     fn shown(&self) -> Shown {
-        match self.url() {
-            Ok(url) => Shown::Page(url),
-            Err(_) if self.app_handle().get_webview_window(self.label()).is_some() => {
-                Shown::Nothing
-            }
-            Err(_) => Shown::Closed,
-        }
+        Shown::from_url(self.url(), || {
+            self.app_handle().get_webview_window(self.label()).is_some()
+        })
     }
 
     fn close(&self) {
@@ -891,6 +898,14 @@ mod tests {
 
     fn login_page() -> Shown {
         Shown::Page(Url::parse("https://bank.example/login").unwrap())
+    }
+
+    #[test]
+    fn a_window_without_an_address_is_closed_only_once_the_app_lost_it() {
+        let url = Url::parse("https://bank.example/login").unwrap();
+        assert_eq!(Shown::from_url(Ok::<_, ()>(url), || true), login_page());
+        assert_eq!(Shown::from_url(Err(()), || true), Shown::Nothing);
+        assert_eq!(Shown::from_url(Err(()), || false), Shown::Closed);
     }
 
     #[tokio::test(start_paused = true)]

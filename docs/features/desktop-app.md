@@ -197,8 +197,11 @@ The title bar and the loading page follow the theme chosen in Settings, Appearan
   window that is gone. So an error counts as `CANCELLED`, which the panel shows without a message, only
   when `get_webview_window` no longer finds the window. An open window without a page for `BLANK_TTL`
   (3 s) closes and ends the attempt with `FAILED` / `UPSTREAM_UNAVAILABLE`, which each panel shows as
-  its own error. Not tried on Windows and Linux, where `wry` answers with an address: the attempt then
-  goes on until the member closes the window or its five minutes run out.
+  its own error. A server that accepts the connection and never answers keeps its address until
+  WebKit gives up, after about a minute, and the message comes then. A page that fails after the
+  first one was shown keeps the address of the first: the attempt goes on. Not tried on Windows and
+  Linux, where `wry` answers with an address: the attempt then goes on until the member closes the
+  window or its five minutes run out.
 - On a later read, BNP Paribas and Hello bank! can return a cookie renewal after
   the session check, and Amex after the balance is parsed. The bridge keeps
   the original cookie scope. A subsequent collection failure can return

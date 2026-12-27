@@ -87,6 +87,8 @@ type Operation = 'request' | 'sync'
 export function sidecarErrorMessage(t: Translate, prefix: string, operation: Operation, code?: string | null) {
   const safe = sanitizeConnectorErrorCode(code)
   if (safe === 'INTERNAL_ERROR') return t(operation === 'sync' ? 'sync.failure.internal' : 'common.errors.serverError')
+  // BNP's serverError also stands for unknown codes, so it can't name the bank as the cause.
+  if (safe === 'UPSTREAM_UNAVAILABLE' && prefix === 'sync.bnp') return t('sync.bnp.errors.unreachable')
   if (safe === 'MFA_TYPE_UNSUPPORTED' && prefix === 'sync.bnp') return t('sync.bnp.errors.mfaUnsupported')
   if (safe === 'RATE_LIMITED' && hasRetryDelay(prefix)) return t(`${prefix}.errors.rateLimited`)
   const suffix = ERROR_MESSAGE_SUFFIXES[safe]

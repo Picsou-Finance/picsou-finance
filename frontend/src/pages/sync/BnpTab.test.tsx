@@ -219,7 +219,7 @@ describe('BnpTab', () => {
     expect(screen.queryByText(/raw upstream detail/)).toBeNull()
   })
 
-  it('shows an error when the sign-in window has no page to show', async () => {
+  it('says the bank cannot be reached when its sign-in window has no page to show', async () => {
     apiGet.mockImplementation((url: string) => {
       if (url === '/bnp/status') return Promise.resolve({ data: { ...DISCONNECTED, webviewLoginSupported: true } })
       if (url === '/bnp/webview/status/wv-bnp-down') {
@@ -232,7 +232,7 @@ describe('BnpTab', () => {
     renderTab()
     fireEvent.click(await screen.findByRole('button', { name: /sync\.bnp\.webview\.connect/ }))
 
-    expect(await screen.findByText('sync.bnp.errors.serverError', {}, { timeout: 5000 })).toBeInTheDocument()
+    expect(await screen.findByText('sync.bnp.errors.unreachable', {}, { timeout: 5000 })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /sync\.bnp\.webview\.connect/ })).toBeEnabled()
   })
 
