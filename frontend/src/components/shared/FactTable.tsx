@@ -4,19 +4,50 @@ import { Text } from '@astryxdesign/core/Text'
 import { cn } from '@/lib/utils'
 
 /**
- * Figures as a table: one fact a line, its name at the start and its value at the end, a hairline
- * between lines.
+ * A card's secondary figures: each one a cell, its name above its value, a hairline between two
+ * cells.
  *
- * It replaces the strips that set different figures side by side in columns (a gain beside a debt
- * beside an equity, a price per m² beside a vintage): the eye had to pair each label with its
- * figure across the row, and the row read as one run of unrelated numbers. Here a name and its
- * value share one reading line, and the values stand in one column, where they compare.
+ * Two layouts came before it. Figures side by side with nothing between them read as one run of
+ * unrelated numbers. One figure a line, its name at one edge of the card and its value at the
+ * other, sent the eye across a thousand pixels of nothing to pair the two. Here a value sits under
+ * its own name, and the hairline says where one figure ends and the next begins.
+ *
+ * Two columns on a phone or in a narrow panel, then as many as fit, all of one width: the cells of
+ * two cards line up, and two figures stay together at the start of a wide card. `isPair` keeps the
+ * two columns at every width: for a card of half a page with never more than two figures, whose
+ * names wrapped in a third of it beside an empty column. A figure alone in its table, or last and
+ * alone on its line in two columns, takes the whole line: its name wrapped beside an empty cell.
  */
-export function FactTable({ children, className, label }: { children: ReactNode; className?: string; label?: string }) {
+export function FactTable({
+  children,
+  className,
+  label,
+  isPair = false,
+}: {
+  children: ReactNode
+  className?: string
+  label?: string
+  isPair?: boolean
+}) {
   return (
-    <dl aria-label={label} className={cn('flex flex-col divide-y divide-border', className)}>
-      {children}
-    </dl>
+    // Every cell draws the hairline at its start. The grid is shifted by that hairline and its
+    // padding, so a first column's text sits on the card's edge and its hairline falls outside
+    // this box, which clips it. The 4px left around keep the focus ring of a link or an info icon.
+    <div className={cn('@container [clip-path:inset(-4px)]', className)}>
+      <dl
+        aria-label={label}
+        className={cn(
+          '-ml-[calc(1.25rem+1px)] grid grid-cols-2 gap-y-5',
+          !isPair && '@min-[22rem]:grid-cols-[repeat(auto-fill,minmax(11rem,1fr))]',
+          '[&>:only-child]:col-span-full',
+          // Under 31.6rem the grid has two columns: a third takes 33rem, less the shift above. A wide
+          // cell takes a line of its own, so the count of cells no longer tells which one is alone.
+          '@max-[31.6rem]:[&:not(:has(>.col-span-2))>:last-child:nth-child(odd)]:col-span-2',
+        )}
+      >
+        {children}
+      </dl>
+    </div>
   )
 }
 
@@ -25,23 +56,30 @@ interface FactRowProps {
   help?: { label: string; content: string }
   /** Already formatted. An amount reads in ink, semibold, in tabular figures. */
   value: ReactNode
-  /** A short note on the value, under it at the end of the line: what share of the value a debt is. */
+  /** A short note on the value, under it: what share of the value a debt is. */
   detail?: ReactNode
+  /** A value in words (an address, a note, an account's name): two cells wide. */
+  wide?: boolean
   /** Stable id for tests and styles, as `data-fact`. */
   id?: string
 }
 
-export function FactRow({ label, help, value, detail, id }: FactRowProps) {
+export function FactRow({ label, help, value, detail, wide = false, id }: FactRowProps) {
   return (
-    // The first and last lines sit flush with the table's edges, so the table lines up with the
-    // card's padding like any other block in it.
-    <div className="flex items-baseline justify-between gap-4 py-2.5 first:pt-0 last:pb-0" data-fact={id}>
-      <dt className="flex min-w-0 flex-1 items-center gap-1.5">
-        <Text color="secondary">{label}</Text>
+    // The name and the value share the grid's own rows: beside a name that wraps, the values of a
+    // line of cells still stand level.
+    <div
+      className={cn(
+        'row-span-2 grid min-w-0 grid-rows-subgrid gap-y-1 border-l border-border pr-2 pl-5',
+        wide && 'col-span-2',
+      )}
+      data-fact={id}
+    >
+      <dt className="flex min-w-0 items-center gap-1.5 self-end">
+        <Text type="label" color="secondary">{label}</Text>
         {help && <InfoTip label={help.label} content={help.content} />}
       </dt>
-      {/* A long value (an address) wraps within two thirds of the line; a figure never needs to. */}
-      <dd className="flex min-w-0 max-w-[65%] flex-col items-end gap-0.5 text-end">
+      <dd className="flex min-w-0 flex-col items-start gap-0.5 break-words">
         <Text weight="semibold" hasTabularNumbers>{value}</Text>
         {detail && <Text type="supporting" color="secondary">{detail}</Text>}
       </dd>

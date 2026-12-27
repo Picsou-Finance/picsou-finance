@@ -102,7 +102,7 @@ it('puts suggestions first, then expenses and income under their monthly totals,
   expect(headings).toEqual(['budget.recurring.toConfirm', 'budget.recurring.series', 'budget.recurring.upcoming'])
   expect(screen.getByText('budget.recurring.expenses')).toBeInTheDocument()
   expect(screen.getByText('budget.recurring.income')).toBeInTheDocument()
-  // The monthly totals lead the card, one a line, rather than ending each group's heading.
+  // The monthly totals lead the card, each in its cell, rather than ending each group's heading.
   expect(screen.getByText('budget.recurring.expensesPerMonth')).toBeInTheDocument()
   expect(screen.getByText('budget.recurring.incomePerMonth')).toBeInTheDocument()
   // One count stands for the ignored ones; their rows wait behind it.

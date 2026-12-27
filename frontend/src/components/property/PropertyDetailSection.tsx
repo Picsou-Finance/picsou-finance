@@ -107,8 +107,6 @@ export function PropertyDetailSection({ account }: PropertyDetailSectionProps) {
             </Button>
           )}
         </div>
-        {/* One fact a line, as the figures above: in three columns, eight short facts read as a
-            grid of labels to pair with values. */}
         <FactTable className="mt-4">
           {metadata.propertyType && (
             <FactRow
@@ -133,7 +131,7 @@ export function PropertyDetailSection({ account }: PropertyDetailSectionProps) {
           {metadata.costBasis > 0 && (
             <FactRow id="costBasis" label={t('property.details.costBasis')} value={money.amount(metadata.costBasis, account.currency)} />
           )}
-          {address && <FactRow id="address" label={t('property.form.address')} value={address} />}
+          {address && <FactRow id="address" wide label={t('property.form.address')} value={address} />}
         </FactTable>
       </Card>
 

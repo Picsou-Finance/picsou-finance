@@ -114,11 +114,7 @@ pub async fn find(conn: &mut DbHandle<'_>, id: i64, member_id: i64) -> sqlx::Res
     }
 }
 
-async fn hydrate_all(
-    conn: &mut DbHandle<'_>,
-    rows: Vec<GoalRow>,
-    load_allocations: bool,
-) -> sqlx::Result<Vec<Goal>> {
+async fn hydrate_all(conn: &mut DbHandle<'_>, rows: Vec<GoalRow>) -> sqlx::Result<Vec<Goal>> {
     if rows.is_empty() {
         return Ok(Vec::new());
     }
@@ -152,23 +148,21 @@ async fn hydrate_all(
     };
 
     let mut allocations_by_goal: HashMap<i64, Vec<Allocation>> = HashMap::new();
-    if load_allocations {
-        let alloc_rows: Vec<(i64, String, Decimal)> = crate::db::query_as(
-            "SELECT goal_id, ticker, monthly_amount FROM goal_allocation \
-             WHERE goal_id = ANY($1) ORDER BY goal_id, id",
-        )
-        .bind(&goal_ids)
-        .fetch_all(&mut *conn)
-        .await?;
-        for (goal_id, ticker, monthly_amount) in alloc_rows {
-            allocations_by_goal
-                .entry(goal_id)
-                .or_default()
-                .push(Allocation {
-                    ticker,
-                    monthly_amount,
-                });
-        }
+    let alloc_rows: Vec<(i64, String, Decimal)> = crate::db::query_as(
+        "SELECT goal_id, ticker, monthly_amount FROM goal_allocation \
+         WHERE goal_id = ANY($1) ORDER BY goal_id, id",
+    )
+    .bind(&goal_ids)
+    .fetch_all(&mut *conn)
+    .await?;
+    for (goal_id, ticker, monthly_amount) in alloc_rows {
+        allocations_by_goal
+            .entry(goal_id)
+            .or_default()
+            .push(Allocation {
+                ticker,
+                monthly_amount,
+            });
     }
 
     let mut goals = Vec::with_capacity(rows.len());
@@ -209,20 +203,7 @@ pub async fn find_all(conn: &mut DbHandle<'_>, member_id: i64) -> sqlx::Result<V
     .bind(member_id)
     .fetch_all(&mut *conn)
     .await?;
-    hydrate_all(conn, rows, true).await
-}
-
-/// Savings-target goals for a member (excludes `RECURRING_INVESTMENT`), oldest first, batched.
-pub async fn find_all_savings(conn: &mut DbHandle<'_>, member_id: i64) -> sqlx::Result<Vec<Goal>> {
-    let rows: Vec<GoalRow> = crate::db::query_as::<GoalRow>(&format!(
-        "SELECT {GOAL_COLUMNS} FROM goal \
-         WHERE member_id = $1 AND type <> 'RECURRING_INVESTMENT' \
-         ORDER BY created_at, id"
-    ))
-    .bind(member_id)
-    .fetch_all(&mut *conn)
-    .await?;
-    hydrate_all(conn, rows, false).await
+    hydrate_all(conn, rows).await
 }
 
 /// Inserts the goal row and returns its id and creation instant.

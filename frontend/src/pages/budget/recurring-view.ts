@@ -3,14 +3,15 @@ import { monthlyAmount } from './recurring-summary'
 
 /**
  * What a row says under its amount. The runtime status the API computes decides it: a late
- * payment and one that stopped coming say so, one due within the week counts the days left, and
- * the others give their date. A suggestion has no runtime status of its own to show and keeps its
- * date.
+ * payment and one that stopped coming say so, one due within the week counts the days left, one
+ * that may still come a few days after its date is awaited since then, and the others give their
+ * date. A suggestion has no runtime status of its own to show and keeps its date.
  */
 export type DueState =
   | { kind: 'late' }
   | { kind: 'stale' }
   | { kind: 'soon'; days: number }
+  | { kind: 'awaited'; date: string }
   | { kind: 'on'; date: string }
   | { kind: 'none' }
 
@@ -29,7 +30,10 @@ export function dueState(s: Pick<RecurringSeries, 'runtimeStatus' | 'nextDueDate
   // The API counts DUE_SOON from its own day; a member a time zone ahead may already be past the
   // date, which reads as today rather than as a negative count.
   if (s.status === 'CONFIRMED' && s.runtimeStatus === 'DUE_SOON') {
-    return { kind: 'soon', days: Math.max(0, daysBetween(today, s.nextDueDate)) }
+    const days = daysBetween(today, s.nextDueDate)
+    // Further back than a time zone explains: its date moves, and it is not late yet.
+    if (days < -1) return { kind: 'awaited', date: s.nextDueDate }
+    return { kind: 'soon', days: Math.max(0, days) }
   }
   return { kind: 'on', date: s.nextDueDate }
 }

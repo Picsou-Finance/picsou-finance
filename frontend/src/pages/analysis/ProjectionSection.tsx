@@ -8,7 +8,6 @@ import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/Segme
 import { Text } from '@astryxdesign/core/Text'
 import { TextInput } from '@astryxdesign/core/TextInput'
 import { CardHeader } from '@/components/shared/CardHeader'
-import { FactRow, FactTable } from '@/components/shared/FactTable'
 import { ChartContainer, ChartTooltip, type ChartConfig } from '@/components/ui/chart'
 import { AllocationTrajectory } from './AllocationTrajectory'
 import { projectionMoneyAxis, projectionYearTicks } from './projection-axis'
@@ -59,7 +58,7 @@ interface Row {
   custom?: number
 }
 
-/** The scenario the sentence and the curve follow; the payload always carries it. */
+/** The scenario the amount and the curve follow; the payload always carries it. */
 function referenceOf(scenarios: ProjectionScenario[]): ProjectionScenario | undefined {
   return scenarios.find((s) => s.key === 'REFERENCE') ?? scenarios[Math.floor(scenarios.length / 2)]
 }
@@ -150,6 +149,8 @@ function AreaSwatch({ color, wash }: { color: string; wash?: number }) {
 export function ProjectionSection() {
   const { t } = useTranslation()
   const money = useMoney()
+  // The horizon asked for. While it loads the previous answer stays up, so what is on screen is
+  // named after `data.years`.
   const [years, setYears] = useState<number>(20)
   const [view, setView] = useState<'wealth' | 'allocation'>('wealth')
   const [customRateRaw, setCustomRateRaw] = useState('')
@@ -274,205 +275,231 @@ export function ProjectionSection() {
   } satisfies ChartConfig
 
   const customFinal = last?.custom
+  // In whole euros, as shown: a few cents would read "0 € already invested".
+  const hasBase = Math.round(data.baseValueEur) > 0
+  // Neither condition covers the other: a plan that starts later pays nothing this month but adds to
+  // the total, and one into property or an alternative asset pays this month but adds nothing to it.
+  const hasTotal =
+    last != null && (data.monthlyInflowEur > 0 || Math.round(last.contributed - data.baseValueEur) > 0)
   const yWidth = ticksWidth(yAxis.ticks, money.tick)
+
+  // The assumptions behind the amount: always there, never in the way.
+  const resultHelp = [
+    t('analysis.projection.scopeHelp'),
+    reference && t('analysis.projection.rateHelp', { rate: rate(reference.annualPercent) }),
+    rates.length > 1 &&
+      t('analysis.projection.rangeHelp', { low: rate(Math.min(...rates)), high: rate(Math.max(...rates)) }),
+    t('analysis.projection.howBody'),
+  ]
+    .filter(Boolean)
+    .join(' ')
+  // No link at all when a detected inflow is offered instead.
+  const planNote = idlePlanNote ?? (createPlanLink && <Text>{createPlanLink}</Text>)
+
+  const legend = (
+    <ul className="flex min-w-0 flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground sm:pt-1.5">
+      <li className="inline-flex items-center gap-1.5">
+        <LineSwatch color={GREEN} />
+        {t('analysis.projection.series.reference')}
+      </li>
+      {rates.length > 1 && (
+        <li className="inline-flex items-center gap-1.5">
+          <AreaSwatch color={RANGE_GREEN} />
+          {t('analysis.projection.series.range')}
+        </li>
+      )}
+      {customRate != null && (
+        <li className="inline-flex items-center gap-1.5">
+          <LineSwatch color={CUSTOM_COLOR} isDashed />
+          {t('analysis.projection.series.custom')}
+        </li>
+      )}
+      <li className="inline-flex items-center gap-1.5">
+        <AreaSwatch color={CONTRIBUTED_COLOR} wash={CONTRIBUTED_WASH} />
+        {t('analysis.projection.contributed')}
+      </li>
+    </ul>
+  )
 
   return (
     <div className="flex flex-col gap-4">
-      <Card padding={5}>
-        <div className="flex flex-col gap-4">
-          {/* The horizon first on a phone: it is what the sentence below depends on. */}
-          <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-start sm:justify-between">
+      {detectedBanner}
+      <div className="grid items-start gap-4 lg:grid-cols-3">
+        <div className="flex min-w-0 flex-col gap-4">
+          <Card padding={5}>
+            <CardHeader title={t('analysis.projection.resultTitle', { years: data.years })} help={resultHelp} />
             {last && (
-              <Text type="large" weight="semibold" className="text-balance">
-                {t('analysis.projection.conclusion', { years, amount: approx(last.reference) })}
-              </Text>
-            )}
-            <div className="shrink-0">{horizon}</div>
-          </div>
-          {/* The figures behind the sentence, one a line. The method and what counts as placed
-              are behind the info icons: always there, never in the way. */}
-          <FactTable>
-            {reference && (
-              <FactRow
-                id="rate"
-                label={t('analysis.projection.facts.rate')}
-                help={{ label: t('analysis.projection.howTitle'), content: t('analysis.projection.howBody') }}
-                value={t('analysis.projection.facts.rateValue', { rate: rate(reference.annualPercent) })}
-              />
-            )}
-            {last && rates.length > 1 && (
-              <FactRow
-                id="range"
-                label={t('analysis.projection.series.range')}
-                value={`${approx(last.range[0])} – ${approx(last.range[1])}`}
-              />
-            )}
-            <FactRow
-              id="base"
-              label={t('analysis.projection.facts.base')}
-              help={{ label: t('analysis.projection.facts.base'), content: t('analysis.projection.scope') }}
-              value={whole(data.baseValueEur)}
-            />
-            <FactRow
-              id="monthly"
-              label={t('analysis.projection.facts.monthly')}
-              value={data.monthlyInflowEur > 0 ? whole(data.monthlyInflowEur) : t('analysis.projection.facts.noMonthly')}
-            />
-            {last && <FactRow id="contributed" label={t('analysis.projection.contributed')} value={whole(last.contributed)} />}
-          </FactTable>
-
-          {/* With nothing paid in each month, what to do about it, under the line that says so. */}
-          {/* No link at all when a detected inflow is offered instead: an empty line would still
-              take a gap. */}
-          {data.monthlyInflowEur <= 0 && (idlePlanNote ?? (createPlanLink && <Text>{createPlanLink}</Text>))}
-
-          {detectedBanner}
-        </div>
-      </Card>
-
-      <Card padding={5}>
-        <CardHeader
-          title={t('analysis.projection.chartTitle')}
-          help={view === 'allocation' ? t('analysis.projection.allocationHint') : undefined}
-          actions={
-            <SegmentedControl
-              label={t('analysis.projection.viewLabel')}
-              value={view}
-              onChange={(value) => setView(value as 'wealth' | 'allocation')}
-              size="sm"
-            >
-              <SegmentedControlItem value="wealth" label={t('analysis.projection.views.wealth')} />
-              <SegmentedControlItem value="allocation" label={t('analysis.projection.views.allocation')} />
-            </SegmentedControl>
-          }
-        />
-
-        {view === 'allocation' ? (
-          <AllocationTrajectory allocation={data.allocation} />
-        ) : (
-          <div className="flex flex-col gap-4">
-            {/* Named over the plot, as on the value charts: the curve, the range and the payments
-                are three kinds of mark, and colour alone would not tell them apart. The rates are
-                said once, in the sentence above, but for the range's, which only this names. */}
-            <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-              <li className="inline-flex items-center gap-1.5">
-                <LineSwatch color={GREEN} />
-                {t('analysis.projection.series.reference')}
-              </li>
-              {rates.length > 1 && (
-                <li className="inline-flex items-center gap-1.5">
-                  <AreaSwatch color={RANGE_GREEN} />
-                  {t('analysis.projection.rangeLegend', {
-                    low: rate(Math.min(...rates)),
-                    high: rate(Math.max(...rates)),
-                  })}
-                </li>
-              )}
-              {customRate != null && (
-                <li className="inline-flex items-center gap-1.5">
-                  <LineSwatch color={CUSTOM_COLOR} isDashed />
-                  {t('analysis.projection.series.custom')}
-                </li>
-              )}
-              <li className="inline-flex items-center gap-1.5">
-                <AreaSwatch color={CONTRIBUTED_COLOR} wash={CONTRIBUTED_WASH} />
-                {t('analysis.projection.contributed')}
-              </li>
-            </ul>
-
-            <ChartContainer config={config} className="aspect-auto h-[260px] w-full sm:h-[320px]">
-              <ComposedChart data={rows} margin={{ left: LEFT_MARGIN, right: 0, top: 8, bottom: 0 }}>
-                <defs>
-                  <linearGradient id={washId} x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0" stopColor={RANGE_GREEN} className="[stop-opacity:var(--chart-area-opacity)]" />
-                    <stop offset="1" stopColor={RANGE_GREEN} className="[stop-opacity:var(--chart-area-opacity)]" />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid vertical={false} stroke="var(--border)" />
-                <XAxis
-                  dataKey="date"
-                  {...AXIS_PROPS}
-                  ticks={projectionYearTicks(rows.map((row) => row.date))}
-                  interval={0}
-                  tickFormatter={(value: string) => value.slice(0, 4)}
-                />
-                {/* On the right, where the eye ends a line, as on every value chart. */}
-                <YAxis
-                  orientation="right"
-                  {...AXIS_PROPS}
-                  width={yWidth}
-                  domain={[0, yAxis.max]}
-                  ticks={yAxis.ticks}
-                  tickFormatter={money.tick}
-                />
-                <ChartTooltip cursor={{ stroke: 'var(--border)' }} content={<ProjectionTooltip />} />
-                <Area
-                  type="monotone"
-                  dataKey="contributed"
-                  stroke={CONTRIBUTED_COLOR}
-                  strokeOpacity={EDGE_OPACITY}
-                  strokeWidth={1}
-                  fill={CONTRIBUTED_COLOR}
-                  fillOpacity={CONTRIBUTED_WASH}
-                  dot={false}
-                  activeDot={false}
-                />
-                <Area
-                  type="monotone"
-                  dataKey="range"
-                  stroke={RANGE_GREEN}
-                  strokeOpacity={EDGE_OPACITY}
-                  strokeWidth={1}
-                  fill={`url(#${washId})`}
-                  dot={false}
-                  activeDot={false}
-                />
-                {customRate != null && (
-                  <Line type="monotone" dataKey="custom" stroke={CUSTOM_COLOR} strokeWidth={2} strokeDasharray="6 4" dot={false} activeDot={{ r: 4 }} />
-                )}
-                <Line
-                  type="monotone"
-                  dataKey="reference"
-                  stroke={GREEN}
-                  strokeWidth={2}
-                  dot={false}
-                  activeDot={{ r: 4 }}
-                />
-              </ComposedChart>
-            </ChartContainer>
-
-            <div className="flex flex-col gap-3 border-t border-border pt-4 sm:flex-row sm:items-end sm:gap-4">
-              {/* The whole width on a phone, where an 11rem field would fold its own label. */}
-              <div className="w-full sm:w-52 sm:shrink-0">
-                <TextInput
-                  label={t('analysis.projection.customRateLabel')}
-                  description={t('analysis.projection.customRateUnit')}
-                  value={customRateRaw}
-                  onChange={setCustomRateRaw}
-                  inputMode="decimal"
-                  hasClear
-                  width="100%"
-                  status={
-                    customRateRaw.trim() !== '' && customRate == null
-                      ? { type: 'error', message: t('analysis.projection.customRateInvalid') }
-                      : undefined
-                  }
-                />
-              </div>
-              {/* Nothing beside an unreadable entry: the field's own message says what is wrong. */}
-              {customRate != null && customFinal != null && last ? (
-                <Text color="secondary" className="sm:pb-1.5">
-                  {t('analysis.projection.customRateResult', {
-                    years,
-                    amount: approx(customFinal),
-                    gains: approx(Math.max(0, customFinal - last.contributed)),
-                  })}
+              <div className="flex flex-col gap-3">
+                <Text type="display-3" weight="semibold" hasTabularNumbers data-fact="result">
+                  {approx(last.reference)}
                 </Text>
-              ) : null}
+                {rates.length > 1 && (
+                  <Text type="supporting" color="secondary" hasTabularNumbers data-fact="range">
+                    {t('analysis.projection.rangeLine', { low: approx(last.range[0]), high: approx(last.range[1]) })}
+                  </Text>
+                )}
+              </div>
+            )}
+          </Card>
+
+          <Card padding={5}>
+            {/* The month counts every plan running now, a property fund included. The other two
+                amounts leave out property, loans and alternatives, and the total adds the plans to
+                come: neither follows from the month, so the icon says why. */}
+            <CardHeader title={t('analysis.projection.contributed')} help={t('analysis.projection.baseHelp')} />
+            <div className="flex flex-col gap-3">
+              <div className="flex items-baseline gap-1.5" data-fact="monthly">
+                <Text type="display-3" weight="semibold" hasTabularNumbers>{whole(data.monthlyInflowEur)}</Text>
+                <Text color="secondary">{t('analysis.projection.perMonth')}</Text>
+              </div>
+              {/* In view, not behind the icon: 200 a month under a total of 148 000 would seem to be
+                  what the payments alone make. */}
+              {(hasBase || hasTotal) && (
+                <div className="flex flex-col gap-1">
+                  {hasBase && (
+                    <Text type="supporting" color="secondary" hasTabularNumbers data-fact="base">
+                      {t('analysis.projection.alreadyInvested', { amount: whole(data.baseValueEur) })}
+                    </Text>
+                  )}
+                  {/* With nothing ever paid in, the total would only repeat the starting point. */}
+                  {hasTotal && (
+                    <Text type="supporting" color="secondary" hasTabularNumbers data-fact="contributed">
+                      {t('analysis.projection.contributedTotal', { amount: whole(last.contributed), years: data.years })}
+                    </Text>
+                  )}
+                </div>
+              )}
+              {data.monthlyInflowEur <= 0 && planNote}
             </div>
-          </div>
-        )}
-      </Card>
+          </Card>
+        </div>
+
+        <div className="min-w-0 lg:col-span-2">
+          <Card padding={5}>
+            <CardHeader
+              title={t('analysis.projection.chartTitle')}
+              help={view === 'allocation' ? t('analysis.projection.allocationHint') : undefined}
+              actions={horizon}
+            />
+            <div className="flex flex-col gap-4">
+              {/* Named over the plot, as on the value charts: the curve, the range and the payments
+                  are three kinds of mark, and colour alone would not tell them apart. The legend is
+                  what wraps when a custom rate adds a name to it: the switch must not move while the
+                  member types, so on a phone it stands above the legend, not under it. */}
+              <div className="flex flex-col-reverse items-start gap-x-4 gap-y-3 sm:flex-row sm:justify-between">
+                {view === 'wealth' && legend}
+                <SegmentedControl
+                  label={t('analysis.projection.viewLabel')}
+                  value={view}
+                  onChange={(value) => setView(value as 'wealth' | 'allocation')}
+                  size="sm"
+                  className={view === 'wealth' ? 'shrink-0' : 'shrink-0 sm:ml-auto'}
+                >
+                  <SegmentedControlItem value="wealth" label={t('analysis.projection.views.wealth')} />
+                  <SegmentedControlItem value="allocation" label={t('analysis.projection.views.allocation')} />
+                </SegmentedControl>
+              </div>
+
+              {view === 'allocation' ? (
+                <AllocationTrajectory allocation={data.allocation} />
+              ) : (
+                <>
+                  <ChartContainer config={config} className="aspect-auto h-[260px] w-full sm:h-[320px]">
+                    <ComposedChart data={rows} margin={{ left: LEFT_MARGIN, right: 0, top: 8, bottom: 0 }}>
+                      <defs>
+                        <linearGradient id={washId} x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0" stopColor={RANGE_GREEN} className="[stop-opacity:var(--chart-area-opacity)]" />
+                          <stop offset="1" stopColor={RANGE_GREEN} className="[stop-opacity:var(--chart-area-opacity)]" />
+                        </linearGradient>
+                      </defs>
+                      <CartesianGrid vertical={false} stroke="var(--border)" />
+                      <XAxis
+                        dataKey="date"
+                        {...AXIS_PROPS}
+                        ticks={projectionYearTicks(rows.map((row) => row.date))}
+                        interval={0}
+                        tickFormatter={(value: string) => value.slice(0, 4)}
+                      />
+                      {/* On the right, where the eye ends a line, as on every value chart. */}
+                      <YAxis
+                        orientation="right"
+                        {...AXIS_PROPS}
+                        width={yWidth}
+                        domain={[0, yAxis.max]}
+                        ticks={yAxis.ticks}
+                        tickFormatter={money.tick}
+                      />
+                      <ChartTooltip cursor={{ stroke: 'var(--border)' }} content={<ProjectionTooltip />} />
+                      <Area
+                        type="monotone"
+                        dataKey="contributed"
+                        stroke={CONTRIBUTED_COLOR}
+                        strokeOpacity={EDGE_OPACITY}
+                        strokeWidth={1}
+                        fill={CONTRIBUTED_COLOR}
+                        fillOpacity={CONTRIBUTED_WASH}
+                        dot={false}
+                        activeDot={false}
+                      />
+                      <Area
+                        type="monotone"
+                        dataKey="range"
+                        stroke={RANGE_GREEN}
+                        strokeOpacity={EDGE_OPACITY}
+                        strokeWidth={1}
+                        fill={`url(#${washId})`}
+                        dot={false}
+                        activeDot={false}
+                      />
+                      {customRate != null && (
+                        <Line type="monotone" dataKey="custom" stroke={CUSTOM_COLOR} strokeWidth={2} strokeDasharray="6 4" dot={false} activeDot={{ r: 4 }} />
+                      )}
+                      <Line
+                        type="monotone"
+                        dataKey="reference"
+                        stroke={GREEN}
+                        strokeWidth={2}
+                        dot={false}
+                        activeDot={{ r: 4 }}
+                      />
+                    </ComposedChart>
+                  </ChartContainer>
+
+                  <div className="flex flex-col gap-3 border-t border-border pt-4 sm:flex-row sm:items-end sm:gap-4">
+                    {/* The whole width on a phone, where an 11rem field would fold its own label. */}
+                    <div className="w-full sm:w-52 sm:shrink-0">
+                      <TextInput
+                        label={t('analysis.projection.customRateLabel')}
+                        description={t('analysis.projection.customRateUnit')}
+                        value={customRateRaw}
+                        onChange={setCustomRateRaw}
+                        inputMode="decimal"
+                        hasClear
+                        width="100%"
+                        status={
+                          customRateRaw.trim() !== '' && customRate == null
+                            ? { type: 'error', message: t('analysis.projection.customRateInvalid') }
+                            : undefined
+                        }
+                      />
+                    </div>
+                    {/* Nothing beside an unreadable entry: the field's own message says what is wrong. */}
+                    {customRate != null && customFinal != null && last ? (
+                      <Text color="secondary" className="sm:pb-1.5">
+                        {t('analysis.projection.customRateResult', {
+                          years: data.years,
+                          amount: approx(customFinal),
+                          gains: approx(Math.max(0, customFinal - last.contributed)),
+                        })}
+                      </Text>
+                    ) : null}
+                  </div>
+                </>
+              )}
+            </div>
+          </Card>
+        </div>
+      </div>
     </div>
   )
 }

@@ -1,6 +1,6 @@
 # Feature: Admin Page (instance settings)
 
-> Last updated: 2026-12-17 (automatic categorisation as a summary and a dialog, the request logs in a side panel, the telemetry switch)
+> Last updated: 2026-12-26
 
 ## Context
 
@@ -86,8 +86,9 @@ Frontend:
   HTTP from another machine. Reloading the list from `ALLOWED_ORIGINS` is behind « Avancé ».
 - `frontend/src/pages/admin/sections/EnableBankingSection.tsx` — Astryx, a readiness banner then
   a vertical `Stepper` of two steps that each save on their own, checked from the stored
-  settings: the application (ID and return address, with the Control Panel link and the
-  Production / « Activate by linking accounts » instructions) and its key. Choosing the key
+  settings: the application (ID and return address, with the Control Panel link, and
+  `EnableBankingFormGuide`, the wizard's own guide to their form, open until an application is
+  saved) and its key. Choosing the key
   file Enable Banking downloaded imports it at once; pasting it, or letting the server make a
   key whose public part goes to Enable Banking, is behind « Avancé ». The restricted-mode note
   closes the card.
@@ -104,9 +105,6 @@ Frontend:
   [Enable Banking call log](#enable-banking-call-log).
 - `frontend/src/pages/admin/sections/TelemetrySection.tsx` — « Aider à améliorer Picsou », the
   instance-wide telemetry switch: see [telemetry.md](./telemetry.md).
-- `frontend/src/pages/admin/sections/IntegrationsSection.tsx` — five hardcoded keys
-  (`enablebanking, boursobank, traderepublic, finary, crypto`) toggled via
-  `useToggleIntegration`.
 - `frontend/src/pages/admin/sections/MembersSection.tsx` — Astryx card whose header holds
   « Ajouter un membre »; the add dialog (`DialogForm`, a `RadioList` for own access vs
   managed profile); one row per member (`MemberSummary`: avatar, name, status badge, login,
@@ -130,7 +128,7 @@ Frontend:
   `{ path: 'admin', element: <SuspensePage><RequireAdmin><AdminPage /></RequireAdmin></SuspensePage> }`,
   now the redirect.
 - `frontend/src/components/layout/AppSidebar.tsx` — admin-only `DropdownMenuItem`
-  with the `Shield` icon, before Logout, opening Settings → Members and access.
+  with the `Shield` icon, before Logout, opening Settings → Members & Access.
 - `frontend/src/pages/settings/settings-sections.ts` — Administration's sections
   in the Settings list, for an administrator in advanced mode.
 - `frontend/src/i18n/locales/{fr,en,de,es}.json` — `admin.*` namespace + `nav.admin`.

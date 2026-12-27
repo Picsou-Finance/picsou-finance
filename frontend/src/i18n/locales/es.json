@@ -57,7 +57,6 @@
     "showAmounts": "Mostrar importes",
     "budget": "Presupuesto",
     "main": "Navegación",
-    "household": "Hogar",
     "more": "Más",
     "tabBar": "Navegación principal",
     "privacyShortcut": "Alt+Mayús+H",
@@ -208,6 +207,7 @@
       "card": "{{amount}} se cargarán el {{date}}",
       "goal": "{{name}} se está retrasando",
       "goalHint": "{{amount}} al mes para cumplir el plazo",
+      "goalHintPassed": "El plazo ha pasado",
       "goalHintNoAmount": "El plazo está en riesgo"
     },
     "month": {
@@ -224,8 +224,6 @@
     },
     "goalsCard": {
       "all": "Ver todo",
-      "onTrack": "A tiempo",
-      "late": "Con retraso",
       "progressLabel": "Progreso de {{name}}",
       "progress": "{{current}} de {{target}}"
     },
@@ -469,17 +467,23 @@
       "ALTERNATIVE": "Activos alternativos"
     },
     "score": {
-      "cryptoPenalty": "Criptos de baja capitalización",
-      "leverageBonus": "Inmueble comprado a crédito",
-      "notRated": "sin evaluar"
+      "cardTitle": "Nota de equilibrio",
+      "outOf": "sobre 100",
+      "cryptoPenalty": "Tus criptomonedas fuera de las diez mayores: −{{value}}.",
+      "leverageBonus": "Tu inmueble comprado a crédito: +{{value}}.",
+      "cushionOverTarget": "Tu colchón supera su objetivo: cuenta {{value}} sobre 100.",
+      "cushionNotCounted": "Tus gastos mensuales no están indicados: el colchón no se cuenta, la nota se basa solo en el reparto.",
+      "allocationNotCounted": "Una vez descontados los préstamos, no queda nada que repartir más allá del colchón: la nota se basa solo en él.",
+      "notRated": "Sin evaluar"
     },
     "safetyNet": {
-      "short": "{{value}} del objetivo",
-      "covered": "Cubierto",
-      "excess": "Excedente",
+      "short": "{{value}} del objetivo de {{target}}",
+      "covered": "Objetivo de {{target}} alcanzado",
+      "excess": "{{value}} por encima del objetivo de {{target}}",
       "unknown": "Indica tus gastos mensuales obligatorios en «Mis objetivos» para definir el objetivo de tu colchón.",
       "cardTitle": "Colchón de seguridad",
-      "configureCta": "Indicar mis gastos"
+      "configureCta": "Indicar mis gastos",
+      "help": "El dinero de tus cuentas de ahorro."
     },
     "targets": {
       "title": "Mis objetivos de reparto",
@@ -511,13 +515,7 @@
       "title": "Diversificación",
       "sectors": "Sectores",
       "countries": "Regiones",
-      "coverage": "Este reparto cubre el {{value}} de tus acciones y ETF.",
       "noHoldings": "No hay línea de acciones o ETF que analizar.",
-      "views": {
-        "bar": "Lista",
-        "donut": "Anillo",
-        "treemap": "Mosaico"
-      },
       "pendingProfiles": "El reparto aparecerá cuando se reconozcan tus títulos. Inicia la consulta o clasifícalos tú mismo.",
       "unclassifiedAxisAria": "Ver el detalle del importe sin clasificar para {{dimension}}",
       "unclassifiedDialogTitle": "Posiciones sin clasificar",
@@ -531,19 +529,14 @@
         "INCOMPLETE_COMPOSITION": "Composición incompleta"
       },
       "incompleteCompositionHint": "Composición publicada parcial: no se conoce el resto",
-      "conclusion": {
-        "balanced": "Tus acciones y ETF están bien repartidos, entre sectores y entre países.",
-        "dependence": "Tu mayor dependencia: {{label}}, el {{percent}} de tus acciones y ETF."
-      },
       "unclassifiedAmount": "{{amount}} sin clasificar",
-      "breakdownTitle": "Reparto",
-      "viewLabel": "Vista",
       "effectiveSectors": "Como {{value}} sectores de igual peso; la nota es completa a partir de {{target}}.",
       "effectiveCountries": "Como {{value}} regiones de igual peso; la nota es completa a partir de {{target}}.",
       "axisCount": "{{label}} ({{count}})",
       "noData": "Aún no hay ningún título clasificado aquí.",
-      "coverageLabel": "Cobertura",
-      "scoreHelp": "Sobre la nota: {{dimension}}"
+      "showMore_one": "Ver {{count}} más",
+      "showMore_other": "Ver {{count}} más",
+      "showLess": "Ver menos"
     },
     "projection": {
       "years": "{{count}} años",
@@ -567,17 +560,13 @@
       "chartTitle": "Evolución",
       "horizonLabel": "Horizonte",
       "viewLabel": "Vista",
-      "conclusion": "Dentro de {{years}} años, tus ahorros invertidos alcanzarían unos {{amount}}.",
-      "scope": "Incluye tu colchón de seguridad, tus acciones y ETF y tus criptomonedas. Los inmuebles, los préstamos y los activos alternativos quedan fuera, así que no es tu patrimonio.",
       "detected": "Según tus aportaciones de los últimos meses, inviertes unos {{amount}} al mes.",
-      "howTitle": "Cómo se calcula la proyección",
       "howBody": "Cada mes, lo invertido genera su rentabilidad y luego se suma la aportación del mes. Los mercados mueven las acciones y las criptomonedas, no el colchón de seguridad: cada hipótesis suma o resta unos puntos a su rentabilidad. No es una previsión.",
       "series": {
         "reference": "Referencia",
         "range": "Según los mercados",
         "custom": "Tu rentabilidad"
       },
-      "rangeLegend": "Según los mercados, del {{low}} al {{high}} al año",
       "rangeValue": "{{low}} a {{high}}",
       "allocationHint": "Lo que tus inversiones mensuales hacen con tu reparto a la rentabilidad de referencia, frente a tus objetivos.",
       "targetInEuros": "En euros",
@@ -585,13 +574,15 @@
       "customRateUnit": "En % al año.",
       "customRateInvalid": "Un número de 0 a 100.",
       "todayValue": "Hoy: {{value}}",
-      "facts": {
-        "rate": "Rentabilidad de referencia",
-        "rateValue": "{{rate}} al año",
-        "base": "Ya invertido",
-        "monthly": "Cada mes",
-        "noMonthly": "Nada por ahora"
-      }
+      "resultTitle": "Dentro de {{years}} años",
+      "rangeLine": "De {{low}} a {{high}} según los mercados",
+      "perMonth": "al mes",
+      "contributedTotal": "{{amount}} en total en {{years}} años",
+      "scopeHelp": "Este importe solo cuenta tu colchón de seguridad, tus acciones y ETF y tus criptomonedas: no es tu patrimonio.",
+      "rateHelp": "Rentabilidad de referencia: {{rate}} al año.",
+      "rangeHelp": "Según los mercados: del {{low}} al {{high}} al año.",
+      "alreadyInvested": "{{amount}} ya invertidos",
+      "baseHelp": "El importe mensual suma tus planes en curso. Lo ya invertido y el total solo cuentan tu colchón de seguridad, tus acciones y ETF y tus criptomonedas: ni los inmuebles (fondos inmobiliarios incluidos), ni los préstamos, ni los activos alternativos. El total cuenta también tus planes futuros."
     },
     "classification": {
       "title": "Clasificar este valor",
@@ -620,9 +611,7 @@
       "others_other": "{{count}} líneas más"
     },
     "alerts": {
-      "SINGLE_ASSET_CONCENTRATION": "{{label}} representa el {{percent}} del total de sus saldos positivos.",
-      "EMPTY_TIER": "Nada en {{label}}: esta bolsa está vacía, no solo por debajo del objetivo.",
-      "CUSHION_OVERFUNDED": "{{value}} por encima de su objetivo de colchón: dinero disponible para colocar."
+      "SINGLE_ASSET_CONCENTRATION": "{{label}} representa el {{percent}} del total de sus saldos positivos."
     },
     "tabs": {
       "pyramid": "Equilibrio",
@@ -630,7 +619,6 @@
       "projection": "Proyección",
       "simulation": "Escenarios"
     },
-    "alertsTitle": "Puntos de atención",
     "allocationCardTitle": "Distribución por clase de activo",
     "simulation": {
       "title": "Escenario",
@@ -646,10 +634,9 @@
         "incomeLoss": "6 meses sin ingresos",
         "custom": "Personalizado"
       },
-      "byClass": "Por clase de activo",
-      "byAccount": "Por cuenta",
+      "byClass": "Clases",
+      "byAccount": "Cuentas",
       "goals": "Efecto en tus objetivos",
-      "noGoals": "Ningún objetivo de ahorro que desplazar.",
       "slip_one": "{{count}} mes de retraso",
       "slip_other": "{{count}} meses de retraso",
       "classes": {
@@ -687,7 +674,6 @@
         "economy": "Economía e ingresos"
       },
       "customDescription": "Tus propios choques, clase por clase.",
-      "applied": "Choque aplicado: {{shocks}}.",
       "appliedNone": "Aún no hay choque: indica una variación abajo.",
       "shockPart": {
         "EQUITY": "acciones y ETF {{percent}}",
@@ -698,7 +684,7 @@
         "incomeLoss_one": "{{count}} mes sin ingresos",
         "incomeLoss_other": "{{count}} meses sin ingresos"
       },
-      "unchanged": "Este escenario no cambia tu patrimonio neto, que sigue en {{amount}}.",
+      "unchanged": "Este escenario no cambia tu patrimonio neto.",
       "recovery": {
         "savings": "Invirtiendo {{monthly}} al mes al {{rate}} anual, volvería al nivel de hoy en {{duration}}.",
         "paused_one": "Invirtiendo de nuevo {{monthly}} al mes al {{rate}} anual tras ese mes sin ingresos, volvería al nivel de hoy en {{duration}}.",
@@ -713,15 +699,8 @@
         "years_other": "{{count}} años",
         "both": "{{years}} y {{months}}"
       },
-      "detailTitle": "Antes y después del choque",
+      "detailTitle": "Detalle",
       "detailView": "Vista",
-      "table": {
-        "class": "Clase de activo",
-        "account": "Cuenta",
-        "today": "Hoy",
-        "after": "Tras el choque",
-        "todayValue": "Hoy: {{value}}"
-      },
       "goalStatus": {
         "same": "Sigue previsto para {{month}}.",
         "slipped": "Previsto para {{before}}, y para {{after}} tras el choque.",
@@ -738,36 +717,20 @@
         "ALTERNATIVE": "Activos alternativos",
         "CASH": "Liquidez"
       },
-      "facts": {
-        "label": "Resultado del escenario",
-        "before": "Patrimonio neto hoy",
-        "recovery": "Vuelta al nivel de hoy",
-        "recoveryHelpLabel": "Con qué supuestos",
-        "never": "No en {{years}} años"
-      }
+      "afterTitle": "Patrimonio tras el choque",
+      "todayHelp": "Tu patrimonio neto hoy: {{value}}.",
+      "todayMark": "Hoy: {{value}}",
+      "rowBar": "{{label}} tras el choque",
+      "keptBar": "Parte del patrimonio que conservas",
+      "recoveryIn": "Vuelta al nivel de hoy en {{duration}}",
+      "recoveryNever": "Sin volver al nivel de hoy en {{years}} años"
     },
     "balance": {
-      "conclusion": {
-        "notRated": "Aún no hay nota: indica tus gastos esenciales en «Mis objetivos» o invierte más allá de tu colchón.",
-        "cushionShort": "Tu colchón de seguridad cubre el {{percent}} de su objetivo.",
-        "misplaced": "El {{percent}} de lo que tienes invertido debe moverse para seguir tus objetivos.",
-        "onTarget": "Tu patrimonio sigue tus objetivos."
-      },
-      "howTitle": "Cómo se calcula la nota",
-      "howBody": "La nota mide la distancia entre tu patrimonio y los objetivos que has fijado: el colchón de seguridad cuenta un 40 %, el reparto de lo invertido un 60 %. Las criptomonedas fuera de las diez mayores restan hasta 10 puntos; un inmueble comprado a crédito suma hasta 5. La nota no dice si tus objetivos son buenos: los puntos de atención no dependen de ellos.",
-      "safetyNetPart": "Colchón de seguridad",
-      "allocationPart": "Reparto",
-      "outOf100": "{{value}} sobre 100",
-      "minusPoints": "−{{value}}",
-      "plusPoints": "+{{value}}",
+      "howBody": "La nota mide la distancia entre tu patrimonio y los objetivos que has fijado: el colchón de seguridad cuenta un 40 %, el reparto de lo invertido un 60 %. Las criptomonedas fuera de las diez mayores restan hasta 10 puntos; un inmueble comprado a crédito suma hasta 5. La nota no dice si tus objetivos son buenos.",
       "tierBar": "{{tier}}: {{percent}} de lo invertido",
       "targetMark": "Objetivo: {{percent}}",
-      "excessHint": "{{amount}} superan el objetivo y pueden invertirse.",
       "dailyCash": "{{amount}} en tus cuentas corrientes, además del colchón.",
       "allocationHint": "Lo invertido, sin el colchón ni las cuentas corrientes, frente a tus objetivos.",
-      "scoreLabel": "Nota",
-      "targetLabel": "Objetivo",
-      "dailyCashLabel": "Cuentas corrientes",
       "aboveTarget": "{{amount}} por encima del objetivo del {{percent}}",
       "belowTarget": "{{amount}} por debajo del objetivo del {{percent}}"
     }
@@ -1904,11 +1867,10 @@
       "lastSync": "Última sincronización",
       "openFinary": "Abrir la página de Finary para sincronizar",
       "sessionExpired": "Sesión caducada",
-      "reconnect": "Volver a conectar desde la pestaña del proveedor",
+      "reconnect": "Reconectar con {{name}}",
       "trManualInfo": "Las sesiones de Trade Republic caducan tras unas 24 horas. Para volver a conectarte, introduce de nuevo tu PIN o contraseña; el número de teléfono se conserva.",
       "trSlowWarning": "La conexión puede tardar unos instantes, es normal.",
-      "openRevolut": "Open the Revolut page to connect",
-      "revolutManualInfo": "El inicio de sesión en Revolut no está disponible en esta instalación: «Iniciar sesión» abre la página que explica cómo activarlo.",
+      "revolutManualInfo": "El inicio de sesión en Revolut no está disponible en esta instalación: «Iniciar sesión» explica cómo activarlo.",
       "syncOne": "Sincronizar {{name}}",
       "actions": {
         "sync": "Sincronizar",
@@ -2575,7 +2537,7 @@
         "formatChanged": "El formato de los datos de Louve Invest cambió. Se conservaron tus datos existentes.",
         "invalidData": "Louve Invest devolvió datos incoherentes. Se conservaron tus datos existentes.",
         "serverError": "No se pudo contactar con Louve Invest. Inténtalo de nuevo.",
-        "originNotAllowed": "Añade esta dirección de Picsou a los orígenes permitidos en Administración > Seguridad y vuelve a conectar. Louve Invest te devuelve a esa dirección.",
+        "originNotAllowed": "Añade esta dirección de Picsou a las direcciones permitidas en Administración (Miembros y Acceso, Acceso al sitio) y vuelve a conectar. Louve Invest te devuelve a esa dirección.",
         "originNotSecure": "Louve Invest necesita que Picsou se abra por HTTPS. Abre Picsou desde su dirección HTTPS y vuelve a conectar."
       }
     },
@@ -3153,6 +3115,9 @@
     "groupCount": "{{count}} de {{total}}",
     "summaryAll": "todas",
     "revokeNamed": "Revocar la clave {{name}}",
+    "deleteNamed": "Eliminar la clave {{name}}",
+    "deleteTitle": "¿Eliminar esta clave?",
+    "deleteDescription": "Está revocada y ya no funciona. Desaparecerá de la lista para siempre.",
     "copyEndpoint": "Copiar la dirección",
     "copySecret": "Copiar la clave",
     "revokedOn": "Revocada el {{value}}",
@@ -3164,28 +3129,32 @@
   "telemetry": {
     "consent": {
       "title": "¿Ayudar a mejorar Picsou?",
-      "intro": "Comparte informes de fallos anónimos y contadores de uso con los desarrolladores de Picsou. Es opcional, se aplica a toda la instalación y puedes cambiarlo en cualquier momento en Ajustes, Diagnóstico.",
+      "intro": "Comparte informes de fallos anónimos y contadores de uso con los desarrolladores de Picsou. Es opcional, se aplica a toda la instalación y puedes cambiarlo en cualquier momento en Ajustes, Espacio y Sistema.",
       "collectedTitle": "Qué se comparte",
       "collected1": "Informes técnicos de errores (tipo de error y ubicación en el código, nunca mensajes de error)",
       "collected2": "Qué pantallas se abren (solo la plantilla de página, p. ej. /accounts/:id)",
       "collected3": "Qué funciones se usan (p. ej. se lanzó una sincronización), sin detalles",
       "neverTitle": "Qué nunca se comparte",
       "never1": "Cuentas, saldos, transacciones, importes o IBAN",
-      "never2": "Nombres, correos, nombres de usuario o direcciones IP",
+      "never2": "Nombres, correos o nombres de usuario",
       "never3": "Cualquier identificador de usuario, dispositivo o sesión",
-      "tunnel": "Los informes pasan por tu propio servidor Picsou, que los depura de nuevo antes de reenviarlos.",
-      "tunnelDesktop": "Los informes se depuran localmente en tu dispositivo antes de enviarse.",
-      "enable": "Activar",
+      "tunnel": "Los informes pasan por tu propio servidor Picsou, que los depura de nuevo antes de reenviarlos. Tu dirección IP no figura en ellos.",
+      "tunnelDesktop": "Los informes se depuran en tu dispositivo antes de enviarse. Tu dirección IP no figura en ellos.",
+      "share": "Compartir",
       "decline": "No, gracias",
       "error": "No se pudo guardar tu elección. Inténtalo de nuevo."
     },
+    "choice": {
+      "title": "¿Compartir informes anónimos?",
+      "hint": "Ayudan a corregir los fallos. Nunca tus cuentas, tus importes ni tu nombre. Puedes cambiar de opinión en cualquier momento en Ajustes, Espacio y Sistema.",
+      "required": "Elige «Compartir» o «No, gracias».",
+      "details": "Ver qué se comparte"
+    },
     "section": {
       "title": "Ayuda a mejorar Picsou",
-      "description": "Informes de fallos y contadores de uso anónimos, enviados a los desarrolladores de Picsou si lo aceptas. Empieza desactivado.",
+      "description": "Informes de fallos y contadores de uso anónimos, enviados a los desarrolladores de Picsou mientras la opción esté activada.",
       "toggle": "Compartir informes anónimos",
       "toggleHint": "Vale para toda la instalación. Puedes detenerlo en cualquier momento.",
-      "unavailable": "No disponible: esta instalación no tiene configurado ningún servidor de informes.",
-      "privacy": "Solo se envían informes técnicos de errores, patrones de dirección de página (como /accounts/:id) y nombres de funciones. Ningún dato financiero o personal, ningún identificador: los informes se limpian en tu navegador y de nuevo en tu servidor.",
       "error": "No se pudo cambiar el ajuste."
     }
   },
@@ -3244,10 +3213,10 @@
         "pasteImport": "Importar la clave",
         "pasteError": "Este texto no es una clave de Enable Banking. Pega todo el contenido del archivo descargado al crear la aplicación.",
         "serverTitle": "Clave creada por Picsou",
-        "serverBody": "Solo si registras tú mismo la clave de la aplicación: Picsou la crea en tu servidor y tú pegas su parte pública en la aplicación de Enable Banking.",
+        "serverBody": "Para que el navegador no cree la clave: Picsou la crea en tu servidor. Hazlo antes de registrar la aplicación, porque Enable Banking no permite cambiar su clave después.",
         "generate": "Crear una clave en el servidor",
         "showPublic": "Mostrar la parte pública de la clave",
-        "uploadInstruction": "Pega este bloque en la aplicación de Enable Banking, donde va la clave pública.",
+        "uploadInstruction": "En el formulario de Enable Banking, elige \"Generate outside the browser and import public certificate\" y pega este bloque en \"Public certificate in PEM format\".",
         "copy": "Copiar la parte pública",
         "download": "Descargar el archivo",
         "pasteEmpty": "Pega primero la clave privada."
@@ -3445,6 +3414,7 @@
       "netWorthHint_other": "La suma de las {{count}} cuentas que comparten los miembros del hogar.",
       "netWorthEmpty": "Todavía no se comparte ninguna cuenta en el hogar.",
       "goalOwner": "Objetivo de {{name}}",
+      "planOwner": "Aportación programada de {{name}}",
       "goalOf": "de {{target}}",
       "goalProgress": "Progreso de {{name}}"
     },
@@ -3648,21 +3618,23 @@
       },
       "redirect": {
         "title": "Registra la aplicación",
-        "body": "En el Control Panel de Enable Banking, abre \"Add a new application\". Añade esta dirección tal cual en \"Redirect URLs\" y rellena los campos siguientes.",
+        "body": "En el Control Panel de Enable Banking, abre \"API applications\" y rellena \"Add a new application\" con esta dirección y las respuestas de abajo.",
         "copy": "Copiar la dirección",
         "addedCta": "La aplicación está registrada y activa",
         "uriLabel": "Dirección de retorno",
         "desktopNote": "Esta dirección HTTPS fija no necesita existir ni ser accesible: Picsou Desktop intercepta el regreso del banco directamente en su ventana de inicio de sesión.",
-        "checklistTitle": "Los campos del formulario",
-        "environment": "Entorno: Production. Sandbox solo ofrece bancos de prueba ficticios.",
-        "name": "Nombre: Picsou o un nombre que reconozcas.",
-        "description": "Descripción, por ejemplo: \"Uso personal, agregación de mis propias cuentas en una instancia de Picsou autoalojada\".",
-        "email": "Correo para asuntos de protección de datos: tu propio correo de contacto.",
-        "policyUrls": "Privacy URL y Terms URL son obligatorias. Para una instancia personal, revisa los enlaces del repositorio que aparecen debajo como posibles valores. Usa URL que describan tu propio uso.",
-        "keyMethod": "Mantén \"Generate in the browser (using SubtleCrypto) and export private key\". Registra la aplicación y guarda el archivo <application-id>.pem descargado para importarlo después.",
+        "checklistTitle": "El formulario, en orden",
+        "environment": "Entorno: \"Production\". \"Sandbox\" solo ofrece bancos de prueba ficticios.",
+        "name": "\"Application name\": Picsou o un nombre que reconozcas.",
+        "redirectUrls": "\"Allowed redirect URLs\": la dirección de retorno, tal cual.",
+        "description": "\"Application description\": por ejemplo, uso personal, para reunir mis propias cuentas en mi instalación de Picsou.",
+        "email": "\"Email for data protection matters\": tu propio correo de contacto.",
+        "policyUrls": "\"Privacy URL of the application\" y \"Terms URL of the application\": ambas son obligatorias. Para un uso personal, lee estas páginas del repositorio de Picsou y da su dirección si te convienen.",
+        "register": "Confirma con \"Register\" y guarda el archivo <application-id>.pem que se descarga: es la clave que debes dar a Picsou.",
+        "keyMethod": "Clave: mantén \"Generate in the browser (using SubtleCrypto) and export private key\".",
         "activationTitle": "Activa la aplicación antes de continuar",
-        "activationBody": "Una nueva aplicación Production está Inactive. Elige \"Activate by linking accounts\" y autoriza tus propias cuentas bancarias. No elijas \"Request activation\", que es la vía comercial.",
-        "restrictedMode": "En modo restringido, solo se puede acceder a las cuentas vinculadas a esta aplicación en el Control Panel de Enable Banking. Antes de añadir otro banco en Picsou más adelante, vincula primero sus cuentas allí."
+        "activationBody": "Una nueva aplicación Production está \"Inactive\". Elige \"Activate by linking accounts\", luego el país, el banco (\"ASPSP\") y el tipo de cuenta (\"Usage type\"), y confirma con \"Link\". No elijas \"Request activation\", reservado a las empresas.",
+        "restrictedMode": "Picsou solo lee las cuentas vinculadas aquí: vincula cada cuenta que quieras, banco por banco. Para añadir más adelante, el mismo botón se llama \"Link accounts\"."
       },
       "test": {
         "title": "Prueba la conexión",
@@ -4568,6 +4540,7 @@
       "expensesPerMonth": "Gastos al mes",
       "incomePerMonth": "Ingresos al mes",
       "lateSince": "Con retraso desde el {{date}}",
+      "awaitedSince": "Se espera desde el {{date}}",
       "staleSince": "Sin verse desde el {{date}}",
       "aboutSeries": "Sobre {{name}}",
       "upcomingTotal": "Total hasta el {{date}}",

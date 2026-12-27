@@ -10,7 +10,7 @@ const hooks = vi.hoisted(() => ({
   usePnl: vi.fn(),
 }))
 
-vi.mock('@/features/accounts/hooks', () => ({ useAccounts: hooks.useAccounts }))
+vi.mock('@/features/accounts/hooks', () => ({ useAccounts: hooks.useAccounts, useInstitutionLogoUrl: () => () => null }))
 vi.mock('@/features/dashboard/hooks', () => ({ usePnl: hooks.usePnl }))
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({

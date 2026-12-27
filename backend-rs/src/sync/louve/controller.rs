@@ -70,7 +70,7 @@ pub async fn start(
     let Some(origin) = allowed_origin(&state, origin).await else {
         return Ok(bad_request(
             ORIGIN_NOT_ALLOWED,
-            "Add this Picsou address to the allowed origins in Administration > Security, then connect Louve Invest again.",
+            "Add this Picsou address to the allowed addresses in Administration (Members & Access, Site access), then connect Louve Invest again.",
         ));
     };
     let Some(redirect_uri) = redirect_uri(&origin) else {
@@ -134,7 +134,7 @@ pub async fn disconnect(State(state): State<AppState>, auth: Auth) -> AppResult<
 }
 
 /// The browser's Origin when it is one of the instance's public origins (the CORS policy: the
-/// Administration > Security list, else ALLOWED_ORIGINS), both sides in normal form.
+/// Members & Access list, else ALLOWED_ORIGINS), both sides in normal form.
 async fn allowed_origin(state: &AppState, origin: Option<&str>) -> Option<String> {
     let wanted = normalize(origin?)?;
     let allowed = crate::http::cors_origins(state).await?;

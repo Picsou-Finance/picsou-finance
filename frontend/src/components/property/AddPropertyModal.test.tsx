@@ -63,7 +63,9 @@ describe('AddPropertyModal', () => {
 
     next()
 
-    expect(await within(dialog()).findByText('property.validation.kindRequired')).toBeInTheDocument()
+    const missingKind = await within(dialog()).findByText('property.validation.kindRequired')
+    // Under the cards: attached, its background would show between them.
+    expect(missingKind.closest('[data-variant]')).toHaveAttribute('data-variant', 'detached')
     expect(field('property.add.name')).toHaveAttribute('aria-invalid', 'true')
     // Still the first step: its fields are on screen, the address is not.
     expect(screen.queryByRole('combobox', { name: /property\.form\.street/ })).toBeNull()

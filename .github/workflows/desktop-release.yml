@@ -99,6 +99,8 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: "${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}"
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: "${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}"
           PUBKEY: "${{ vars.TAURI_UPDATER_PUBKEY }}"
+          # Compiled into the backend: where consented anonymous reports go. Empty in a fork.
+          PICSOU_TELEMETRY_DSN: "${{ vars.PICSOU_TELEMETRY_DSN }}"
           # linuxdeploy's bundled strip can choke on newer ELF files; CPython ships stripped.
           NO_STRIP: 'true'
         run: |

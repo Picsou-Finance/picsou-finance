@@ -20,6 +20,5 @@ This is a partial inventory: 77 keys, the same set in both files. A key is liste
 - `savings.products`: `COMMERCIAL`
 - `setup.enablebanking`: `creds.applicationId`
 - `setup.revolut`: `cta`, `skip`, `title`
-- `sync.all`: `openRevolut`
 - `sync.revolut`: `lastSync`, `notConnected`, `phase.awaitingApproval`, `phase.checkingSession`, `phase.harvesting`, `phase.loggingIn`, `selection.allImported`, `selection.alreadyImported`, `selection.confirm`, `selection.selectAll`, `selection.title`, `sync`, `syncSuccess`
 - `transactions`: `allAccounts`, `allCategories`, `empty`, `error`, `viewAll`

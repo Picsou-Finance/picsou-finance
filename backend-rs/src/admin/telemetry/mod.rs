@@ -19,6 +19,7 @@ use tokio::task::AbortHandle;
 
 use crate::AppState;
 use crate::auth::Auth;
+use crate::db::DbExec;
 use crate::error::{AppResult, Problem};
 use crate::http::rate_limit::policies;
 use crate::setup_auth::settings;
@@ -113,22 +114,39 @@ fn release(state: &AppState) -> String {
     }
 }
 
+/// The choice made on the first-run screen, saved with the account it comes with. Without a
+/// collector the screen asked nothing, so a stray answer is dropped: the choice stays open.
+pub async fn save_first_choice<'e>(
+    state: &AppState,
+    db: impl DbExec<'e>,
+    share: Option<bool>,
+) -> Result<(), sqlx::Error> {
+    let Some(enabled) = share.filter(|_| is_available(state)) else {
+        return Ok(());
+    };
+    write_consent(state, db, enabled).await
+}
+
+async fn write_consent<'e>(
+    state: &AppState,
+    db: impl DbExec<'e>,
+    enabled: bool,
+) -> Result<(), sqlx::Error> {
+    let value = if enabled { "ENABLED" } else { "DISABLED" };
+    settings::upsert(db, KEY_CONSENT, value, state.clock.now()).await?;
+    tracing::info!("telemetry.consent.changed enabled={enabled}");
+    Ok(())
+}
+
 /// setEnabled: enabling without a DSN is refused, so a consent never waits for a collector.
 pub async fn set_enabled(state: &AppState, enabled: bool) -> Result<bool, sqlx::Error> {
     if enabled && !is_available(state) {
         return Ok(false);
     }
-    settings::upsert(
-        &state.db,
-        KEY_CONSENT,
-        if enabled { "ENABLED" } else { "DISABLED" },
-        state.clock.now(),
-    )
-    .await?;
+    write_consent(state, &state.db, enabled).await?;
     if !enabled {
         state.admin.telemetry.cancel_all();
     }
-    tracing::info!("telemetry.consent.changed enabled={enabled}");
     Ok(true)
 }
 

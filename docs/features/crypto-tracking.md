@@ -79,8 +79,8 @@ key is registered. Global (okx.com) uses `https://www.okx.com`, EEA (my.okx.com)
 connection and saved for later syncs. Tests can point `OKX_GLOBAL_BASE_URL`, `OKX_EEA_BASE_URL`
 and `OKX_US_BASE_URL` at stub servers, like `MERIA_BASE_URL`. OKX error
 `50119` returns `OKX_REGION_MISMATCH` to the frontend, which shows translated guidance when adding
-the connection and in the Sync all dialog. Use **Add exchange** to submit the credentials for the
-correct region and update the existing OKX connection.
+the connection and in the Sync all dialog. **Reconnect** in that dialog, or **Add exchange**, takes the
+credentials for the correct region and updates the existing OKX connection.
 [OKX API FAQ](https://www.okx.com/en-eu/help/api-faq)
 
 Each GET sends `User-Agent: Picsou` and four `OK-ACCESS-*` headers. The signature is Base64 of
