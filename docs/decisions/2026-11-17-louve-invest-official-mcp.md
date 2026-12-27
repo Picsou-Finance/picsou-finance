@@ -22,7 +22,7 @@ only, RFC 9207 `iss` on the callback, rotating refresh tokens, revocation, and r
 2. **Least privilege.** Only `portfolio:read` is requested, whatever the registration echoes;
    only `get_portfolio` and `get_scpi` are called.
 3. **The redirect URI comes from the configured origins.** It is the instance origin the
-   browser is on, taken from the list the operator keeps in Administration > Security
+   browser is on, taken from the list the operator keeps in Settings > Members & Access
    (`cors.allowed-origins`, or `ALLOWED_ORIGINS` before one is saved, the CORS policy of
    `DynamicCorsConfigurationSource`), plus `/sync/louve/callback`. An origin outside that list is
    refused with `ORIGIN_NOT_ALLOWED`; it must be HTTPS, or HTTP on loopback (`ORIGIN_NOT_SECURE`).
@@ -79,7 +79,7 @@ for sidecars. Deriving the redirect URI from configuration ties it to what the o
 
 - A sync holds the request until Louve answers, as Wise's does.
 - A refresh holds the connection row lock during one HTTPS call.
-- An operator must list the address members use in Administration > Security; each listed origin
+- An operator must list the address members use in Settings > Members & Access; each listed origin
   members connect from gets its own registration on Louve.
 - A fund Louve no longer lists is reported, not zeroed, until a live run shows how Louve lists a
   sold fund.

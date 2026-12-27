@@ -16,11 +16,12 @@ import {
 } from '@phosphor-icons/react'
 import { useTranslation } from "react-i18next"
 import {
-  ConnectorField, ConnectorNote, ConnectorSection, ConnectorSessionActions, ConnectorStatus, ConnectorSubmit,
-  ConnectorWaiting,
+  ConnectorField, ConnectorNote, ConnectorSection, ConnectorSessionActions, ConnectorSignInCancel, ConnectorStatus,
+  ConnectorSubmit, ConnectorWaiting,
 } from "./ConnectorControls"
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog"
 import { useProviderSession } from "@/features/sync/hooks"
+import { isNewSession, useSignInAgain } from "@/features/sync/sign-in-again"
 import { panelFields, sidecarProviders } from "@/features/sync/providers"
 import type { Credentials, PanelProviderId, SecondFactor } from "@/features/sync/providers"
 import { extractTypedErrorCode, SIDECAR_PROVIDER_TO_CONNECTOR_ID } from "@/lib/connector-report"
@@ -123,16 +124,6 @@ export interface SidecarSessionPanelProps {
    * confirmation checkbox before the sign-in request can be sent.
    */
   termsConfirmation?: boolean
-  /**
-   * A provider whose table entry has a `reconnect` logs in again from the
-   * credentials stored at the last login. It is offered while the status reports
-   * `canReconnect`; the second factor then runs as after a typed login, with the
-   * user there to approve it. This starts that reconnect as soon as the status
-   * allows it, once.
-   */
-  autoReconnect?: boolean
-  /** Called once the auto-reconnect has been considered, whether it started or not. */
-  onAutoReconnectStarted?: () => void
   onConnected?: () => void
   recoveryAction?: { label: string; busyLabel: string; description: string; busy: boolean; onRun: () => void }
   /**
@@ -171,8 +162,6 @@ export function SidecarSessionPanel({
   extraInput,
   rememberCredentials = false,
   termsConfirmation = false,
-  autoReconnect = false,
-  onAutoReconnectStarted,
   onConnected,
   recoveryAction,
   successSummary,
@@ -195,7 +184,8 @@ export function SidecarSessionPanel({
   const [confirmingDisconnect, setConfirmingDisconnect] = useState(false)
   const webviewSubmitting = useRef(false)
   const notifyConnectedOnSuccess = useRef(false)
-  const autoReconnectHandled = useRef(false)
+  const signInStarted = useRef(false)
+  const sessionBefore = useRef<SidecarSessionStatus | undefined>(undefined)
 
   const fields = panelFields[provider]
   const loginDigits = "loginDigits" in fields ? fields.loginDigits : undefined
@@ -207,13 +197,15 @@ export function SidecarSessionPanel({
   const complete = session.complete as UseMutationResult<SidecarSessionStatus, Error, SecondFactor>
   const sync = session.sync as UseMutationResult<SidecarSessionStatus, Error, void>
   const { mutate: completeMutate } = complete
+  const signIn = useSignInAgain(status.data?.isActive === true)
+  const { connected, done: signedIn } = signIn
 
   const key = (suffix: string) => `${translationPrefix}.${suffix}`
 
   const {
     error, setError, messageForCode, formatSyncError, formatError,
     statusError, visibleError, visibleErrorCode, canReportError,
-  } = useSidecarErrors(translationPrefix, status)
+  } = useSidecarErrors(translationPrefix, status, signIn.signingIn)
 
   const resetAuth = () => {
     setAuthState("IDLE")
@@ -226,6 +218,7 @@ export function SidecarSessionPanel({
 
   const submitSecondFactor = (id: string, otp?: string) => {
     setError(null)
+    sessionBefore.current = status.data
     completeMutate(
       { processId: id, code: otp },
       {
@@ -241,6 +234,7 @@ export function SidecarSessionPanel({
           } else {
             void status.refetch()
           }
+          signedIn()
         },
         onError: (value) => {
           if (appPush && otp === undefined && isLostRequest(value)) {
@@ -286,6 +280,7 @@ export function SidecarSessionPanel({
     setExtraInputValue("")
     setAuthState("IDLE")
     void status.refetch()
+    signedIn()
   }
 
   const handleInitError = (value: unknown) => {
@@ -298,7 +293,6 @@ export function SidecarSessionPanel({
     reconnect.mutate(undefined, { onSuccess: handleInitResult, onError: handleInitError })
   }
 
-  const connected = status.data?.isActive === true
   if (confirmingDisconnect && !connected && !logout.isPending) {
     setConfirmingDisconnect(false)
   }
@@ -343,6 +337,7 @@ export function SidecarSessionPanel({
             setAuthState("IDLE")
             notifyConnectedOnSuccess.current = true
             void refetchStatus()
+            signedIn()
           } else if (res.status === "CANCELLED") {
             cancelled = true
             clearInterval(timer)
@@ -377,7 +372,7 @@ export function SidecarSessionPanel({
       cancelled = true
       clearInterval(timer)
     }
-  }, [authState, formatError, messageForCode, refetchStatus, setError, webview, webviewProcessId])
+  }, [authState, formatError, messageForCode, refetchStatus, setError, signedIn, webview, webviewProcessId])
 
   const startWebviewLogin = async () => {
     if (!webview || webviewSubmitting.current) return
@@ -426,7 +421,7 @@ export function SidecarSessionPanel({
         return
       }
       void refetchStatus().then(({ data }) => {
-        if (!data?.isActive) return
+        if (!data || !isNewSession(sessionBefore.current, data)) return
         setLostConfirmationAt(null)
         setAuthState("IDLE")
         setProcessId(null)
@@ -435,18 +430,23 @@ export function SidecarSessionPanel({
         setExtraInputValue("")
         if (data.syncStatus === "SUCCESS") onConnected?.()
         else notifyConnectedOnSuccess.current = true
+        signedIn()
       })
     }, LOST_CONFIRMATION_POLL_MS)
     return () => clearInterval(timer)
-  }, [lostConfirmationAt, onConnected, refetchStatus, setError, t, translationPrefix])
+  }, [lostConfirmationAt, onConnected, refetchStatus, setError, signedIn, t, translationPrefix])
 
+  // Opened from the Sync all dialog, "Reconnect" was the click that asked for the login: whatever
+  // needs nothing typed here (stored credentials, the provider's own window) starts at once.
   useEffect(() => {
-    if (!autoReconnect || autoReconnectHandled.current || status.isLoading) return
-    autoReconnectHandled.current = true
-    onAutoReconnectStarted?.()
-    if (!connected && canReconnect && authState === "IDLE") startReconnect()
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- startReconnect is a fresh closure every render; the ref makes this run once
-  }, [autoReconnect, status.isLoading, connected, canReconnect, authState, onAutoReconnectStarted])
+    if (!signIn.requested || signInStarted.current || status.isLoading) return
+    signInStarted.current = true
+    if (connected || authState !== "IDLE") return
+    // After this effect, not within it: opening the window sets state of its own.
+    if (webviewSupported) queueMicrotask(() => void startWebviewLogin())
+    else if (canReconnect) startReconnect()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the two starters are fresh closures every render; the ref makes this run once
+  }, [signIn.requested, status.isLoading, connected, canReconnect, authState, webviewSupported])
 
   useEffect(() => {
     if (syncStatus !== "SUCCESS" || !notifyConnectedOnSuccess.current) return
@@ -516,6 +516,11 @@ export function SidecarSessionPanel({
               onError: (value) => setError(formatSyncError(value), extractTypedErrorCode(value)),
             })
           }}
+          onSignInAgain={visibleError && !statusError ? () => {
+            setError(null)
+            resetAuth()
+            signIn.start()
+          } : undefined}
           onDisconnect={() => setConfirmingDisconnect(true)}
         />
       )}
@@ -720,6 +725,14 @@ export function SidecarSessionPanel({
             label={t(key("validate"))} busyLabel={t(key("validating"))}
           />
         </form>
+      )}
+
+      {signIn.cancel && (authState === "IDLE" || authState === "ERROR") && !initiate.isPending && !reconnect.isPending && (
+        <ConnectorSignInCancel onCancel={() => {
+          setError(null)
+          resetAuth()
+          signIn.close()
+        }} />
       )}
     </div>
   )

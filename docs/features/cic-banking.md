@@ -1,6 +1,6 @@
 # Feature: CIC and Crédit Mutuel online-banking sync (livrets)
 
-> Last updated: 2026-12-17
+> Last updated: 2026-12-26
 
 ## Context
 
@@ -247,7 +247,7 @@ removes its credentials immediately. Unexpired attempts remain available for SMS
 
 An incorrect SMS code keeps the attempt and code form available, so the member can correct it
 without another login. An expired session stays in **Sync all** even when its first import created
-no accounts. Its reconnect action uses stored credentials when available.
+no accounts. Its reconnect action signs in from the dialog, with the stored credentials when there are any.
 
 MCP `get_sync_status` reports CIC alongside full synchronization, including queued, running,
 completed, and failed imports. `SESSION_EXPIRED` and `INVALID_CREDENTIALS` report `NEEDS_REAUTH`.
@@ -275,7 +275,7 @@ timed-out one. A login or SMS-code submission is never sent twice; after the lon
 code the closed connection is already out of the pool, so only the 2 s poll cadence races it.
 
 The current account also comes from Enable Banking when that connection exists: hide one of the
-two in Settings → Accounts.
+two in Settings → Sync, under Shown accounts.
 
 ## Regression coverage
 

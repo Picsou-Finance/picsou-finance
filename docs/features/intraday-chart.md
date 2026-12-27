@@ -1,6 +1,6 @@
 # Feature: 24H Intraday Net Worth Chart
 
-> Last updated: 2026-12-17
+> Last updated: 2026-12-26
 
 > **No page shows the 24-hour curve any more.** The 2026-12 redesign dropped the period
 > selector from the account pages, and `NetWorthChart`, which drew this view, was removed on
@@ -44,7 +44,7 @@ HistoryService.buildIntradayHistory()
 List<NetWorthIntradayPoint> — ~24 hourly points
 ```
 
-### Frontend data flow
+### Frontend data flow (until 2026-12-17; no page calls the hook today)
 
 ```
 User selects "24H"
@@ -66,16 +66,12 @@ DashboardPage renders NetWorthChart with intraday prop
 - `backend-rs/src/market/coingecko.rs` — `getIntradayPricesEur()`: fetches hourly crypto prices via `market_chart/range`
 - `backend-rs/src/market/yahoo.rs` — `getIntradayPricesEur()`: fetches hourly stock prices via `interval=1h`
 - `backend-rs/src/market/prices.rs` — `getIntradayPricesEur()`: routes to CoinGecko or Yahoo based on ticker; `getCryptoIntradayPricesEur()`: CoinGecko only
-- `HistoryService.java` — `buildIntradayHistory()`: assembles hourly net worth points
-- `HistoryController.java` — `GET /api/history/net-worth/intraday`
+- `backend-rs/src/accounts/history.rs` — `get_intraday()`: assembles the hourly net worth points behind `GET /api/history/net-worth/intraday`
 - `backend-rs/src/accounts/dashboard.rs` — `NetWorthIntradayPoint(timestamp, total, invested)`
 
 **Frontend:**
-- `frontend/src/components/shared/TimeRangeSelector.tsx` — `1D` replaced with `24H`
-- `frontend/src/components/shared/NetWorthChart.tsx` — dynamic X-axis formatting, dots for short ranges, intraday data source
 - `frontend/src/features/dashboard/api.ts` — `getIntraday()` API call
 - `frontend/src/features/dashboard/hooks.ts` — `useNetWorthIntraday()` hook
-- `frontend/src/pages/dashboard/DashboardPage.tsx` — wires intraday fetch when range is 24H
 
 ## Technical choices
 

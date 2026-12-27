@@ -18,6 +18,16 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+describe('the desktop window', () => {
+  it('is told the choice itself, so that "system" goes on following the system', () => {
+    const invoke = vi.fn().mockRejectedValue(new Error('an older shell'))
+    vi.stubGlobal('__TAURI__', { core: { invoke } })
+    prefersDark(true)
+    for (const theme of ['dark', 'light', 'system'] as const) applyTheme(theme)
+    expect(invoke.mock.calls).toEqual(['dark', 'light', 'system'].map((theme) => ['set_desktop_theme', { theme }]))
+  })
+})
+
 // Astryx's reset gives a root without data-theme `color-scheme: light dark`: under a dark OS the
 // native controls of a light page would turn dark. Both writers must set it.
 describe.each([

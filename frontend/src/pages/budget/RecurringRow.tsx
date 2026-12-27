@@ -58,6 +58,7 @@ function useSeriesText(series: RecurringSeries, today: string) {
         ? t('budget.recurring.staleSince', { date: day(series.lastSeenDate) })
         : t('budget.recurring.runtime.stale')
       case 'soon': return capitalizeFirst(new Intl.RelativeTimeFormat(dateLocale, { numeric: 'auto' }).format(due.days, 'day'), dateLocale)
+      case 'awaited': return t('budget.recurring.awaitedSince', { date: day(due.date) })
       case 'on': return day(due.date)
       case 'none': return null
     }

@@ -1842,7 +1842,9 @@ handlers.set(key('DELETE', '/lbp/session'), () => {
 })
 
 // BNP Paribas / Hello bank! — same shortcut: a demo keypad (text keys), an app approval, then a session.
-let demoBnpAuthenticated = false
+// With everything on, the session is open but its last import failed, until the member signs in again.
+let demoBnpFailed = DEMO_EVERYTHING
+let demoBnpAuthenticated = DEMO_EVERYTHING
 let demoBnpSynced = false
 const demoBnpStatus = () => ({
   isActive: demoBnpAuthenticated,
@@ -1852,6 +1854,7 @@ const demoBnpStatus = () => ({
   lastSyncError: null,
   unsupported: [],
   unsupportedCount: 0,
+  ...(demoBnpFailed && { syncStatus: 'FAILED', ...everything.failedBnpSync }),
 })
 handlers.set(key('GET', '/bnp/status'), () => demoBnpStatus())
 handlers.set(key('POST', '/bnp/auth/initiate'), () => ({
@@ -1864,6 +1867,7 @@ handlers.set(key('POST', '/bnp/auth/keypad'), () => ({
 }))
 handlers.set(key('POST', '/bnp/auth/complete'), () => {
   demoBnpAuthenticated = true
+  demoBnpFailed = false
   return demoBnpStatus()
 })
 handlers.set(key('POST', '/bnp/webview/start'), () => ({
@@ -1871,6 +1875,7 @@ handlers.set(key('POST', '/bnp/webview/start'), () => ({
   status: 'WAITING_LOGIN',
 }))
 handlers.set(key('GET', '/bnp/webview/status/:processId'), () => {
+  demoBnpFailed = false
   demoBnpAuthenticated = true
   demoBnpSynced = true
   return { status: 'SYNCING', session: demoBnpStatus() }
@@ -1880,11 +1885,12 @@ handlers.set(key('POST', '/bnp/webview/cancel/:processId'), () => ({
 }))
 handlers.set(key('POST', '/bnp/sync'), () => {
   demoBnpAuthenticated = true
-  demoBnpSynced = true
+  demoBnpSynced = !demoBnpFailed
   return demoBnpStatus()
 })
 handlers.set(key('DELETE', '/bnp/session'), () => {
   demoBnpAuthenticated = false
+  demoBnpFailed = false
   demoBnpSynced = false
   return { removed: true, bankSessionRevoked: false, message: '' }
 })
@@ -2401,8 +2407,8 @@ handlers.set(key('DELETE', '/auth/sessions'), () => {
   return null
 })
 
-// Settings — access keys (MCP). One list backs list/create/revoke, replaced on each change, so
-// the UI's refetch after a mutation reflects it (in memory only, reset on reload).
+// Settings — access keys (MCP). One list backs list/create/revoke/delete, replaced on each change,
+// so the UI's refetch after a mutation reflects it (in memory only, reset on reload).
 let demoAccessKeys: {
   id: number
   name: string
@@ -2444,6 +2450,10 @@ handlers.set(key('POST', '/access-keys'), (config) => {
 handlers.set(key('DELETE', '/access-keys/:id'), (_config, { id }) => {
   // A new object for the revoked key: the cached list keeps the previous one untouched.
   demoAccessKeys = demoAccessKeys.map((k) => (String(k.id) === id ? { ...k, revokedAt: new Date().toISOString() } : k))
+  return null
+})
+handlers.set(key('DELETE', '/access-keys/revoked/:id'), (_config, { id }) => {
+  demoAccessKeys = demoAccessKeys.filter((k) => String(k.id) !== id || k.revokedAt === null)
   return null
 })
 
@@ -2507,7 +2517,8 @@ handlers.set(key('DELETE', '/family/members/:id'), (_config, { id }) => {
 handlers.set(key('GET', '/family/dashboard'), () => {
   const sharedAccounts = _demoAccounts.filter(a => a.id === 1 || a.id === 2).map(a => ({
     id: a.id, ownerName: 'Demo', name: a.name, type: a.type, currency: a.currency,
-    balance: a.currentBalance, balanceEur: a.currentBalanceEur,
+    balance: a.currentBalance, balanceEur: a.currentBalanceEur, provider: a.provider ?? undefined,
+    logoUrl: a.logoUrl ?? undefined, logoKey: a.logoKey ?? undefined,
   }))
   const sharedGoals = mockGoals.filter(g => g.id === 1).map(g => ({
     id: g.id, ownerName: 'Demo', name: g.name, targetAmount: g.targetAmount ?? 0,

@@ -78,7 +78,7 @@ app:
     # ALLOWED_ORIGINS: https://picsou.example.com
     # HSTS_ENABLED: "true"          # only with a publicly trusted certificate
     # APP_UPDATE_CHECK_ENABLED: "false"
-    # APP_TELEMETRY_DSN: ""
+    # APP_TELEMETRY_DSN: "off"    # no anonymous reports, whatever the admin chose
     # One exact IPv4 address the backend trusts for X-Forwarded-For (ADR 2026-10-31,
     # trusted proxy client addresses). Set it only when the ingress controller
     # reaches the app from a single stable address; see the chart README.

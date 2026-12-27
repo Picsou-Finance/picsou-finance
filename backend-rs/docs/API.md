@@ -2858,6 +2858,8 @@ Public. Only the two endpoints that single sign-on changes are listed here.
 ```
 `sso.enabled` and `sso.providerName` match `GET /api/auth/sso`. `sso.adminBootstrap` is `true` whenever `SSO_ADMIN_GROUP` is set, even if the rest of the SSO configuration is invalid: the first admin must then come from that group (SSO `intent=setup`).
 
+Before setup, `reportsAvailable: true` says that anonymous reports have a collector (`APP_TELEMETRY_DSN`, or the one of an official release), so the first screen offers them. Absent otherwise.
+
 In the desktop app (`APP_DESKTOP_MODE=true`) the response also carries `desktopMode: true`, `desktopLockEnabled` and, before setup, `legacyPostgresDetected`. When the password lock is on and the request holds the gate cookie of the app's own window, it adds `desktopUsername`, the account the lock opens: quick start derived that username from the space name, so the login form fills it in. A browser on the same machine does not receive it.
 
 #### `POST /api/setup/admin`
@@ -2874,6 +2876,7 @@ Creates the first admin with a password.
 | `password` | `string` | @NotBlank, min 8, max 128 |
 | `displayName` | `string` | max 80 |
 | `avatarColor` | `string` | `#rrggbb` |
+| `shareReports` | `boolean` | optional; the anonymous reports choice, ignored without a collector |
 
 **Response `200`:**
 ```json
