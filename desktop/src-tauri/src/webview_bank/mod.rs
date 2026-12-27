@@ -397,6 +397,59 @@ pub(crate) async fn poll_webview_slot(
     }
 }
 
+/// What following a sign-in needs of its window.
+pub(crate) trait SignInWindow {
+    /// The address of the page it shows, None once it is closed.
+    fn page(&self) -> Option<Url>;
+    fn close(&self);
+}
+
+impl SignInWindow for WebviewWindow {
+    fn page(&self) -> Option<Url> {
+        self.url().ok()
+    }
+
+    fn close(&self) {
+        let _ = self.destroy();
+    }
+}
+
+/// What following a sign-in needs of the attempts its bank keeps.
+pub(crate) trait SignInAttempts {
+    /// Whether the member has yet to sign in.
+    fn is_waiting(&self, process_id: &str) -> bool;
+    fn mark_failed(&self, process_id: &str, error_code: &'static str);
+    fn mark_cancelled_if_active(&self, process_id: &str);
+}
+
+/// The page a sign-in window shows while its bank still waits for the member. None once the
+/// attempt is over, with the reason recorded and the window closed.
+pub(crate) async fn next_page(
+    bank: &'static str,
+    attempts: &impl SignInAttempts,
+    process_id: &str,
+    deadline: tokio::time::Instant,
+    window: &impl SignInWindow,
+) -> Option<Url> {
+    if !attempts.is_waiting(process_id) {
+        // Failed or cancelled from elsewhere (its time ran out, the page left the bank): nobody
+        // watches the window any more, so it must not stay open.
+        window.close();
+        return None;
+    }
+    if tokio::time::Instant::now() >= deadline {
+        tracing::warn!(bank, "WebView login timed out");
+        attempts.mark_failed(process_id, "AUTH_ATTEMPT_EXPIRED");
+        window.close();
+        return None;
+    }
+    let page = window.page();
+    if page.is_none() {
+        attempts.mark_cancelled_if_active(process_id);
+    }
+    page
+}
+
 /// Returns `true` only once the active document has reached `document.readyState === "complete"`.
 pub(crate) async fn document_ready_complete(window: &WebviewWindow) -> bool {
     let (tx, rx) = oneshot::channel::<String>();
