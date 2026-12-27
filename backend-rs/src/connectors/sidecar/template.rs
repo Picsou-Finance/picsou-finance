@@ -722,15 +722,7 @@ impl<S: SyncStrategy> SyncTemplate<S> {
                         job.member_id
                     );
                 }
-                crate::ledger::transfers::after_import(
-                    &state.db,
-                    &*state.ledger.dividends,
-                    job.member_id,
-                    started,
-                    state.clock.today(),
-                    state.clock.now(),
-                )
-                .await;
+                crate::sync::after_import::run(state, job.member_id, started).await;
             } else {
                 tracing::info!(
                     "Discarded stale {label} sync result (member={})",
