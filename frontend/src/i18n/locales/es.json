@@ -57,7 +57,6 @@
     "showAmounts": "Mostrar importes",
     "budget": "Presupuesto",
     "main": "Navegación",
-    "household": "Hogar",
     "more": "Más",
     "tabBar": "Navegación principal",
     "privacyShortcut": "Alt+Mayús+H",
@@ -208,6 +207,7 @@
       "card": "{{amount}} se cargarán el {{date}}",
       "goal": "{{name}} se está retrasando",
       "goalHint": "{{amount}} al mes para cumplir el plazo",
+      "goalHintPassed": "El plazo ha pasado",
       "goalHintNoAmount": "El plazo está en riesgo"
     },
     "month": {
@@ -224,8 +224,6 @@
     },
     "goalsCard": {
       "all": "Ver todo",
-      "onTrack": "A tiempo",
-      "late": "Con retraso",
       "progressLabel": "Progreso de {{name}}",
       "progress": "{{current}} de {{target}}"
     },
@@ -1869,11 +1867,10 @@
       "lastSync": "Última sincronización",
       "openFinary": "Abrir la página de Finary para sincronizar",
       "sessionExpired": "Sesión caducada",
-      "reconnect": "Volver a conectar desde la pestaña del proveedor",
+      "reconnect": "Reconectar con {{name}}",
       "trManualInfo": "Las sesiones de Trade Republic caducan tras unas 24 horas. Para volver a conectarte, introduce de nuevo tu PIN o contraseña; el número de teléfono se conserva.",
       "trSlowWarning": "La conexión puede tardar unos instantes, es normal.",
-      "openRevolut": "Open the Revolut page to connect",
-      "revolutManualInfo": "El inicio de sesión en Revolut no está disponible en esta instalación: «Iniciar sesión» abre la página que explica cómo activarlo.",
+      "revolutManualInfo": "El inicio de sesión en Revolut no está disponible en esta instalación: «Iniciar sesión» explica cómo activarlo.",
       "syncOne": "Sincronizar {{name}}",
       "actions": {
         "sync": "Sincronizar",
@@ -2540,7 +2537,7 @@
         "formatChanged": "El formato de los datos de Louve Invest cambió. Se conservaron tus datos existentes.",
         "invalidData": "Louve Invest devolvió datos incoherentes. Se conservaron tus datos existentes.",
         "serverError": "No se pudo contactar con Louve Invest. Inténtalo de nuevo.",
-        "originNotAllowed": "Añade esta dirección de Picsou a los orígenes permitidos en Administración > Seguridad y vuelve a conectar. Louve Invest te devuelve a esa dirección.",
+        "originNotAllowed": "Añade esta dirección de Picsou a las direcciones permitidas en Administración (Miembros y Acceso, Acceso al sitio) y vuelve a conectar. Louve Invest te devuelve a esa dirección.",
         "originNotSecure": "Louve Invest necesita que Picsou se abra por HTTPS. Abre Picsou desde su dirección HTTPS y vuelve a conectar."
       }
     },
@@ -3214,10 +3211,10 @@
         "pasteImport": "Importar la clave",
         "pasteError": "Este texto no es una clave de Enable Banking. Pega todo el contenido del archivo descargado al crear la aplicación.",
         "serverTitle": "Clave creada por Picsou",
-        "serverBody": "Solo si registras tú mismo la clave de la aplicación: Picsou la crea en tu servidor y tú pegas su parte pública en la aplicación de Enable Banking.",
+        "serverBody": "Para que el navegador no cree la clave: Picsou la crea en tu servidor. Hazlo antes de registrar la aplicación, porque Enable Banking no permite cambiar su clave después.",
         "generate": "Crear una clave en el servidor",
         "showPublic": "Mostrar la parte pública de la clave",
-        "uploadInstruction": "Pega este bloque en la aplicación de Enable Banking, donde va la clave pública.",
+        "uploadInstruction": "En el formulario de Enable Banking, elige \"Generate outside the browser and import public certificate\" y pega este bloque en \"Public certificate in PEM format\".",
         "copy": "Copiar la parte pública",
         "download": "Descargar el archivo",
         "pasteEmpty": "Pega primero la clave privada."
@@ -3415,6 +3412,7 @@
       "netWorthHint_other": "La suma de las {{count}} cuentas que comparten los miembros del hogar.",
       "netWorthEmpty": "Todavía no se comparte ninguna cuenta en el hogar.",
       "goalOwner": "Objetivo de {{name}}",
+      "planOwner": "Aportación programada de {{name}}",
       "goalOf": "de {{target}}",
       "goalProgress": "Progreso de {{name}}"
     },
@@ -3618,21 +3616,23 @@
       },
       "redirect": {
         "title": "Registra la aplicación",
-        "body": "En el Control Panel de Enable Banking, abre \"Add a new application\". Añade esta dirección tal cual en \"Redirect URLs\" y rellena los campos siguientes.",
+        "body": "En el Control Panel de Enable Banking, abre \"API applications\" y rellena \"Add a new application\" con esta dirección y las respuestas de abajo.",
         "copy": "Copiar la dirección",
         "addedCta": "La aplicación está registrada y activa",
         "uriLabel": "Dirección de retorno",
         "desktopNote": "Esta dirección HTTPS fija no necesita existir ni ser accesible: Picsou Desktop intercepta el regreso del banco directamente en su ventana de inicio de sesión.",
-        "checklistTitle": "Los campos del formulario",
-        "environment": "Entorno: Production. Sandbox solo ofrece bancos de prueba ficticios.",
-        "name": "Nombre: Picsou o un nombre que reconozcas.",
-        "description": "Descripción, por ejemplo: \"Uso personal, agregación de mis propias cuentas en una instancia de Picsou autoalojada\".",
-        "email": "Correo para asuntos de protección de datos: tu propio correo de contacto.",
-        "policyUrls": "Privacy URL y Terms URL son obligatorias. Para una instancia personal, revisa los enlaces del repositorio que aparecen debajo como posibles valores. Usa URL que describan tu propio uso.",
-        "keyMethod": "Mantén \"Generate in the browser (using SubtleCrypto) and export private key\". Registra la aplicación y guarda el archivo <application-id>.pem descargado para importarlo después.",
+        "checklistTitle": "El formulario, en orden",
+        "environment": "Entorno: \"Production\". \"Sandbox\" solo ofrece bancos de prueba ficticios.",
+        "name": "\"Application name\": Picsou o un nombre que reconozcas.",
+        "redirectUrls": "\"Allowed redirect URLs\": la dirección de retorno, tal cual.",
+        "description": "\"Application description\": por ejemplo, uso personal, para reunir mis propias cuentas en mi instalación de Picsou.",
+        "email": "\"Email for data protection matters\": tu propio correo de contacto.",
+        "policyUrls": "\"Privacy URL of the application\" y \"Terms URL of the application\": ambas son obligatorias. Para un uso personal, lee estas páginas del repositorio de Picsou y da su dirección si te convienen.",
+        "register": "Confirma con \"Register\" y guarda el archivo <application-id>.pem que se descarga: es la clave que debes dar a Picsou.",
+        "keyMethod": "Clave: mantén \"Generate in the browser (using SubtleCrypto) and export private key\".",
         "activationTitle": "Activa la aplicación antes de continuar",
-        "activationBody": "Una nueva aplicación Production está Inactive. Elige \"Activate by linking accounts\" y autoriza tus propias cuentas bancarias. No elijas \"Request activation\", que es la vía comercial.",
-        "restrictedMode": "En modo restringido, solo se puede acceder a las cuentas vinculadas a esta aplicación en el Control Panel de Enable Banking. Antes de añadir otro banco en Picsou más adelante, vincula primero sus cuentas allí."
+        "activationBody": "Una nueva aplicación Production está \"Inactive\". Elige \"Activate by linking accounts\", luego el país, el banco (\"ASPSP\") y el tipo de cuenta (\"Usage type\"), y confirma con \"Link\". No elijas \"Request activation\", reservado a las empresas.",
+        "restrictedMode": "Picsou solo lee las cuentas vinculadas aquí: vincula cada cuenta que quieras, banco por banco. Para añadir más adelante, el mismo botón se llama \"Link accounts\"."
       },
       "test": {
         "title": "Prueba la conexión",

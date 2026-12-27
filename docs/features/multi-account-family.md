@@ -86,7 +86,7 @@ own card. A pocket shared without its wallet still counts.
 
 ### Profile activation flow
 
-1. Admin creates a managed profile (no login). In **Settings → Members and access**,
+1. Admin creates a managed profile (no login). In **Settings → Members & Access**,
    « Ajouter un membre » asks whether the member gets their own access (steps 1–2 in one
    go, profile + login, then the activation link) or stays a managed profile.
 2. Admin picks « Créer un accès » in the member's menu → generates an activation token stored on `AppUser`.
@@ -157,7 +157,7 @@ does that with **Unlink SSO** below.
 
 ### Sign-in methods and SSO-managed admins
 
-`FamilyMemberResponse` also carries `hasPassword` and `ssoLinked`; Admin → Members shows them as
+`FamilyMemberResponse` also carries `hasPassword` and `ssoLinked`; Settings → Members & Access shows them as
 badges. **Unlink SSO** (`DELETE /api/admin/members/{memberId}/identities`, admin only, never on
 oneself) removes every identity of a member, bumps their `tokenVersion` and revokes their
 Remember-Me sessions, e.g. after an IdP account was compromised. A password-less member then

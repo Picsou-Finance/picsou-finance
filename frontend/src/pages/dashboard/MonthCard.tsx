@@ -30,9 +30,8 @@ export function MonthCard() {
   } else {
     body = (
       <div className="flex flex-col gap-4">
-        {/* One figure a line, as the net worth card beside it: two columns read as one pair.
-            What is left closes the table as a row of its own rather than a sentence under the
-            bar: the card's help already says what it takes off. */}
+        {/* What is left is a figure of its own rather than a sentence under the bar: the card's
+            help already says what it takes off. */}
         <FactTable>
           <FactRow id="in" label={t('dashboard.month.in')} value={whole(data.income)} />
           <FactRow id="out" label={t('dashboard.month.out')} value={whole(data.expense)} />

@@ -57,7 +57,6 @@
     "showAmounts": "Beträge einblenden",
     "budget": "Budget",
     "main": "Navigation",
-    "household": "Haushalt",
     "more": "Mehr",
     "tabBar": "Hauptnavigation",
     "privacyShortcut": "Alt+Umschalt+H",
@@ -208,6 +207,7 @@
       "card": "{{amount}} werden am {{date}} abgebucht",
       "goal": "{{name}} gerät in Verzug",
       "goalHint": "{{amount}} pro Monat, um den Termin zu halten",
+      "goalHintPassed": "Der Termin ist vorbei",
       "goalHintNoAmount": "Der Termin ist gefährdet"
     },
     "month": {
@@ -224,8 +224,6 @@
     },
     "goalsCard": {
       "all": "Alle ansehen",
-      "onTrack": "Im Plan",
-      "late": "Im Rückstand",
       "progressLabel": "Fortschritt von {{name}}",
       "progress": "{{current}} von {{target}}"
     },
@@ -1869,11 +1867,10 @@
       "lastSync": "Letzte Synchronisierung",
       "openFinary": "Finary-Seite zum Synchronisieren öffnen",
       "sessionExpired": "Sitzung abgelaufen",
-      "reconnect": "Im Tab des Anbieters neu verbinden",
+      "reconnect": "Neu verbinden mit {{name}}",
       "trManualInfo": "Trade-Republic-Sitzungen enden nach etwa 24 Stunden. Gib zum erneuten Verbinden deine PIN oder dein Passwort ein; die Telefonnummer bleibt gespeichert.",
       "trSlowWarning": "Die Verbindung kann einen Moment dauern, das ist normal.",
-      "openRevolut": "Open the Revolut page to connect",
-      "revolutManualInfo": "Die Revolut-Anmeldung ist bei dieser Installation nicht verfügbar: „Anmelden“ öffnet die Seite, die erklärt, wie du sie aktivierst.",
+      "revolutManualInfo": "Die Revolut-Anmeldung ist bei dieser Installation nicht verfügbar: „Anmelden“ erklärt, wie du sie aktivierst.",
       "syncOne": "{{name}} synchronisieren",
       "actions": {
         "sync": "Synchronisieren",
@@ -2540,7 +2537,7 @@
         "formatChanged": "Das Datenformat von Louve Invest hat sich geändert. Ihre bestehenden Daten wurden beibehalten.",
         "invalidData": "Louve Invest hat widersprüchliche Daten geliefert. Ihre bestehenden Daten wurden beibehalten.",
         "serverError": "Louve Invest ist nicht erreichbar. Bitte erneut versuchen.",
-        "originNotAllowed": "Fügen Sie diese Picsou-Adresse unter Administration > Sicherheit zu den erlaubten Ursprüngen hinzu und verbinden Sie sich erneut. Louve Invest leitet Sie zu dieser Adresse zurück.",
+        "originNotAllowed": "Fügen Sie diese Picsou-Adresse unter Administration (Mitglieder & Zugriff, Zugriff auf die Seite) zu den erlaubten Adressen hinzu und verbinden Sie sich erneut. Louve Invest leitet Sie zu dieser Adresse zurück.",
         "originNotSecure": "Louve Invest setzt voraus, dass Picsou über HTTPS erreichbar ist. Öffnen Sie Picsou über seine HTTPS-Adresse und verbinden Sie sich erneut."
       }
     },
@@ -3214,10 +3211,10 @@
         "pasteImport": "Schlüssel importieren",
         "pasteError": "Dieser Text ist kein Enable-Banking-Schlüssel. Füge den ganzen Inhalt der Datei ein, die beim Erstellen der Anwendung heruntergeladen wurde.",
         "serverTitle": "Von Picsou erstellter Schlüssel",
-        "serverBody": "Nur wenn du den Schlüssel der Anwendung selbst registrierst: Picsou erstellt ihn auf deinem Server, und du fügst seinen öffentlichen Teil in die Enable-Banking-Anwendung ein.",
+        "serverBody": "Damit nicht der Browser den Schlüssel erstellt: Picsou erstellt ihn auf deinem Server. Mach das, bevor du die Anwendung registrierst, denn Enable Banking lässt den Schlüssel danach nicht mehr ändern.",
         "generate": "Schlüssel auf dem Server erstellen",
         "showPublic": "Öffentlichen Teil des Schlüssels anzeigen",
-        "uploadInstruction": "Füge diesen Block in der Enable-Banking-Anwendung dort ein, wo der öffentliche Schlüssel hingehört.",
+        "uploadInstruction": "Wähle im Formular von Enable Banking „Generate outside the browser and import public certificate“ und füge diesen Block dann in „Public certificate in PEM format“ ein.",
         "copy": "Öffentlichen Teil kopieren",
         "download": "Datei herunterladen",
         "pasteEmpty": "Füge zuerst den privaten Schlüssel ein."
@@ -3415,6 +3412,7 @@
       "netWorthHint_other": "Die Summe der {{count}} Konten, die die Mitglieder des Haushalts teilen.",
       "netWorthEmpty": "Im Haushalt ist noch kein Konto freigegeben.",
       "goalOwner": "Ziel von {{name}}",
+      "planOwner": "Sparplan von {{name}}",
       "goalOf": "von {{target}}",
       "goalProgress": "Fortschritt von {{name}}"
     },
@@ -3618,21 +3616,23 @@
       },
       "redirect": {
         "title": "Registriere die Anwendung",
-        "body": "Öffne im Enable Banking Control Panel „Add a new application“. Trage diese Adresse unverändert unter „Redirect URLs“ ein und fülle dann die folgenden Felder aus.",
+        "body": "Öffne im Enable Banking Control Panel „API applications“ und fülle dann „Add a new application“ mit dieser Adresse und den Antworten unten aus.",
         "copy": "Adresse kopieren",
         "addedCta": "Die Anwendung ist registriert und aktiv",
         "uriLabel": "Rücksprungadresse",
         "desktopNote": "Diese feste HTTPS-Adresse muss weder existieren noch erreichbar sein: Picsou Desktop fängt die Rückkehr von der Bank direkt im Anmeldefenster ab.",
-        "checklistTitle": "Die Felder des Formulars",
-        "environment": "Umgebung: Production. Sandbox bietet nur fiktive Testbanken.",
-        "name": "Name: Picsou oder ein Name, den du wiedererkennst.",
-        "description": "Beschreibung, zum Beispiel: „Persönliche Nutzung, Zusammenführung meiner eigenen Konten in einer selbst gehosteten Picsou-Instanz“.",
-        "email": "E-Mail für Datenschutzfragen: deine eigene Kontaktadresse.",
-        "policyUrls": "Privacy URL und Terms URL sind Pflichtfelder. Prüfe für eine persönliche Instanz die folgenden Repository-Links als mögliche Werte. Verwende URLs, die deine eigene Nutzung beschreiben.",
-        "keyMethod": "Behalte „Generate in the browser (using SubtleCrypto) and export private key“ bei. Registriere die Anwendung und bewahre die heruntergeladene Datei <application-id>.pem für den Import auf.",
+        "checklistTitle": "Das Formular der Reihe nach",
+        "environment": "Umgebung: „Production“. „Sandbox“ bietet nur fiktive Testbanken.",
+        "name": "„Application name“: Picsou oder ein Name, den du wiedererkennst.",
+        "redirectUrls": "„Allowed redirect URLs“: die Rücksprungadresse, unverändert.",
+        "description": "„Application description“: zum Beispiel persönliche Nutzung, um meine eigenen Konten in meiner Picsou-Installation zusammenzuführen.",
+        "email": "„Email for data protection matters“: deine eigene Kontaktadresse.",
+        "policyUrls": "„Privacy URL of the application“ und „Terms URL of the application“: beide sind Pflicht. Lies für die persönliche Nutzung diese Seiten des Picsou-Repositorys und gib ihre Adresse an, wenn sie für dich passen.",
+        "register": "Bestätige mit „Register“ und bewahre die heruntergeladene Datei <application-id>.pem auf: Das ist der Schlüssel für Picsou.",
+        "keyMethod": "Schlüssel: Behalte „Generate in the browser (using SubtleCrypto) and export private key“ bei.",
         "activationTitle": "Aktiviere die Anwendung, bevor du fortfährst",
-        "activationBody": "Eine neue Production-Anwendung ist Inactive. Wähle „Activate by linking accounts“ und autorisiere deine eigenen Bankkonten. Wähle nicht „Request activation“, das ist der kommerzielle Weg.",
-        "restrictedMode": "Im eingeschränkten Modus sind nur Konten zugänglich, die im Enable Banking Control Panel mit dieser Anwendung verknüpft sind. Bevor du später eine weitere Bank in Picsou hinzufügst, verknüpfe dort zuerst deren Konten."
+        "activationBody": "Eine neue Production-Anwendung ist „Inactive“. Wähle „Activate by linking accounts“, dann das Land, die Bank („ASPSP“) und die Kontoart („Usage type“), und bestätige mit „Link“. Wähle nicht „Request activation“, das ist für Unternehmen.",
+        "restrictedMode": "Picsou liest nur die hier verknüpften Konten: Verknüpfe jedes gewünschte Konto, Bank für Bank. Für weitere Konten heißt dieselbe Schaltfläche später „Link accounts“."
       },
       "test": {
         "title": "Teste die Verbindung",

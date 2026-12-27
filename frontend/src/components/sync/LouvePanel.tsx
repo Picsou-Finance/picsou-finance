@@ -7,7 +7,7 @@ import { Button } from '@astryxdesign/core/Button'
 import { Icon } from '@astryxdesign/core/Icon'
 import { Text } from '@astryxdesign/core/Text'
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog'
-import { ConnectorNote, ConnectorSessionActions, ConnectorStatus } from './ConnectorControls'
+import { ConnectorNote, ConnectorSessionActions, ConnectorSignInCancel, ConnectorStatus } from './ConnectorControls'
 import { ConnectorErrorCard } from './ConnectorDiagnostic'
 import { ScpiSyncSummary } from '@/components/scpi/ScpiSyncSummary'
 import {
@@ -17,6 +17,7 @@ import {
   useStartLouveConnection,
   useSyncLouve,
 } from '@/features/sync/hooks'
+import { useSignInAgain } from '@/features/sync/sign-in-again'
 import { extractErrorMessage, getErrorCode } from '@/lib/errors'
 import { formatDateTime, isHttpUrl } from '@/lib/utils'
 
@@ -77,6 +78,8 @@ export function LouvePanel({ onConnected }: LouvePanelProps = {}) {
   const complete = useCompleteLouveConnection()
   const sync = useSyncLouve()
   const clear = useDisconnectLouve()
+  const connected = status.data?.connected ?? false
+  const signIn = useSignInAgain(connected)
 
   const messageOf = (err: unknown, fallbackKey: string) => {
     const key = ERROR_KEYS[getErrorCode(err) ?? '']
@@ -152,12 +155,11 @@ export function LouvePanel({ onConnected }: LouvePanelProps = {}) {
   }
 
   const current = status.data
-  const connected = current?.connected ?? false
   // Louve refused the grant: the tokens stay stored (a disconnect still revokes them), but only a
   // new consent can sync again.
   const needsReconnect = connected && current?.status === 'REAUTH_REQUIRED'
-  const isActive = connected && !needsReconnect
-  const lastFailed = isActive && current?.status === 'ERROR'
+  const isActive = signIn.connected && !needsReconnect
+  const lastFailed = connected && current?.status === 'ERROR'
   const running = sync.isPending
   const completing = complete.isPending
 
@@ -200,6 +202,7 @@ export function LouvePanel({ onConnected }: LouvePanelProps = {}) {
             onSuccess: () => setError(null),
             onError: (err: unknown) => setError(messageOf(err, 'sync.louve.errors.syncFailed')),
           })}
+          onSignInAgain={error || lastFailed ? () => { setError(null); signIn.start() } : undefined}
           onDisconnect={disconnect}
         />
       ) : (
@@ -209,12 +212,12 @@ export function LouvePanel({ onConnected }: LouvePanelProps = {}) {
             type="button"
             label={completing
               ? t('sync.louve.completing')
-              : needsReconnect ? t('sync.louve.reconnect') : t('sync.louve.connect')}
+              : connected ? t('sync.louve.reconnect') : t('sync.louve.connect')}
             variant="primary"
             isLoading={start.isPending || completing}
             onClick={handleConnect}
           />
-          {needsReconnect && (
+          {needsReconnect && !signIn.requested && (
             <Button
               type="button"
               label={t('sync.louve.disconnect')}
@@ -225,6 +228,10 @@ export function LouvePanel({ onConnected }: LouvePanelProps = {}) {
             />
           )}
         </div>
+      )}
+
+      {signIn.cancel && !needsReconnect && !start.isPending && !completing && (
+        <ConnectorSignInCancel onCancel={() => { setError(null); signIn.close() }} />
       )}
 
       <Text type="supporting" color="secondary">{t('sync.louve.scope')}</Text>

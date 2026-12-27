@@ -5,6 +5,7 @@ import { TrendDown, TrendUp } from '@phosphor-icons/react'
 import { useAccounts } from '@/features/accounts/hooks'
 import { usePnl } from '@/features/dashboard/hooks'
 import { orderAccountsForList } from '@/features/accounts/display'
+import { AccountMark } from '@/components/shared/AccountMark'
 import { CurrencyDisplay } from '@/components/shared/CurrencyDisplay'
 import { ErrorState } from '@/components/shared/ErrorState'
 import { Skeleton } from '@astryxdesign/core/Skeleton'
@@ -78,7 +79,10 @@ function FavouriteAccountCard({
     <ClickableCard label={account.name} href={`/accounts/${account.id}`} padding={5} height="100%">
       <div className="flex min-w-0 flex-col gap-1">
         <div className="flex min-w-0 items-center justify-between gap-2">
-          <Text color="secondary" maxLines={1}>{account.name}</Text>
+          <span className="flex min-w-0 items-center gap-2">
+            <AccountMark account={account} size="sm" />
+            <Text color="secondary" maxLines={1}>{account.name}</Text>
+          </span>
           {account.sharePercent != null && (
             <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
               {formatPercent(Number(account.sharePercent), { fractionDigits: 0 })}

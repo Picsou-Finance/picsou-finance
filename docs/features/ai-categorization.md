@@ -1,6 +1,6 @@
 # Feature: Optional AI transaction categorization
 
-> Last updated: 2026-12-17
+> Last updated: 2026-12-26
 
 ## Context
 
@@ -13,7 +13,7 @@ administrator configures one and a member runs the job, and it never overrides a
 choice.
 
 The AI provider (provider type, API key, model, base URL) is configured at runtime through
-**Admin → Settings → AI categorization** and stored encrypted in the database — no env vars,
+**Settings → AI & Categorization** and stored encrypted in the database — no env vars,
 no restart required. In the desktop app, where advanced mode is off by default and hides
 administration screens, an admin whose AI categorization is not yet set up sees an **Enable
 advanced mode** entry in the Budget "To categorize" **Automate** menu; selecting it enables
@@ -42,7 +42,7 @@ member at a time (atomic guard).
 The job processes a snapshot of uncategorized transaction IDs on visible accounts (a hidden
 account counts nowhere in the budget, see [Account visibility](./account-visibility.md)) in
 **chunks of size C**
-(`ai.max-concurrency`, clamped 1..16 — set in Settings → Intelligence artificielle → the service
+(`ai.max-concurrency`, clamped 1..16 — set in Settings → AI & Categorization → the service
 dialog → « Avancé » → « Demandes en même temps », a whole-number field that keeps itself within
 1..16). It controls how many categorization requests run concurrently: higher values speed up
 categorization, while lower values help avoid provider rate-limit errors or overloading a local
@@ -135,13 +135,13 @@ preselection, and the To categorize rows open on an empty category field.
 - `backend-rs/src/admin/settings.rs` — `PUT /api/admin/settings/ai` + `POST /api/admin/settings/ai/test` + `POST /api/admin/settings/ai/models` + `GET /api/admin/ai-calls`
 - `backend-rs/migrations/V41__ai_categorization.sql` — settings + suggestion columns
 - `backend-rs/migrations/V42__ai_call_log.sql` — `ai_call_log` table
-- `frontend/.../pages/budget/ManageTab.tsx` — the AI row of the budget preferences: mode and
+- `frontend/src/pages/budget/ManageTab.tsx` — the AI row of the budget preferences: mode and
   sensitivity when a provider is configured, a link to configure one (admin) otherwise
-- `frontend/.../pages/budget/CategorizeTab.tsx` — "Categorize with AI" in the Automate menu + live job progress
-- `frontend/.../pages/admin/sections/AiCategorizationSection.tsx` — admin UI, Astryx: the summary
+- `frontend/src/pages/budget/CategorizeTab.tsx` — "Categorize with AI" in the Automate menu + live job progress
+- `frontend/src/pages/admin/sections/AiCategorizationSection.tsx` — admin UI, Astryx: the summary
   card and the `ProviderForm` dialog (service `Selector`, model with `<datalist>` suggestions,
   API key, « Avancé » with the address and a `NumberInput` for parallel requests, the test)
-- `frontend/.../pages/admin/sections/AiActivitySection.tsx` — « Journal des demandes », advanced
+- `frontend/src/pages/admin/sections/AiActivitySection.tsx` — « Journal des demandes », advanced
   mode: a side panel (a sheet on a phone) listing the calls fifty at a time, each with its outcome
   in words and, opened, its model, category, tokens, time taken and exchanged texts
 
@@ -182,7 +182,7 @@ Every AI call — whether it sets a category, stores a suggestion, or fails — 
 token counts, latency ms, status, provider + model name, the chosen category slug, and whether it
 was applied. The table is pruned to the **newest 2000 rows** after each write.
 
-Admins read the log in advanced mode, under Settings → Intelligence artificielle → « Journal des
+Admins read the log in advanced mode, under Settings → AI & Categorization → « Journal des
 demandes »: « Ouvrir le journal » opens a side panel (a sheet on a phone) that sums up the calls
 and the tokens, then lists the calls fifty at a time, newest first. Each row names the operation,
 its time and tokens, and its outcome in words: « Rangée » (`OK`, applied), « Suggérée » (`OK`, kept
@@ -288,7 +288,7 @@ docker compose --profile ollama up -d ollama
 docker compose exec ollama ollama pull qwen3:0.6b
 ```
 
-Then in **Admin → Settings → AI categorization**, select "Ollama". The base URL is pre-filled as
+Then in **Settings → AI & Categorization**, select "Ollama". The base URL is pre-filled as
 `http://ollama:11434` (the `ollama` container is on the same Docker network as the backend; the
 desktop app pre-fills `http://localhost:11434`).
 

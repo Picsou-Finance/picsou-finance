@@ -4,6 +4,7 @@
 use std::collections::{BTreeSet, HashMap};
 
 use axum::extract::State;
+use chrono::NaiveDate;
 use rust_decimal::Decimal;
 use serde::Serialize;
 
@@ -47,6 +48,10 @@ pub struct SharedAccountInfo {
     balance: Decimal,
     #[serde(with = "crate::accounts::jdecimal")]
     balance_eur: Decimal,
+    /// What the account's logo is found by, as in `AccountResponse`.
+    provider: Option<String>,
+    logo_url: Option<String>,
+    logo_key: Option<String>,
 }
 
 #[serde_with::skip_serializing_none]
@@ -56,8 +61,13 @@ pub struct SharedGoalInfo {
     id: i64,
     owner_name: String,
     name: String,
+    /// Absent for a scheduled investment, which has `monthly_amount` and its dates instead.
     #[serde(with = "crate::accounts::jdecimal::option")]
     target_amount: Option<Decimal>,
+    #[serde(with = "crate::accounts::jdecimal::option")]
+    monthly_amount: Option<Decimal>,
+    start_date: Option<NaiveDate>,
+    end_date: Option<NaiveDate>,
     #[serde(with = "crate::accounts::jdecimal")]
     current_total: Decimal,
     contributions: Vec<ContributionInfo>,
@@ -78,9 +88,13 @@ struct GoalRow {
     member_id: i64,
     name: String,
     target_amount: Option<Decimal>,
+    monthly_amount: Option<Decimal>,
+    start_date: Option<NaiveDate>,
+    end_date: Option<NaiveDate>,
 }
 
-const GOAL_COLUMNS: &str = "id, member_id, name, target_amount";
+const GOAL_COLUMNS: &str =
+    "id, member_id, name, target_amount, monthly_amount, start_date, end_date";
 
 /// A two-person household needs one settings lookup. Skip queries for private
 /// resources entirely and use the direct owner indexes for those that are shared.
@@ -141,7 +155,7 @@ async fn shared_accounts(conn: &mut DbHandle<'_>, owners: &[i64]) -> sqlx::Resul
 
 async fn shared_goals(conn: &mut DbHandle<'_>, owners: &[i64]) -> sqlx::Result<Vec<GoalRow>> {
     db::query_as(
-        "SELECT g.id, g.member_id, g.name, g.target_amount FROM goal g \
+        "SELECT g.id, g.member_id, g.name, g.target_amount, g.monthly_amount, g.start_date, g.end_date FROM goal g \
          JOIN sharing_settings s ON s.member_id = g.member_id AND s.resource_type = 'GOAL' \
          WHERE g.member_id = ANY($1) AND (s.sharing_level = 'ALL' OR \
            (s.sharing_level = 'MANUAL' AND EXISTS (SELECT 1 FROM shared_resource r \
@@ -320,6 +334,9 @@ pub async fn dashboard(
                 currency: account.currency.clone(),
                 balance: account.current_balance,
                 balance_eur,
+                provider: account.provider.clone(),
+                logo_url: account.logo_url.clone(),
+                logo_key: account.logo_key.clone(),
             });
         }
 
@@ -354,6 +371,9 @@ pub async fn dashboard(
                 owner_name: member.display_name.clone(),
                 name: goal.name,
                 target_amount: goal.target_amount,
+                monthly_amount: goal.monthly_amount,
+                start_date: goal.start_date,
+                end_date: goal.end_date,
                 current_total,
                 contributions,
             });

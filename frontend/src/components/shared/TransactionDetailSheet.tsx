@@ -125,9 +125,9 @@ export function TransactionDetailSheet({
 
       {facts > 0 && (
         <FactTable>
-          {tx.accountName && <FactRow label={t('transactions.account')} value={tx.accountName} />}
+          {tx.accountName && <FactRow wide label={t('transactions.account')} value={tx.accountName} />}
           {!canCategorize && currentName && (
-            <FactRow label={t('common.category')} value={currentName} />
+            <FactRow wide label={t('common.category')} value={currentName} />
           )}
         </FactTable>
       )}
