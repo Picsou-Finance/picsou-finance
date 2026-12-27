@@ -2860,7 +2860,7 @@
       "netPayHint": "Beide Angaben stehen auf deiner Gehaltsabrechnung.",
       "monthlyNetBeforeTax": "Monatliches Netto vor Steuern (€)",
       "withholdingTaxRate": "Quellensteuersatz (%)",
-      "netIncomeDerived": "Monatliches Netto:",
+      "netIncomeDerived": "Monatliches Netto",
       "savingsCapacity": "Monatliche Sparfähigkeit (€)",
       "riskProfile": "Risikoprofil",
       "risk": {

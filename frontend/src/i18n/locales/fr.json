@@ -3246,7 +3246,7 @@
       "netPayHint": "Les deux chiffres figurent sur votre fiche de paie.",
       "monthlyNetBeforeTax": "Net mensuel avant impôt (€)",
       "withholdingTaxRate": "Taux de prélèvement à la source (%)",
-      "netIncomeDerived": "Net mensuel perçu :",
+      "netIncomeDerived": "Net mensuel perçu",
       "savingsCapacity": "Capacité d'épargne mensuelle (€)",
       "riskProfile": "Profil de risque",
       "risk": {

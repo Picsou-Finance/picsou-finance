@@ -2860,7 +2860,7 @@
       "netPayHint": "Ambas cifras están en tu nómina.",
       "monthlyNetBeforeTax": "Neto mensual antes de impuestos (€)",
       "withholdingTaxRate": "Tipo de retención (%)",
-      "netIncomeDerived": "Neto mensual percibido:",
+      "netIncomeDerived": "Neto mensual percibido",
       "savingsCapacity": "Capacidad de ahorro mensual (€)",
       "riskProfile": "Perfil de riesgo",
       "risk": {

@@ -3246,7 +3246,7 @@
       "netPayHint": "Both figures are on your payslip.",
       "monthlyNetBeforeTax": "Monthly net before tax (€)",
       "withholdingTaxRate": "Withholding tax rate (%)",
-      "netIncomeDerived": "Monthly net received:",
+      "netIncomeDerived": "Monthly net received",
       "savingsCapacity": "Monthly savings capacity (€)",
       "riskProfile": "Risk profile",
       "risk": {
