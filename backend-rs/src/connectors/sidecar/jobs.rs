@@ -43,7 +43,9 @@ pub struct Jobs {
     locals: Mutex<HashMap<&'static str, Arc<dyn Any + Send + Sync>>>,
 }
 
-struct Running {
+/// A job queued or running, until dropped.
+#[must_use]
+pub struct Running {
     executor: Arc<Executor>,
     running: Arc<AtomicUsize>,
     ended: Arc<Notify>,
@@ -65,8 +67,33 @@ impl Jobs {
         pool: Pool,
         job: impl Future<Output = ()> + Send + 'static,
     ) -> Result<(), Refused> {
-        let executor = self
-            .executors
+        let executor = self.executor(name, pool);
+        let capacity = executor.pool.workers + executor.pool.queue;
+        if executor.accepted.fetch_add(1, Ordering::SeqCst) >= capacity {
+            executor.accepted.fetch_sub(1, Ordering::SeqCst);
+            return Err(Refused(name));
+        }
+        let guard = self.accepted(&executor);
+        tokio::spawn(async move {
+            let _guard = guard;
+            let Ok(_permit) = executor.permits.clone().acquire_owned().await else {
+                return;
+            };
+            job.await;
+        });
+        Ok(())
+    }
+
+    /// Counts work that its caller awaits, and that no executor runs, as a job of `name` until the
+    /// answer is dropped.
+    pub fn under_way(&self, name: &'static str) -> Running {
+        let executor = self.executor(name, Pool::SINGLE_WORKER);
+        executor.accepted.fetch_add(1, Ordering::SeqCst);
+        self.accepted(&executor)
+    }
+
+    fn executor(&self, name: &'static str, pool: Pool) -> Arc<Executor> {
+        self.executors
             .lock()
             .expect("executor registry")
             .entry(name)
@@ -77,26 +104,17 @@ impl Jobs {
                     pool,
                 })
             })
-            .clone();
-        let capacity = executor.pool.workers + executor.pool.queue;
-        if executor.accepted.fetch_add(1, Ordering::SeqCst) >= capacity {
-            executor.accepted.fetch_sub(1, Ordering::SeqCst);
-            return Err(Refused(name));
-        }
+            .clone()
+    }
+
+    /// The end of a job its executor has already counted.
+    fn accepted(&self, executor: &Arc<Executor>) -> Running {
         self.running.fetch_add(1, Ordering::SeqCst);
-        let guard = Running {
+        Running {
             executor: executor.clone(),
             running: self.running.clone(),
             ended: self.ended.clone(),
-        };
-        tokio::spawn(async move {
-            let _guard = guard;
-            let Ok(_permit) = executor.permits.clone().acquire_owned().await else {
-                return;
-            };
-            job.await;
-        });
-        Ok(())
+        }
     }
 
     /// Process-local state a connector keeps beside its jobs (logins waiting for their second
@@ -124,7 +142,7 @@ impl Jobs {
         }
     }
 
-    /// Resolves once the executors other than `name` have no job queued or running.
+    /// Resolves once no job is queued or running under another name than `name`.
     pub async fn wait_for_others(&self, name: &str) {
         loop {
             let notified = self.ended.notified();

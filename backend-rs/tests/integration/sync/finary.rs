@@ -1312,8 +1312,8 @@ async fn auto_sync_executes_when_every_account_is_mapped() {
     );
 }
 
-#[tokio::test]
-async fn auto_sync_finds_the_recurring_payments() {
+/// Finary with a checking account that pays the same amount every month.
+async fn a_subscription() -> Finary {
     let f = Finary::start().await;
     f.ready().await;
     f.accounts("checkings", json!([eur_checking("chk-1", "1000")]))
@@ -1326,6 +1326,24 @@ async fn auto_sync_finds_the_recurring_payments() {
         })
         .collect();
     f.transactions("checkings", json!(rows)).await;
+    f
+}
+
+#[tokio::test]
+async fn execute_finds_the_recurring_payments() {
+    let f = a_subscription().await;
+    let token = f.preview().await["fileToken"].as_str().unwrap().to_owned();
+    let account = create_new("chk-1", "checkings", "Courant", "CHECKING", "EUR");
+
+    let (status, result) = f.execute(&token, json!([account])).await;
+    assert_eq!(status, 200, "{result}");
+
+    assert_eq!(series(&f.app, &f.admin).await, ["SPOTIFY"]);
+}
+
+#[tokio::test]
+async fn auto_sync_finds_the_recurring_payments() {
+    let f = a_subscription().await;
     f.account("Courant", AccountType::Checking, |a| {
         a.external_account_id = Some("finary_checkings_chk-1".into())
     })

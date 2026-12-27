@@ -22,7 +22,7 @@ use crate::db::{AsDbHandle, DbHandle};
 use crate::error::AppResult;
 use crate::ledger::model::{AccountType, RecurringCadence, Transaction};
 use crate::ledger::sync_values::{java_is_blank, java_trim};
-use crate::ledger::{accounts, merchants, transfers};
+use crate::ledger::{accounts, members, merchants, transfers};
 
 const MIN_OCCURRENCES: usize = 3;
 const LOOKBACK_DAYS: u64 = 400;
@@ -866,6 +866,9 @@ pub async fn detect(state: &AppState, member_id: i64, today: NaiveDate) -> AppRe
     }
     let mut upserted = 0;
     let mut conn = state.db.begin().await?;
+    // Before any row: a sync takes the member first, and a new series needs them after the rows of
+    // the others are linked. Two detections at once would also start the same series twice.
+    members::lock_no_key(&mut conn, member_id).await?;
     let mut series = recurring::lock_by_label(&mut conn.as_handle(), member_id).await?;
     let mut labels: HashSet<String> = series.keys().cloned().collect();
     let stored: HashSet<i64> = series.values().map(|s| s.id).collect();

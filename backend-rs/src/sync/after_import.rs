@@ -15,8 +15,8 @@ use crate::connectors::sidecar::jobs::Pool;
 use crate::error::AppResult;
 use crate::ledger::transfers;
 
-/// One worker: of two detections that start the same series at once, one fails. The detections a
-/// member asks for are not in this queue.
+/// One worker for the instance: nobody waits for these detections, so they run one at a time. The
+/// ones a member asks for are not in this queue.
 const EXECUTOR: &str = "recurring-detection";
 
 /// How long a detection waits for the bank syncs under way: one may never end.
@@ -53,9 +53,10 @@ pub fn detect_recurring(state: &AppState, member_id: i64) {
     let job = {
         let state = state.clone();
         async move {
-            // A bank rewrites its rows in the order of its statement, a detection links them series
-            // by series: on PostgreSQL each could wait for the other, and the sync could be the one
-            // that fails.
+            // Detected in the middle of a member sync, the transfers whose other side is still to
+            // come would pass for payments. And a bank that does not lock the member rewrites its
+            // rows in the order of its statement, while a detection links them series by series: on
+            // PostgreSQL each could wait for the other, and the sync could be the one that fails.
             let others = state.connectors.jobs.wait_for_others(EXECUTOR);
             let _ = tokio::time::timeout_at(deadline, others).await;
             if let Err(e) = detect_changed(&state, member_id).await {

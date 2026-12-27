@@ -7,11 +7,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use picsou::connectors::sidecar::jobs::Pool;
+use picsou::db::DbTx;
 use picsou::ledger::accounts::{self, NewAccount};
 use picsou::ledger::model::{AccountType, NewTransaction};
 use picsou::ledger::sidecar::SidecarBank;
 use picsou::ledger::transactions;
-use picsou::sync::member_sync;
+use picsou::sync::{after_import, member_sync};
 use picsou::testing::{Client, TestApp};
 use serde_json::{Value, json};
 use tokio::sync::Notify;
@@ -116,27 +117,22 @@ async fn a_sidecar_sync_finds_the_series_of_the_member_who_synced() {
     assert!(series(&app, &other).await.is_empty());
 }
 
+/// A detection finds the deleted series again: this tells whether one runs next.
+async fn delete_series(client: &Client) {
+    let found = client.get("/api/recurring").send().await.json();
+    for series in found.as_array().unwrap() {
+        let path = format!("/api/recurring/{}", series["id"]);
+        assert_eq!(client.delete(&path).send().await.status, 204);
+    }
+}
+
 #[tokio::test]
 async fn a_sync_detects_again_only_with_new_payments_or_on_another_day() {
     let (app, client, _, sidecar) = bourso().await;
     bourso_answers(&sidecar, payments("SPOTIFY")).await;
     sync_bourso(&app, &client).await;
-    // A detection would find the deleted series again: it tells whether one ran.
-    let delete_all = async |client: &Client| {
-        for found in client
-            .get("/api/recurring")
-            .send()
-            .await
-            .json()
-            .as_array()
-            .unwrap()
-        {
-            let path = format!("/api/recurring/{}", found["id"]);
-            assert_eq!(client.delete(&path).send().await.status, 204);
-        }
-    };
 
-    delete_all(&client).await;
+    delete_series(&client).await;
     sync_bourso(&app, &client).await;
     assert!(series(&app, &client).await.is_empty());
 
@@ -145,11 +141,35 @@ async fn a_sync_detects_again_only_with_new_payments_or_on_another_day() {
     sync_bourso(&app, &client).await;
     assert_eq!(series(&app, &client).await, ["GYM CLUB", "SPOTIFY"]);
 
-    delete_all(&client).await;
+    delete_series(&client).await;
     app.clock.advance(Duration::from_secs(86_400));
     let client = app.login_admin().await;
     sync_bourso(&app, &client).await;
     assert_eq!(series(&app, &client).await, ["GYM CLUB", "SPOTIFY"]);
+}
+
+/// Whatever a detection reads of a payment that was already there.
+#[tokio::test]
+async fn a_sync_detects_again_once_a_stored_payment_has_changed() {
+    let (app, client, member_id, sidecar) = bourso().await;
+    store_payments(&app, member_id, "SPOTIFY", "EUR").await;
+    bourso_answers(&sidecar, vec![]).await;
+    sync_bourso(&app, &client).await;
+    for change in [
+        "description = 'GYM CLUB'",
+        "counterparty = 'GYM CLUB PARIS'",
+        "merchant_label = 'Gym'",
+        "category_id = (SELECT MIN(id) FROM category WHERE slug = 'abonnements')",
+        "date = '2026-01-06' WHERE date = '2026-01-05'",
+    ] {
+        delete_series(&client).await;
+        picsou::db::query(&format!("UPDATE \"transaction\" SET {change}"))
+            .execute(&app.state.db)
+            .await
+            .unwrap();
+        sync_bourso(&app, &client).await;
+        assert_eq!(series(&app, &client).await.len(), 1, "{change}");
+    }
 }
 
 #[tokio::test]
@@ -282,21 +302,24 @@ async fn a_detection_waits_for_the_syncs_of_the_other_banks() {
     assert_eq!(series(&app, &client).await, ["SPOTIFY"]);
 }
 
-#[tokio::test]
-async fn a_simplefin_sync_finds_the_series() {
-    let bridge = MockServer::start().await;
-    let app = TestApp::with_admin().await;
+/// A SimpleFIN connection with the monthly `payments` (label, amount), each answer after `delay`.
+async fn connect_simplefin(
+    app: &TestApp,
+    client: &Client,
+    bridge: &MockServer,
+    payments: [(&str, &str); 4],
+    delay: Duration,
+) {
     app.state.sync.simplefin.route_bridge_to(&bridge.uri());
-    let (client, _) = admin(&app).await;
     let host = "beta-bridge.simplefin.org";
     let transactions: Vec<Value> = MONTHLY
         .iter()
-        .map(|date| {
+        .zip(payments)
+        .map(|(date, (label, amount))| {
             let noon = format!("{date}T12:00:00Z");
             let posted = chrono::DateTime::parse_from_rfc3339(&noon).unwrap();
             json!({
-                "id": date, "posted": posted.timestamp(), "amount": "-10.00",
-                "description": "SPOTIFY",
+                "id": date, "posted": posted.timestamp(), "amount": amount, "description": label,
             })
         })
         .collect();
@@ -306,22 +329,27 @@ async fn a_simplefin_sync_finds_the_series() {
             ResponseTemplate::new(200)
                 .set_body_string(format!("https://user:password@{host}/simplefin")),
         )
-        .mount(&bridge)
+        .mount(bridge)
         .await;
+    let accounts = json!({
+        "errors": [],
+        "connections": [
+            { "conn_id": "CONN1", "name": "Jane at Chase", "org_name": "Chase",
+              "org_url": "https://www.chase.com/" }
+        ],
+        "accounts": [{
+            "id": "ACT-1", "conn_id": "CONN1", "name": "Checking", "currency": "EUR",
+            "balance": "100.00", "transactions": transactions,
+        }],
+    });
     Mock::given(method("GET"))
         .and(path("/simplefin/accounts"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "errors": [],
-            "connections": [
-                { "conn_id": "CONN1", "name": "Jane at Chase", "org_name": "Chase",
-                  "org_url": "https://www.chase.com/" }
-            ],
-            "accounts": [{
-                "id": "ACT-1", "conn_id": "CONN1", "name": "Checking", "currency": "EUR",
-                "balance": "100.00", "transactions": transactions,
-            }],
-        })))
-        .mount(&bridge)
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(accounts)
+                .set_delay(delay),
+        )
+        .mount(bridge)
         .await;
     let token = {
         use base64::Engine;
@@ -334,6 +362,15 @@ async fn a_simplefin_sync_finds_the_series() {
         .send()
         .await;
     assert_eq!(connected.status, 204, "{}", connected.text());
+}
+
+#[tokio::test]
+async fn a_simplefin_sync_finds_the_series() {
+    let bridge = MockServer::start().await;
+    let app = TestApp::with_admin().await;
+    let (client, _) = admin(&app).await;
+    let payments = [("SPOTIFY", "-10.00"); 4];
+    connect_simplefin(&app, &client, &bridge, payments, Duration::ZERO).await;
 
     let synced = client.post("/api/simplefin/sync").send().await;
     assert_eq!(synced.status, 200, "{}", synced.text());
@@ -352,4 +389,77 @@ async fn the_member_sync_finds_the_series_once_its_sources_have_run() {
     member_sync::resync_for_user(&app.state, member_id, Some(&source)).await;
 
     assert_eq!(series(&app, &client).await, ["SPOTIFY"]);
+}
+
+/// Boursorama ends while SimpleFIN, which has the other side of its transfers, is still answering.
+#[tokio::test]
+async fn a_bank_that_ends_first_in_the_member_sync_does_not_take_its_transfers_for_payments() {
+    let bridge = MockServer::start().await;
+    let (app, client, member_id, sidecar) = bourso().await;
+    let labels = ["A0B", "A1B", "A2B", "A3B"].map(|r| format!("VIR SEPA JANE DOE REF {r}"));
+    let debits = MONTHLY.iter().zip(&labels).map(|(date, label)| {
+        json!({"externalId": date, "date": date, "description": label, "amount": n("-150.00")})
+    });
+    bourso_answers(&sidecar, debits.collect()).await;
+    let credits = labels.each_ref().map(|label| (label.as_str(), "150.00"));
+    let late = Duration::from_secs(1);
+    connect_simplefin(&app, &client, &bridge, credits, late).await;
+
+    let only = HashSet::from(["bourso".to_owned(), "simplefin".to_owned()]);
+    let results = member_sync::resync_for_user(&app.state, member_id, Some(&only)).await;
+    assert_eq!(results.len(), 2, "{results:?}");
+
+    assert!(series(&app, &client).await.is_empty());
+}
+
+/// A detection in the background, stopped while it links the payments of its first series: it goes
+/// on once the answer is rolled back.
+async fn stopped_detection(app: &TestApp, member_id: i64) -> DbTx<'_> {
+    store_payments(app, member_id, "SPOTIFY", "EUR").await;
+    let mut pause = app.state.db.begin().await.unwrap();
+    picsou::db::query("SELECT id FROM \"transaction\" WHERE date = '2026-01-05' FOR UPDATE")
+        .execute(&mut pause)
+        .await
+        .unwrap();
+    after_import::detect_recurring(&app.state, member_id);
+    app.wait_for_blocked(1).await;
+    pause
+}
+
+#[tokio::test]
+async fn a_detection_the_member_asks_for_can_overlap_one_in_the_background() {
+    let app = TestApp::with_admin().await;
+    let (client, member_id) = admin(&app).await;
+    let pause = stopped_detection(&app, member_id).await;
+
+    let release = async {
+        app.wait_for_blocked(2).await;
+        pause.rollback().await.unwrap();
+    };
+    let (asked, ()) = tokio::join!(client.post("/api/recurring/detect").send(), release);
+
+    assert_eq!(asked.status, 200, "{}", asked.text());
+    assert_eq!(series(&app, &client).await, ["SPOTIFY"]);
+}
+
+/// The new row refers to the member the detection holds. A request that had already locked a row the
+/// detection wants would never end if it had to wait here.
+#[tokio::test]
+async fn a_detection_does_not_hold_up_a_series_the_member_types() {
+    let app = TestApp::with_admin().await;
+    if app.state.db.is_sqlite() {
+        return; // One writer at a time.
+    }
+    let (client, member_id) = admin(&app).await;
+    let pause = stopped_detection(&app, member_id).await;
+
+    let rent = json!({"label": "RENT", "expectedAmount": -800, "cadence": "MONTHLY"});
+    let typed = client.post("/api/recurring").json(&rent).send();
+    let typed = tokio::time::timeout(Duration::from_secs(5), typed)
+        .await
+        .expect("typed while the detection runs");
+    assert_eq!(typed.status, 201, "{}", typed.text());
+
+    pause.rollback().await.unwrap();
+    assert_eq!(series(&app, &client).await, ["RENT", "SPOTIFY"]);
 }

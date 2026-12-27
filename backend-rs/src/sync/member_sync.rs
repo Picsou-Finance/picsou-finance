@@ -88,6 +88,10 @@ pub async fn resync_for_user(
     sources: Option<&HashSet<String>>,
 ) -> Vec<SourceSyncResult> {
     let started = state.clock.now();
+    // A bank with an executor may end before the next source answers. The recurring detection it
+    // queued then waits for the pairing below, or it would take the transfers between the two for
+    // payments.
+    let _under_way = state.connectors.jobs.under_way("member-sync");
     let mut results = Vec::new();
     for &source in CANONICAL_ORDER {
         if sources.is_none_or(|s| s.contains(source)) {
