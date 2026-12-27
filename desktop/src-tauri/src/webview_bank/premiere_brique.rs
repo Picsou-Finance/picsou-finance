@@ -343,7 +343,8 @@ impl PremiereBriqueWebviewManager {
 /// What a window shows.
 enum Shown {
     Page(Url),
-    /// Open, without a page: its first one failed to load (macOS and Linux then give no address).
+    /// Open, without a page: its first one failed to load. Only macOS then gives no address;
+    /// elsewhere the browser's own error page keeps the address that failed.
     Nothing,
     Closed,
 }
@@ -666,8 +667,9 @@ mod tests {
         assert_eq!(ended.error_code.as_deref(), Some("UPSTREAM_UNAVAILABLE"));
         assert!((4..6).contains(&after), "{after}");
 
-        // Slow to start is not unreachable, and a window the member closed is no failure.
-        let slow = vec![(0, BLANK), (2, FORM), (20, HOME)];
+        // Slow to start is not unreachable, however often it happens, and a window the member
+        // closed is no failure.
+        let slow = vec![(0, BLANK), (2, FORM), (10, BLANK), (12, HOME)];
         assert_eq!(follow(slow, vec![Ok("state")]).await.0.status, "DONE");
         let (ended, _) = follow(vec![(0, FORM), (1, CLOSED)], vec![Ok("state")]).await;
         assert_eq!(ended.status, "CANCELLED");

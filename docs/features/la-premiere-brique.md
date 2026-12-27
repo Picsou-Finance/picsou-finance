@@ -438,8 +438,10 @@ session's cookies alone.
   (`Reader::confirm_session`), and the window closes at the first page LPB serves to a signed-in member.
   The page the member stays on is checked again every 5 seconds: the cookies may reach the window's
   store after the page, and one failed request must not cost them the sign-in. A dashboard without the
-  balance proves nothing either. The window closes by itself after 5 minutes, or after 3 seconds when
-  its first page cannot be loaded (`UPSTREAM_UNAVAILABLE`).
+  balance proves nothing either. The window closes by itself after 5 minutes. When its first page cannot
+  be loaded, macOS shows an empty window: it closes after 3 seconds (`UPSTREAM_UNAVAILABLE`). Windows and
+  Linux should show the browser's own error page there until the 5 minutes end (read in their web views'
+  sources, not run).
 - **Routes** (`backend-rs/src/connectors/premiere_brique/webview.rs`): `POST …/webview/start`,
   `GET …/webview/status/{processId}`, `POST …/webview/cancel/{processId}`, 404 outside Picsou Desktop.
   A window belongs to the member who opened it. The poll that finds it signed in stores the session and
@@ -457,7 +459,8 @@ session's cookies alone.
   its operations add up to the balance and none is a repayment. Otherwise the read is
   `PORTFOLIO_INCOMPLETE`; the connector also refuses it for a member who already has loans (above). A
   wallet without any operation is returned as a failed wallet export, so a wrong `empty` takes no
-  subscription out.
+  subscription out. Not known: whether LPB drops from the export a loan cancelled after its collection
+  closed. If it does, a member whose only loan it was is refused at each read, until another loan.
 
 ### Key files
 

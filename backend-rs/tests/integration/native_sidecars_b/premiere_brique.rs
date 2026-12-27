@@ -47,6 +47,8 @@ struct Lpb {
     public: AtomicBool,
     /// The header and status of every page, instead of the page.
     challenge: bool,
+    /// The status and header the export channel answers with, instead of opening.
+    refusal: Mutex<Option<(StatusCode, &'static str, &'static str)>>,
     pushes: broadcast::Sender<Value>,
     /// What went wrong on the server's side: a request LPB would have refused.
     wrong: Mutex<Vec<String>>,
@@ -194,6 +196,9 @@ async fn cable(
     upgrade: WebSocketUpgrade,
 ) -> Response {
     lpb.expect(signed_in(&headers), "a socket opened without the session");
+    if let Some((status, name, value)) = *lpb.refusal.lock().unwrap() {
+        return (status, [(name, value)]).into_response();
+    }
     upgrade
         .protocols(["actioncable-v1-json"])
         .on_upgrade(move |socket| serve_cable(lpb, socket))
@@ -249,6 +254,7 @@ impl Server {
             balance: Mutex::new("100,00"),
             public: AtomicBool::new(false),
             challenge,
+            refusal: Mutex::default(),
             pushes: broadcast::channel(8).0,
             wrong: Mutex::default(),
         });
@@ -553,6 +559,29 @@ async fn a_session_lpb_no_longer_knows_is_expired() {
     server.lpb.public.store(true, Ordering::Relaxed);
     let public = server.reader.confirm_session(SESSION).await.unwrap_err();
     assert_eq!(public.detail, "UPSTREAM_FORMAT_CHANGED");
+}
+
+/// The channel is refused for the reasons a page is, and the member is told the same.
+#[tokio::test]
+async fn a_refused_export_channel_keeps_its_reason() {
+    let server = Server::start(investments("750,00"), wallet(&[TOP_UP, SUBSCRIPTION])).await;
+    for (status, name, value, expected) in [
+        (403, "cf-mitigated", "challenge", "CAPTCHA_BLOCKED"),
+        (429, "x-any", "", "RATE_LIMITED"),
+        (302, "location", "/fr/users/sign_in", "SESSION_EXPIRED"),
+        (401, "x-any", "", "SESSION_EXPIRED"),
+        (503, "x-any", "", "UPSTREAM_UNAVAILABLE"),
+    ] {
+        let status = StatusCode::from_u16(status).unwrap();
+        *server.lpb.refusal.lock().unwrap() = Some((status, name, value));
+
+        let told = match server.portfolio().await {
+            Ok(read) => read["collectionError"].as_str().unwrap().to_owned(),
+            Err((_, code)) => code,
+        };
+
+        assert_eq!(told, expected, "{status}");
+    }
 }
 
 #[tokio::test]

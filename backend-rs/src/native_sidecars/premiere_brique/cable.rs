@@ -13,7 +13,7 @@ use tokio_tungstenite::tungstenite::protocol::{Role, WebSocketConfig};
 use tokio_tungstenite::tungstenite::{Message, Utf8Bytes};
 use url::Url;
 
-use super::{expired, format_changed, unavailable};
+use super::{checked, expired, format_changed, unavailable};
 use crate::native_sidecars::NativeSidecarError;
 
 const PROTOCOL: &str = "actioncable-v1-json";
@@ -114,7 +114,12 @@ impl Listener {
             .send()
             .await
             .map_err(|e| NativeSidecarError::request_failed(&e))?;
-        let accepted = response.status() == StatusCode::SWITCHING_PROTOCOLS
+        let switched = response.status() == StatusCode::SWITCHING_PROTOCOLS;
+        if !switched {
+            // Refused as a page is: signed out, challenged, limited, down.
+            checked(cable, cable, &response)?;
+        }
+        let accepted = switched
             && response
                 .headers()
                 .get(header::SEC_WEBSOCKET_ACCEPT)
@@ -202,9 +207,41 @@ fn identifier(profile_id: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use tokio::io::{AsyncBufReadExt, BufReader};
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
     use super::*;
+
+    /// Whatever answers without having read the key is not a WebSocket server, even if what it
+    /// sends next looks like one.
+    #[tokio::test]
+    async fn a_connection_accepted_without_the_key_is_refused() {
+        let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let cable = format!("http://{}/cable", server.local_addr().unwrap());
+        tokio::spawn(async move {
+            let (connection, _) = server.accept().await.unwrap();
+            let mut connection = BufReader::new(connection);
+            let mut line = String::new();
+            while connection.read_line(&mut line).await.unwrap() > 2 {
+                line.clear();
+            }
+            let confirmation =
+                json!({ "type": "confirm_subscription", "identifier": identifier("42") });
+            let confirmation = confirmation.to_string();
+            let mut answer = b"HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\n\
+                Upgrade: websocket\r\nSec-WebSocket-Accept: another\r\n\r\n"
+                .to_vec();
+            answer.extend([0x81, u8::try_from(confirmation.len()).unwrap()]);
+            answer.extend(confirmation.as_bytes());
+            connection.write_all(&answer).await.unwrap();
+            let _ = connection.read_line(&mut line).await;
+        });
+
+        let http = reqwest::Client::new();
+        let cable = Url::parse(&cable).unwrap();
+        let opened = Listener::subscribe(&http, &cable, "42", Duration::from_secs(5)).await;
+
+        assert_eq!(opened.err().unwrap().detail, "UPSTREAM_UNAVAILABLE");
+    }
 
     /// A member behind a proxy reaches the channel the way they reach the pages.
     #[tokio::test]
