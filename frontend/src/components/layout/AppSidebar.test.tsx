@@ -2,7 +2,7 @@ import '@testing-library/jest-dom/vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, useLocation } from 'react-router'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
 import type { FamilyMemberItem } from '@/features/family/api'
 
@@ -119,19 +119,25 @@ describe('AppSidebar destinations', () => {
     expect(screen.getByRole('img', { name: 'Picsou' }).closest('a')).toHaveAttribute('href', '/')
   })
 
-  it('lists the destinations in the order a household opens them, then the household group', () => {
+  it('lists the destinations in one group, in the order a household opens them, without the settings', () => {
     renderSidebar()
-    const [main, household] = screen.getAllByRole('group')
-    const rows = (group: HTMLElement) => within(group).getAllByRole('link').map((link) => link.getAttribute('href'))
-    expect(rows(main)).toEqual(['/', '/accounts', '/budget', '/goals', '/analysis'])
-    expect(rows(household)).toEqual(['/family', '/settings'])
-    expect(within(household).getByText('nav.household')).toBeInTheDocument()
+    const groups = screen.getAllByRole('group')
+    expect(groups).toHaveLength(1)
+    expect(within(groups[0]).getAllByRole('link').map((link) => link.getAttribute('href')))
+      .toEqual(['/', '/accounts', '/budget', '/goals', '/analysis', '/family'])
   })
 
   it('marks the destination of the page shown, its sub-pages included, and nothing else', () => {
-    renderSidebar(makeClient(), '/settings/family')
+    renderSidebar(makeClient(), '/accounts/12')
     const current = screen.getAllByRole('link').filter((link) => link.getAttribute('aria-current') === 'page')
-    expect(current.map((link) => link.getAttribute('href'))).toEqual(['/settings'])
+    expect(current.map((link) => link.getAttribute('href'))).toEqual(['/accounts'])
+    expect(screen.getByRole('button', { name: 'nav.account' })).not.toHaveAttribute('aria-current')
+  })
+
+  it.each(['/settings', '/settings/family', '/admin'])('lights the account row on %s, which its menu leads to', (path) => {
+    renderSidebar(makeClient(), path)
+    expect(screen.getByRole('button', { name: 'nav.account' })).toHaveAttribute('aria-current', 'true')
+    expect(screen.getAllByRole('link').filter((link) => link.hasAttribute('aria-current'))).toEqual([])
   })
 
   it('keeps Accounts lit on the connections page, which belongs to it', () => {
@@ -172,6 +178,7 @@ describe('AppSidebar profile switcher', () => {
     useAuthStore.getState().login({ username: 'chloe', role: 'ADMIN', memberId: 1, displayName: 'Chloe' })
     const queryClient = renderSidebar()
     const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries')
+    queryClient.setQueryData(['accounts'], [{ name: 'Account of Chloe' }])
 
     await screen.findByText('Chloe')
     expect(listMembers).toHaveBeenCalledTimes(1)
@@ -184,6 +191,8 @@ describe('AppSidebar profile switcher', () => {
 
     await waitFor(() => expect(useProfileStore.getState().activeMemberId).toBe(2))
     expect(invalidateSpy).toHaveBeenCalled()
+    expect(queryClient.getQueryData(['accounts'])).toBeUndefined()
+    queryClient.setQueryData(['accounts'], [{ name: 'Account of Lou' }])
     // The account row now names the profile shown.
     const trigger = screen.getByRole('button', { name: 'nav.account' })
     expect(await within(trigger).findByText('Lou')).toBeInTheDocument()
@@ -194,6 +203,7 @@ describe('AppSidebar profile switcher', () => {
 
     await waitFor(() => expect(useProfileStore.getState().activeMemberId).toBeNull())
     expect(invalidateSpy).toHaveBeenCalledTimes(2)
+    expect(queryClient.getQueryData(['accounts'])).toBeUndefined()
   })
 
   it('auto-resets activeMemberId when the impersonated member is deleted or activated', async () => {
@@ -203,11 +213,14 @@ describe('AppSidebar profile switcher', () => {
     useAuthStore.getState().login({ username: 'chloe', role: 'ADMIN', memberId: 1, displayName: 'Chloe' })
     useProfileStore.getState().setActiveMember(2)
 
-    const queryClient = renderSidebar()
+    const queryClient = makeClient()
+    queryClient.setQueryData(['accounts'], [{ name: 'Account of a member gone' }])
+    renderSidebar(queryClient)
     const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries')
 
     await waitFor(() => expect(useProfileStore.getState().activeMemberId).toBeNull())
     expect(invalidateSpy).toHaveBeenCalled()
+    expect(queryClient.getQueryData(['accounts'])).toBeUndefined()
     expect(await screen.findByText('Chloe')).toBeInTheDocument()
   })
 })
@@ -218,15 +231,17 @@ describe('AppSidebar account menu', () => {
     useAuthStore.getState().login({ username: 'robin', role: 'MEMBER', memberId: 7, displayName: 'Robin' })
   })
 
-  it('opens the profile settings, and no longer the connections, which moved into Accounts', async () => {
+  it('opens the profile and the settings, and no longer the connections, which moved into Accounts', async () => {
     renderSidebar()
 
     openAccountMenu()
     const profile = await screen.findByRole('menuitem', { name: 'settings.tabs.profile' })
     expect(profile).toHaveAttribute('href', '/settings?tab=profile')
     expect(screen.queryByRole('menuitem', { name: /sync/ })).not.toBeInTheDocument()
+    const settings = screen.getByRole('menuitem', { name: 'nav.settings' })
+    expect(settings).toHaveAttribute('href', '/settings')
 
-    fireEvent.click(profile)
+    fireEvent.click(settings)
     expect(screen.getByTestId('current-path')).toHaveTextContent('/settings')
   })
 })
@@ -274,5 +289,35 @@ describe('AppSidebar privacy toggle', () => {
 
     press(document.body)
     expect(useAppStore.getState().hideAmounts).toBe(false)
+  })
+})
+
+describe('AppSidebar Christmas tree', () => {
+  beforeEach(() => {
+    resetStores()
+    useAppStore.setState({ christmasMode: 'snowing', dismissedWhatsNewVersion: null })
+    // Well after the holidays: no date takes the tree down.
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2027, 1, 10, 10))
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('stands in the menu, and stays once the release card is closed', () => {
+    renderSidebar()
+    expect(screen.getByTestId('christmas-tree')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'whatsNew.dismiss' }))
+    expect(screen.getByTestId('christmas-tree')).toBeInTheDocument()
+  })
+
+  it('goes with the mode, which a reload keeps', () => {
+    useAppStore.getState().setChristmasMode('off')
+    renderSidebar()
+    expect(screen.queryByTestId('christmas-tree')).not.toBeInTheDocument()
+    // `partialize` again: left out of it, the mode would come back with every reload.
+    expect(JSON.parse(localStorage.getItem('picsou-app') ?? '{}').state.christmasMode).toBe('off')
   })
 })

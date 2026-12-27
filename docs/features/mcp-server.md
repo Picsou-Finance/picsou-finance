@@ -1,6 +1,6 @@
 # Feature: Embedded MCP server + scoped access-keys
 
-> Last updated: 2026-12-17
+> Last updated: 2026-12-26
 
 ## Context
 
@@ -61,6 +61,8 @@ Three security properties are guaranteed structurally (not by per-call checks):
 
 One plain REST route shares this surface: `POST /mcp/hooks/transactions`, which books a payment
 from an automation with a `transactions:write` key. See [Transaction hook](./transaction-hook.md).
+So does `POST /mcp/hooks/snapshots`, which writes the accounts a member's own script read from a
+source without a connector, with an `accounts:write` key. See [Snapshot hook](./snapshot-hook.md).
 
 ### Key files
 
@@ -86,7 +88,7 @@ from an automation with a `transactions:write` key. See [Transaction hook](./tra
 
 **Frontend**
 - `frontend/src/features/accessKeys/{api,hooks,scopes,snippets,status,transport}.ts` — TanStack Query layer + scope/status/snippet helpers; `transport.ts` tells whether the page is plain HTTP off this computer.
-- `frontend/src/pages/settings/sections/AccessKeysSection.tsx` + `McpQuickConnect.tsx` + `scope-summary.ts` — the Settings → Applications UI (key list, create dialog, one-time secret reveal, multi-client quick-connect block, revoke), in Astryx.
+- `frontend/src/pages/settings/sections/AccessKeysSection.tsx` + `McpQuickConnect.tsx` + `scope-summary.ts` — the Settings → Apps UI (key list, create dialog, one-time secret reveal, multi-client quick-connect block, revoke, delete once revoked), in Astryx.
 - `i18n/locales/{fr,en,de,es}.json` — the `accessKeys.*` namespace.
 
 **Deployment — reverse proxy** (the public `https://<host>/mcp` path; see Gotchas)
@@ -97,7 +99,18 @@ Each key row says what the key may do in words (`scopeSummary`: "Read: Accounts,
 "Read: all" for a whole group), never the server's scope ids, then, one a line, its last use, the date that matters for its
 state (when it expires, when it expired, or when it was revoked; nothing for a key without an
 end) and its prefix. A revoked key
-has no revoke button left. Each revoke button is named after its key for a screen reader.
+has a delete button in place of the revoke button. Each button is named after its key for a screen
+reader.
+
+Revoking and deleting are two steps. `DELETE /api/access-keys/{id}` revokes: the key stops working
+and its row stays, with the date. Revoking twice is a success and never deletes the row.
+`DELETE /api/access-keys/revoked/{id}` then removes the row for good. It answers 404 for a key that
+is not revoked, so an active or expired key must be revoked first, and for another member's key.
+A key that no longer exists is a 404 for both routes, and the page then reads its list again, so the
+row leaves. Deleting takes that 404 as done: the key is gone, which is what was asked, often by a
+first call whose answer was lost. Revoking still shows it as an error. After any other failure the
+list is not read again: a failed read replaces the page with `/error/500` and would hide the error
+the dialog shows.
 
 The create dialog (600 px, Astryx `Dialog` with a `DialogForm`) asks for a name, an expiry preset
 (7, 30, 60 or 90 days, 90 by default, or never) and the permissions. Each group, reading and
@@ -298,6 +311,16 @@ sessions/credentials as the documented side effect of deleting a connection's la
   daily budget. The store is in-memory, like the other limiters, so a restart
   clears it — it stops an agent loop, it is not a durable PSD2 counter. Trade Republic has no
   last-sync column, so its status line says `lastSync=none`.
+- **A sync outlives the tool call that started it.** `tools/call` is cut after 30 s, and connections
+  sync one after the other, so several banks could take longer: the last one was never read, and a
+  retry started from the first again (#975). The trigger now runs the sync as its own task and
+  answers after 24 s at most, with the usual summary or with « still running ». The server keeps the
+  summary of each member's last triggered sync in memory: `get_sync_status` ends with it (or with
+  « still running »), and so does the answer of a trigger refused by the cooldown, for a key that has
+  `sync:trigger` without `sync:read`. A source shown as `QUEUED` there only got its job: how it ended
+  is in the status of its connection. The run counts once against the cooldown and is not repeated.
+  The 15 minutes run from the start of that sync, on top of the limiter's fixed periods, one of which can end
+  a minute later: asking again meanwhile never starts a second sync over the first one's result.
 - **Sofidy participates in full and broker sync.** It only reads positions with an active
   session. The status tool lists typed bank connectors in member sync order.
 - **Status reflects the last recorded result.** `get_sync_status` does not decrypt
@@ -353,10 +376,6 @@ sessions/credentials as the documented side effect of deleting a connection's la
 - **Status reads do not share a transaction.** `SyncStatusService.describe` suspends a caller's
   transaction with `NOT_SUPPORTED`. Each reader owns its transaction, so one caught database
   failure cannot mark the whole report rollback-only or roll back an unrelated caller's writes.
-- **Sync triggers are still synchronous.** The cooldown token is consumed before the connectors
-  run. A client timeout does not prove that the sync stopped, and a retry can be blocked by the
-  cooldown without receiving the original summary. A background run with a member-scoped run id
-  and readable progress is a separate follow-up; this transport does not provide it yet.
 - **`SyncTools` must be named `@Component("picsouSyncTools")`.** Spring AI's
   `ToolCallbackConverterAutoConfiguration` already defines a bean named `syncTools` (the SYNC server's tool-spec
   list). A `@Component` defaulting to `syncTools` collides with it and aborts the context
@@ -440,6 +459,7 @@ Frontend (`make test-frontend`):
 - `frontend/src/features/accessKeys/status.test.ts` — `keyStatus` (revoked > expired > active, boundary at "now").
 - `frontend/src/features/accessKeys/snippets.test.ts` — one-command CLI snippets, flag ordering, IPv6 shell quoting, and Claude Desktop JSON preservation.
 - `frontend/src/pages/settings/sections/AccessKeysSection.test.tsx` — key rows in words with their state's date and named revoke buttons, client tabs wired to their panel, the plain-HTTP warning, group checkboxes (mixed, complete, empty), expiry presets, the one-time secret that Escape cannot close and Done clears, the endpoint copy, the revoke confirmation.
+- `frontend/src/pages/settings/sections/AccessKeysSection.requests.test.tsx` — the section over its real hooks and API client: the route each button calls, the row that leaves once deleted or already gone, the second try after a lost answer, the error that stays in the dialog when the call fails.
 - `frontend/src/pages/settings/sections/scope-summary.test.ts` and `frontend/src/features/accessKeys/transport.test.ts` — the scope summary lines and the plain-HTTP rule (loopback and `*.localhost` count as this computer).
 
 **Not covered by unit tests** (they run on a single thread, so they can't reproduce it): the

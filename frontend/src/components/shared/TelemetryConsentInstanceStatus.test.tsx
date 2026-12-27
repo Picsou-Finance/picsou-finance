@@ -115,7 +115,7 @@ describe('TelemetryConsentDialog and InstanceStatusDialog together', () => {
   })
 
   it.each([
-    ['Yes', 'telemetry.consent.enable', true],
+    ['Yes', 'telemetry.consent.share', true],
     ['No', 'telemetry.consent.decline', false],
   ] as const)('shows the instance alert once the admin answers %s', async (_name, button, enabled) => {
     renderBoth()

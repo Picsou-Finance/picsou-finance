@@ -1,0 +1,1 @@
+- **The Enable Banking guide follows their form.** The fields are listed in the order Enable Banking asks for them and under the names written there, in the first-run wizard and now in Settings too. It says how to link each account, and that a key made by Picsou must exist before the application is registered.

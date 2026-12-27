@@ -1,6 +1,6 @@
 # Feature: Theme persistence + theme-adaptive rendering (dark / light / system)
 
-> Last updated: 2026-12-16
+> Last updated: 2026-12-26
 
 ## Context
 
@@ -39,6 +39,7 @@ User changes theme (AppearanceSection)
   └─ useEffect → applyTheme(theme)
        └─ toggles .dark class on document.documentElement
        └─ writes to localStorage('theme')
+       └─ tells the desktop window, when there is one (features/desktop/window-theme.ts)
 ```
 
 ### Theme-adaptive rendering
@@ -53,6 +54,8 @@ Some UI needs explicit handling beyond the `.dark` token swap:
   surface nearer the eye one step lighter (card 0.26, popover 0.29, muted fills 0.32), the ink a
   soft white (0.93). `index.css` sets them for Tailwind and `astryx/theme.ts` for Astryx's own
   surfaces, which had the cards darker than the page. DESIGN.md (Elevation) gives the reason.
+- **The desktop window.** Its title bar and its loading page follow the choice too: see
+  [desktop-app.md](desktop-app.md#the-windows-theme).
 - **Chart strokes and destructive tints.** No scrollbar is drawn in either theme (see [sidebar-navigation.md](sidebar-navigation.md#scrolling)). Both `:root` and `.dark` order `--chart-1..5` from highest to lowest contrast against `--card`, clearing WCAG 3:1 over both the card and the `--chart-area-opacity` net-worth wash; Recharts `<ReferenceLine>` labels explicitly pass `fill: 'var(--muted-foreground)'`; `--destructive` clears WCAG AA (4.5:1) over `bg-destructive/10` and `hover:bg-destructive/20` in both themes. Enforced by `frontend/src/theme-contrast.test.ts`.
 
 ## Technical choices

@@ -7,6 +7,7 @@ import { List, ListItem } from '@astryxdesign/core/List'
 import { Skeleton } from '@astryxdesign/core/Skeleton'
 import { Switch } from '@astryxdesign/core/Switch'
 import { Text } from '@astryxdesign/core/Text'
+import { AccountMark } from '@/components/shared/AccountMark'
 import { useAllAccounts, useToggleAccountVisibility, useAccountTree } from '@/features/accounts/hooks'
 import { useMoney } from '@/hooks/use-money'
 import { extractErrorMessage } from '@/lib/errors'
@@ -98,23 +99,32 @@ export function AccountsVisibilityTab() {
     <div className="flex max-w-2xl flex-col gap-4">
       <Text color="secondary">{t('sync.visibility.description')}</Text>
       {providers.length === 0 && <Text color="secondary">{t('sync.visibility.none')}</Text>}
-      {providers.map((provider) => (
-        <Card key={provider} padding={5}>
-          <List
-            className="picsou-list-ends-card"
-            density="compact"
-            edge="outset"
-            hasDividers
-            header={<div className="mb-1"><Heading level={2}>{provider}</Heading></div>}
-          >
-            {(walletsByProvider.get(provider) ?? []).flatMap(({ wallet, pockets }) => [
-              row(wallet),
-              ...pockets.map((pocket) => row(pocket, true)),
-            ])}
-            {(byProvider.get(provider) ?? []).map((account) => row(account))}
-          </List>
-        </Card>
-      ))}
+      {providers.map((provider) => {
+        // Every account of a card comes from one place, so its mark goes once, beside its name.
+        const sample = walletsByProvider.get(provider)?.[0].wallet ?? byProvider.get(provider)?.[0]
+        return (
+          <Card key={provider} padding={5}>
+            <List
+              className="picsou-list-ends-card"
+              density="compact"
+              edge="outset"
+              hasDividers
+              header={
+                <div className="mb-1 flex items-center gap-2.5">
+                  {sample?.provider && <AccountMark account={sample} size="sm" />}
+                  <Heading level={2}>{provider}</Heading>
+                </div>
+              }
+            >
+              {(walletsByProvider.get(provider) ?? []).flatMap(({ wallet, pockets }) => [
+                row(wallet),
+                ...pockets.map((pocket) => row(pocket, true)),
+              ])}
+              {(byProvider.get(provider) ?? []).map((account) => row(account))}
+            </List>
+          </Card>
+        )
+      })}
     </div>
   )
 }

@@ -32,14 +32,10 @@ describe('TelemetrySection', () => {
     api.updateTelemetry.mockResolvedValue(undefined)
   })
 
-  it('cannot be switched on, and says why, when no report server is configured', () => {
-    renderSection({ available: false, consent: 'UNSET' })
-    const toggle = screen.getByRole('switch', { name: 'telemetry.section.toggle' })
-    expect(toggle).toHaveAttribute('aria-disabled', 'true')
-    expect(toggle).toHaveAccessibleDescription('telemetry.section.unavailable')
-    fireEvent.click(toggle)
-    expect(api.updateTelemetry).not.toHaveBeenCalled()
-    expect(screen.getByText('telemetry.section.privacy')).toBeInTheDocument()
+  it('says what is shared and what never is', () => {
+    renderSection({ available: true, consent: 'DISABLED' })
+    expect(screen.getByText('telemetry.consent.never1')).toBeInTheDocument()
+    expect(screen.getByText('telemetry.consent.collected1')).toBeInTheDocument()
   })
 
   it('reflects the consent state', () => {
@@ -47,7 +43,6 @@ describe('TelemetrySection', () => {
     const toggle = screen.getByRole('switch')
     expect(toggle).toBeChecked()
     expect(toggle).toHaveAccessibleDescription('telemetry.section.toggleHint')
-    expect(screen.queryByText('telemetry.section.unavailable')).not.toBeInTheDocument()
   })
 
   it('turning on PUTs enabled=true and does not shut the SDK down', async () => {

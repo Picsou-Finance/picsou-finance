@@ -1,6 +1,6 @@
 import { Children, useEffect, useRef, type ReactNode } from 'react'
 import {
-  ArrowsClockwise, DeviceMobile, EnvelopeSimple, Key, Lock, ShieldCheck, SignOut, type Icon as PhosphorIcon,
+  ArrowsClockwise, DeviceMobile, EnvelopeSimple, Key, Lock, ShieldCheck, SignIn, SignOut, type Icon as PhosphorIcon,
 } from '@phosphor-icons/react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@astryxdesign/core/Button'
@@ -150,6 +150,8 @@ interface SessionActionsProps {
   disconnecting: boolean
   /** A remembered identifier can be removed even when there is no session to sync. */
   onSync?: () => void
+  /** Set after a failure: a new login replaces the session, with nothing to disconnect first. */
+  onSignInAgain?: () => void
   onDisconnect: () => void
   disconnectLabel?: string
   children?: ReactNode
@@ -160,7 +162,7 @@ interface SessionActionsProps {
  * quiet one, confirmed in its own dialog.
  */
 export function ConnectorSessionActions({
-  translationPrefix, syncing, disconnecting, onSync, onDisconnect, disconnectLabel, children,
+  translationPrefix, syncing, disconnecting, onSync, onSignInAgain, onDisconnect, disconnectLabel, children,
 }: SessionActionsProps) {
   const { t } = useTranslation()
   return (
@@ -177,6 +179,16 @@ export function ConnectorSessionActions({
         />
       )}
       {children}
+      {onSignInAgain && (
+        <Button
+          type="button"
+          label={t('sync.all.actions.reconnect')}
+          icon={<Icon icon={SignIn} />}
+          variant="secondary"
+          isDisabled={syncing || disconnecting}
+          onClick={onSignInAgain}
+        />
+      )}
       <Button
         type="button"
         label={disconnectLabel ?? t(`${translationPrefix}.clearSession`)}
@@ -189,6 +201,16 @@ export function ConnectorSessionActions({
   )
 }
 
+/** Under a form that signs in again over an open session: keeps that session instead. */
+export function ConnectorSignInCancel({ onCancel }: { onCancel: () => void }) {
+  const { t } = useTranslation()
+  return (
+    <div className="flex">
+      <Button type="button" label={t('common.cancel')} variant="secondary" onClick={onCancel} />
+    </div>
+  )
+}
+
 interface ConnectorStatusProps {
   /** Whether a session with the bank is open: said in words, the dot only repeats it. */
   connected: boolean
@@ -197,6 +219,8 @@ interface ConnectorStatusProps {
   attention?: { label: string, severity: 'warning' | 'error' }
   /** What the connector imports, and what it leaves out. */
   scope?: ReactNode
+  /** Nobody has run this connector on a real account yet (CONTRIBUTING.md, rule 9). */
+  unverified?: boolean
   /** The state of the latest sync, and any note about the session. */
   children?: ReactNode
 }
@@ -205,13 +229,16 @@ interface ConnectorStatusProps {
  * The head of a connector panel. No "no session" badge: the sign-in form below already says
  * there is none, and an open session is the one state worth naming.
  */
-export function ConnectorStatus({ connected, activeLabel, attention, scope, children }: ConnectorStatusProps) {
+export function ConnectorStatus({
+  connected, activeLabel, attention, scope, unverified = false, children,
+}: ConnectorStatusProps) {
+  const { t } = useTranslation()
   const state = attention
     ? { variant: attention.severity, label: attention.label }
     : connected ? { variant: 'success' as const, label: activeLabel } : null
   // Nothing to say (no session, no scope, no sync line): no empty block, whose gap in the
   // panel would open a blank band above the sign-in form.
-  if (!state && !scope && Children.toArray(children).length === 0) return null
+  if (!state && !scope && !unverified && Children.toArray(children).length === 0) return null
   return (
     <div className="flex flex-col gap-1.5">
       {state && (
@@ -223,6 +250,7 @@ export function ConnectorStatus({ connected, activeLabel, attention, scope, chil
         </span>
       )}
       {scope && <Text type="supporting" color="secondary">{scope}</Text>}
+      {unverified && <ConnectorNote>{t('sync.unverifiedConnector')}</ConnectorNote>}
       {children}
     </div>
   )

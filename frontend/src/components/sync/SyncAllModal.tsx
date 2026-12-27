@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useRef } from 'react'
+import { Suspense, useState, useCallback, useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
@@ -9,6 +9,8 @@ import {
   shouldUseDesktopEnableBankingWindow,
 } from '@/features/desktop/enable-banking'
 import { useAppStore } from '@/stores/app-store'
+import { connectorPath } from '@/features/sync/connector-catalog'
+import { isLostConfirmation } from '@/features/sync/use-lost-confirmation'
 import { useNoAccountsMessageKey } from '@/features/sync/use-no-accounts-message'
 import { Badge, type BadgeVariant } from '@astryxdesign/core/Badge'
 import { Banner } from '@astryxdesign/core/Banner'
@@ -21,6 +23,8 @@ import { Text } from '@astryxdesign/core/Text'
 import { TextInput } from '@astryxdesign/core/TextInput'
 import { DialogActions, DialogLayout } from '@/components/shared/DialogForm'
 import { SourceDisc } from '@/components/shared/AddAccountSourceList'
+import { lazyWithRetry } from '@/lib/chunk-reload'
+import { CHAIN_NAMES, EXCHANGE_NAMES } from '@/features/sync/crypto-names'
 import {
   ArrowsClockwise,
   ArrowSquareOut,
@@ -52,6 +56,7 @@ import {
   useInitiateTrAuth,
   useReconnectTrAuth,
   useCompleteTrAuth,
+  useLostTrConfirmation,
   useDegiroSessionStatus,
   useSyncDegiro,
   useIbkrStatus,
@@ -67,8 +72,9 @@ import {
 } from '@/features/sync/hooks'
 import { useAccounts } from '@/features/accounts/hooks'
 import { formatDateTime, formatSince, isHttpUrl } from '@/lib/utils'
-import type { Account, SidecarSessionStatus } from '@/types/api'
+import type { Account, ExchangeType, SidecarSessionStatus } from '@/types/api'
 import { ConnectorDiagnostic } from './ConnectorDiagnostic'
+import type { SignInTarget } from './SyncAllSignIn'
 import type { SidecarProviderId } from '@/features/sync/providers'
 import { extractTypedErrorCode, sanitizeConnectorErrorCode, SIDECAR_PROVIDER_TO_CONNECTOR_ID } from '@/lib/connector-report'
 import { formatApiError, formatCryptoExchangeError, formatTrAuthError, formatYomoniError, isTrAttemptOverError, isTrInvalidSessionStateError, isTrSessionDeadError } from '@/lib/errors'
@@ -77,6 +83,9 @@ import { syncKeys } from '@/features/sync/keys'
 import { isRevolutReady, revolutErrorLabel } from '@/features/sync/revolut-phase'
 import { TR_AUTHENTICATOR_CODE_LENGTH, TR_PIN_MAX_LENGTH, TR_VERIFICATION_CODE_LENGTH } from '@/lib/constants'
 import type { TrAuthInitResponse } from '@/types/api'
+
+// Every connector's form: loaded when the first one is asked for, not with the list.
+const SyncAllSignIn = lazyWithRetry(() => import('./SyncAllSignIn').then((m) => ({ default: m.SyncAllSignIn })))
 
 const REVOLUT_CONNECTION_ID = 'revolut'
 
@@ -113,14 +122,19 @@ type SyncConnection = {
   status: string
   lastSyncedAt: string | null
   syncId?: number
-  /** Session-based providers open their tab to re-authenticate instead of firing a doomed sync. */
-  needsReauth?: boolean
-  /** Its tab can log in again from stored credentials, so the row asks it to start at once. */
-  canReconnect?: boolean
+  exchangeType?: ExchangeType
+  /** Only a new login brings it back: a sync would be refused, so none is offered. */
+  needsSignIn?: boolean
 }
 
+/** What a row's last request said: words, a session that ran out, or a sidecar's code. */
+type RowError =
+  | string
+  | { message: string }
+  | { code: string, completedAt: string | null }
+
 type SessionProvider = Pick<SyncConnection,
-  'name' | 'lastSyncedAt' | 'lastFailedAt' | 'syncSidecar' | 'retryStatus' | 'failureCode' | 'running' | 'canReconnect'
+  'name' | 'lastSyncedAt' | 'lastFailedAt' | 'syncSidecar' | 'retryStatus' | 'failureCode' | 'running'
 > & {
   type: SyncConnection['providerType']
   provider: string | null
@@ -157,25 +171,41 @@ const ProviderIcon: Record<SyncConnection['providerType'], React.ComponentType<{
   'banque-populaire': Bank,
   lbp: Bank,
   bnp: Bank,
+  sg: Bank,
   cmes: PiggyBank,
   natixis: PiggyBank,
   cic: PiggyBank,
 }
 
 /**
- * The Sync-page tab a row's button opens instead of syncing in place, or undefined when the
- * row syncs inline. Single source of truth for both the row button (`handleSync`) and the
- * batch filter (`isBatchSyncable`) so the two cannot disagree about who navigates:
- * - Finary is a manual two-phase import;
- * - an expired session re-authenticates through its own tab's form;
- * - Revolut when not ready (`!isRevolutReady`) needs its own tab to log in.
+ * Whether a row offers to sign in again: when only that brings it back, and after any failed sync,
+ * since a session can be dead for the bank before the server knows it. The server replaces the old
+ * session when the new login succeeds. A wallet is a public address and Finary an import: neither
+ * has a session.
  */
-function ownTab(c: SyncConnection, revolutReady: boolean): string | undefined {
-  if (c.providerType === 'finary') return 'finary'
-  // Session connector ids are their tab slugs. Enable Banking reconnects inline.
-  if (c.needsReauth && c.providerType !== 'bank') return c.providerType
-  if (c.providerType === 'revolut' && !revolutReady) return 'revolut'
-  return undefined
+function offersSignIn(c: SyncConnection, rowError: RowError | undefined): boolean {
+  if (c.needsSignIn) return true
+  // An unreadable status says nothing of the session: the row only offers to read it again.
+  if (c.retryStatus || c.providerType === 'wallet' || c.providerType === 'finary') return false
+  // The server refuses a new consent while the bank's current one still holds.
+  if (c.providerType === 'bank') return c.status === 'FAILED'
+  return c.status === 'FAILED' || c.status === 'ERROR' || rowError !== undefined
+}
+
+/** What the sign-in view opens for a row, or null for the two that sign in elsewhere. */
+function signInTarget(c: SyncConnection): SignInTarget | null {
+  switch (c.providerType) {
+    // On the bank's own page, and under the row.
+    case 'bank':
+    case 'tr':
+    case 'wallet':
+    case 'finary':
+      return null
+    case 'exchange':
+      return c.exchangeType ? { exchange: c.exchangeType } : null
+    default:
+      return { connector: c.providerType }
+  }
 }
 
 /**
@@ -260,7 +290,6 @@ function useSidecarRow(
     // A first import can fail before the connector has created a single account.
     hasSession: data != null && (data.syncStatus !== 'IDLE'
       || ('savedIdentifier' in data && data.savedIdentifier != null)),
-    canReconnect: data != null && 'canReconnect' in data && data.canReconnect === true,
     ...sessionDates(data),
     failed,
     failureCode: unavailable ? extractTypedErrorCode(error)
@@ -278,9 +307,10 @@ interface SyncAllModalProps {
 }
 
 /**
- * Every provider connection with its status, synced in place from one dialog. A row that needs its
- * own form (Finary, an expired session, Revolut without remembered credentials) opens its Sync
- * tab instead, and a row spins while its server-side job is queued or running.
+ * Every provider connection with its status, synced and signed in to again from one dialog. A row
+ * spins while its server-side job is queued or running. Signing in happens here too, in the
+ * connector's own panel as the dialog's second view, or under the row for Trade Republic. Only
+ * Finary, a two-phase import, opens its Sync tab.
  */
 export function SyncAllModal({ open, onOpenChange, onActiveSyncChange }: SyncAllModalProps) {
   const { t } = useTranslation()
@@ -289,6 +319,13 @@ export function SyncAllModal({ open, onOpenChange, onActiveSyncChange }: SyncAll
   const desktopMode = useAppStore((s) => s.desktopMode)
   const noAccountsKey = useNoAccountsMessageKey()
   const [reconnectingBankWindowId, setReconnectingBankWindowId] = useState<number | null>(null)
+  const [signIn, setSignIn] = useState<{ id: string, title: string, target: SignInTarget } | null>(null)
+  // The parent keeps the dialog mounted while a sync runs: each opening starts from the list.
+  const [wasOpen, setWasOpen] = useState(open)
+  if (open !== wasOpen) {
+    setWasOpen(open)
+    setSignIn(null)
+  }
 
   // Queries
   const { data: banks, isLoading: banksLoading } = useBankSyncStatus()
@@ -314,9 +351,9 @@ export function SyncAllModal({ open, onOpenChange, onActiveSyncChange }: SyncAll
     || trStatus?.lastSyncCompletedAt != null
   const hasTrAccount = (accounts?.some(a => a.provider === 'Trade Republic') ?? false) || hasTrSession
   // Same "keep visible across soft-delete" rule as TR — see comment above.
-  // Remembered credentials play the role expiresAt played for TR: they mean
-  // a Revolut connection exists even if every synced account was soft-deleted.
-  const hasRevolutSession = revolutStatus?.connected === true || revolutStatus?.remembered === true
+  // The session row plays the role expiresAt played for TR: it means a Revolut connection
+  // exists even if every synced account was soft-deleted.
+  const hasRevolutSession = revolutStatus?.connected === true
   const hasRevolutAccount = (accounts?.some(a => a.provider === 'Revolut') ?? false) || hasRevolutSession
   const revolutReady = isRevolutReady(revolutStatus)
 
@@ -332,6 +369,14 @@ export function SyncAllModal({ open, onOpenChange, onActiveSyncChange }: SyncAll
       !a.isManual && a.provider != null && BANQUE_POPULAIRE_PROVIDERS.has(a.provider)),
     useSidecarRow('lbp', 'La Banque Postale'),
     useSidecarRow('bnp', 'BNP Paribas / Hello bank!', 'BNP Paribas'),
+    // Only session state or a synced `sg_` account establishes an SG sidecar connection; an
+    // Enable Banking or manual account labelled "Société Générale" never does.
+    useSidecarRow(
+      'sg',
+      'Société Générale',
+      null,
+      a => !a.isManual && a.externalAccountId?.startsWith('sg_') === true,
+    ),
     useSidecarRow('bourseDirect', 'Bourse Direct'),
     {
       type: 'degiro' as const, name: 'DEGIRO', provider: 'DEGIRO',
@@ -346,7 +391,7 @@ export function SyncAllModal({ open, onOpenChange, onActiveSyncChange }: SyncAll
       type: 'ibkr' as const, name: 'Interactive Brokers', provider: 'Interactive Brokers',
       active: ibkrStatus?.connected ?? false, lastSyncedAt: ibkrStatus?.lastSyncedAt ?? null,
       failed: ibkrStatus?.status === 'ERROR' || ibkrStatus?.status === 'REAUTH_REQUIRED',
-      // A refused Flex token (expired, revoked or mistyped) only clears with a new one, pasted on the IBKR tab.
+      // A refused Flex token (expired, revoked or mistyped) only clears with a new one.
       reauth: ibkrStatus?.status === 'REAUTH_REQUIRED',
     },
     {
@@ -364,7 +409,7 @@ export function SyncAllModal({ open, onOpenChange, onActiveSyncChange }: SyncAll
       type: 'wise' as const, name: 'Wise Jars', provider: 'Wise Jars',
       active: wiseStatus?.connected ?? false, lastSyncedAt: wiseStatus?.lastSyncedAt ?? null,
       failed: wiseStatus?.status === 'ERROR' || wiseStatus?.status === 'REAUTH_REQUIRED',
-      // A refused token only clears with a new one, pasted on the Wise Jars tab.
+      // As for IBKR.
       reauth: wiseStatus?.status === 'REAUTH_REQUIRED',
     },
     useSidecarRow('amex', 'American Express'),
@@ -421,13 +466,10 @@ export function SyncAllModal({ open, onOpenChange, onActiveSyncChange }: SyncAll
   const [trAuthError, setTrAuthError] = useState<string | null>(null)
 
   // Per-connection sync/retry errors, keyed by connection id
-  const [rowErrors, setRowErrors] = useState<Record<string, string | {
-    code: string
-    completedAt: string | null
-  }>>({})
+  const [rowErrors, setRowErrors] = useState<Record<string, RowError>>({})
 
   // Remembered-Revolut in-place sync: a discovery job runs in the background (202 + progress),
-  // polled until it finishes, then everything found is confirmed. Mirrors RevolutTab's quick sync.
+  // polled until it finishes, then everything found is confirmed. Mirrors RevolutPanel's quick sync.
   const [revolutPolling, setRevolutPolling] = useState(false)
   const revolutProgress = useSyncProgress('revolut', revolutPolling)
   const prevRevolutRunningRef = useRef<boolean | undefined>(undefined)
@@ -467,7 +509,7 @@ export function SyncAllModal({ open, onOpenChange, onActiveSyncChange }: SyncAll
           status: noAccounts ? 'NO_ACCOUNTS' : b.status,
           lastSyncedAt: b.lastSyncedAt,
           syncId: b.id,
-          needsReauth: noAccounts,
+          needsSignIn: noAccounts || b.status === 'EXPIRED',
         })
       })
   }
@@ -476,7 +518,8 @@ export function SyncAllModal({ open, onOpenChange, onActiveSyncChange }: SyncAll
       connections.push({
         id: `exchange-${e.id}`,
         providerType: 'exchange',
-        name: e.exchangeType,
+        name: EXCHANGE_NAMES[e.exchangeType] ?? e.exchangeType,
+        exchangeType: e.exchangeType,
         status: e.status,
         lastSyncedAt: e.lastSyncedAt,
         syncId: e.id,
@@ -488,7 +531,7 @@ export function SyncAllModal({ open, onOpenChange, onActiveSyncChange }: SyncAll
       connections.push({
         id: `wallet-${w.id}`,
         providerType: 'wallet',
-        name: w.label || `${w.chain} - ${w.address.slice(0, 8)}...`,
+        name: w.label || `${CHAIN_NAMES[w.chain] ?? w.chain} - ${w.address.slice(0, 8)}...`,
         status: 'CONNECTED',
         lastSyncedAt: w.lastSyncedAt,
         syncId: w.id,
@@ -505,6 +548,7 @@ export function SyncAllModal({ open, onOpenChange, onActiveSyncChange }: SyncAll
       status: !trStatus?.isActive ? 'SESSION_EXPIRED' : trStatus.syncStatus === 'FAILED' ? 'FAILED' : 'active',
       failureCode: trStatus?.syncStatus === 'FAILED' ? sanitizeConnectorErrorCode(trStatus.lastSyncError) : undefined,
       running: isJobRunning(trStatus?.syncStatus),
+      needsSignIn: !trStatus?.isActive,
       ...(hasTrSession ? sessionDates(trStatus) : { lastSyncedAt: trAccount?.lastSyncedAt ?? null }),
     })
   }
@@ -518,13 +562,13 @@ export function SyncAllModal({ open, onOpenChange, onActiveSyncChange }: SyncAll
     // background run takes over, even if the member never clicked Retry.
     const request = rowErrors[provider.type]
     const completedAt = provider.lastFailedAt ?? provider.lastSyncedAt
-    const requestCode = !provider.running && typeof request === 'object' && request.completedAt === completedAt
+    const requestCode = !provider.running && typeof request === 'object' && 'code' in request && request.completedAt === completedAt
       ? request.code : undefined
     const failureCode = requestCode ?? provider.failureCode
     const { retryStatus } = provider
     // A live session can have a failed job. Only a rejected session or an
     // explicit provider instruction should lead the user through login again.
-    const needsReauth = !retryStatus && (!provider.active || provider.reauth === true
+    const needsSignIn = !retryStatus && (!provider.active || provider.reauth === true
       || failureCode === 'SESSION_EXPIRED' || failureCode === 'INVALID_SESSION_STATE')
     let status = provider.active ? 'active' : 'SESSION_EXPIRED'
     if (provider.failed || requestCode) status = 'FAILED'
@@ -536,8 +580,7 @@ export function SyncAllModal({ open, onOpenChange, onActiveSyncChange }: SyncAll
       status,
       retryStatus,
       lastSyncedAt: provider.lastSyncedAt,
-      needsReauth,
-      canReconnect: provider.canReconnect,
+      needsSignIn,
       syncSidecar: provider.syncSidecar,
       failureCode: failureCode ?? (provider.failed ? 'UNKNOWN' : undefined),
       lastFailedAt: provider.lastFailedAt,
@@ -552,6 +595,8 @@ export function SyncAllModal({ open, onOpenChange, onActiveSyncChange }: SyncAll
       name: 'Revolut',
       status: revolutReady ? 'active' : 'SESSION_EXPIRED',
       lastSyncedAt: revolutAccount?.lastSyncedAt ?? revolutStatus?.lastSyncedAt ?? null,
+      // Revolut can end the session before the server hears of it: the sync says so.
+      needsSignIn: !revolutReady || typeof rowErrors[REVOLUT_CONNECTION_ID] === 'object',
     })
   }
   if (finaryStatus?.connected) {
@@ -575,8 +620,7 @@ export function SyncAllModal({ open, onOpenChange, onActiveSyncChange }: SyncAll
 
   /**
    * Fires the in-place sync of one row. Never navigates and never closes the modal: callers
-   * must have routed rows that own a surface (`ownTab`) beforehand, which is why the batch
-   * path calls this directly instead of going through `handleSync`.
+   * leave out the rows that sign in first (`needsSignIn`) and Finary.
    */
   const syncInPlace = useCallback((connection: SyncConnection) => {
     setSyncingIds(prev => new Set(prev).add(connection.id))
@@ -668,11 +712,11 @@ export function SyncAllModal({ open, onOpenChange, onActiveSyncChange }: SyncAll
         syncLouveMutation.mutate(undefined, rowCallbacks(formatGeneric))
         break
       case 'revolut':
-        // Remembered credentials: a blank body makes the backend fall back to them. The spinner
+        // Desktop: the WebView session is still open, so the backend harvests again. The spinner
         // stays on until the discover → confirm effect below finishes or fails.
         clearRowError()
         prevRevolutRunningRef.current = undefined
-        startRevolutMutation.mutate({}, {
+        startRevolutMutation.mutate(undefined, {
           onSuccess: () => {
             // The hook caches the start response before this callback. Arm the transition
             // explicitly so a discovery that already finished is handled on the next effect.
@@ -680,7 +724,11 @@ export function SyncAllModal({ open, onOpenChange, onActiveSyncChange }: SyncAll
             setRevolutPolling(true)
           },
           onError: (err: unknown) => {
-            setRowErrors(prev => ({ ...prev, [REVOLUT_CONNECTION_ID]: formatGeneric(err) }))
+            const message = formatGeneric(err)
+            setRowErrors(prev => ({
+              ...prev,
+              [REVOLUT_CONNECTION_ID]: extractTypedErrorCode(err) === 'SESSION_EXPIRED' ? { message } : message,
+            }))
             queryClient.invalidateQueries({ queryKey: syncKeys.revolut() })
             prevRevolutRunningRef.current = undefined
             setRevolutPolling(false)
@@ -689,7 +737,7 @@ export function SyncAllModal({ open, onOpenChange, onActiveSyncChange }: SyncAll
         })
         break
       case 'finary':
-        // Unreachable: Finary always owns its tab (see `ownTab`). Kept so the switch stays exhaustive.
+        // Unreachable: Finary opens its tab. Kept so the switch stays exhaustive.
         clearSyncing()
         break
     }
@@ -711,9 +759,7 @@ export function SyncAllModal({ open, onOpenChange, onActiveSyncChange }: SyncAll
   ])
 
   // Revolut discovery job finished: surface its error, or confirm everything
-  // it found. Keep `remember` true only when credentials are already remembered (server mode),
-  // so a desktop WebView session stays `remember_credentials = FALSE` just like RevolutTab's
-  // quick sync. voluntary=false keeps accounts the user deleted from coming back.
+  // it found. voluntary=false keeps accounts the user deleted from coming back.
   useEffect(() => {
     const running = revolutProgress.data?.running
     if (revolutPolling && prevRevolutRunningRef.current === true && running === false) {
@@ -724,16 +770,16 @@ export function SyncAllModal({ open, onOpenChange, onActiveSyncChange }: SyncAll
         next.delete(REVOLUT_CONNECTION_ID)
         return next
       })
-      const setError = (message: string) => setRowErrors(prev => ({ ...prev, [REVOLUT_CONNECTION_ID]: message }))
+      const setError = (error: RowError) => setRowErrors(prev => ({ ...prev, [REVOLUT_CONNECTION_ID]: error }))
       if (data?.error) {
-        setError(revolutErrorLabel(t, data))
+        const message = revolutErrorLabel(t, data)
+        setError(data.errorCode === 'SESSION_EXPIRED' ? { message } : message)
         queryClient.invalidateQueries({ queryKey: syncKeys.revolut() })
         clearSyncing()
       } else if (data && data.discovered.length > 0) {
         confirmRevolutMutation.mutate(
           {
             selectedExternalIds: data.discovered.map(d => d.externalId),
-            remember: revolutStatus?.remembered === true,
             voluntary: false,
           },
           {
@@ -753,43 +799,60 @@ export function SyncAllModal({ open, onOpenChange, onActiveSyncChange }: SyncAll
     }
     prevRevolutRunningRef.current = running
     // revolutProgress.data/confirmRevolutMutation/t are read through the running dep on purpose
-    // (same pattern as RevolutTab) — the mutation object is a fresh one every render.
+    // (same pattern as RevolutPanel) — the mutation object is a fresh one every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the running dep is the trigger; the rest is read on purpose
   }, [revolutPolling, revolutProgress.data?.running])
 
-  const handleSync = useCallback((connection: SyncConnection) => {
-    if (connection.retryStatus) {
-      connection.retryStatus()
+  /** Enable Banking signs in on the bank's own page, then comes back through its callback. */
+  const reconnectBank = (connection: SyncConnection) => {
+    const { syncId } = connection
+    if (syncId === undefined) return
+    const setError = (message: string) => setRowErrors(prev => ({ ...prev, [connection.id]: message }))
+    reconnectBankMutation.mutate(syncId, {
+      onSuccess: (data) => {
+        clearRowErrorById(connection.id)
+        if (!data.authLink) return
+        if (!isHttpUrl(data.authLink)) {
+          setError(t('sync.banks.initiateError'))
+          return
+        }
+        if (!shouldUseDesktopEnableBankingWindow(desktopMode)) {
+          window.location.href = data.authLink
+          return
+        }
+        setReconnectingBankWindowId(syncId)
+        void openDesktopEnableBankingAuth(data.authLink)
+          .then((outcome) => {
+            if (outcome.status === 'callback') {
+              onOpenChange(false)
+              navigate(buildEnableBankingCallbackPath(outcome.query), { replace: true })
+            }
+          })
+          .catch((err: unknown) => setError(formatApiError(err, t, 'sync.banks.initiateError')))
+          .finally(() => setReconnectingBankWindowId(null))
+      },
+      onError: (err: unknown) => setError(formatApiError(err, t, 'sync.banks.initiateError')),
+    })
+  }
+
+  const handleSignIn = (connection: SyncConnection, title: string) => {
+    if (connection.providerType === 'bank') {
+      reconnectBank(connection)
       return
     }
-    // TR without active session: open inline auth instead of syncing
-    if (connection.providerType === 'tr' && !trStatus?.isActive) {
+    if (connection.providerType === 'tr') {
       setTrAuthError(null)
       setTrAuthStep('phone')
       return
     }
-    // Rows that own a surface (expired session, Finary, unready Revolut) go to their tab:
-    // those flows need multi-step forms or a mobile approval, and firing a sync would only 401.
-    const tab = ownTab(connection, revolutReady)
-    if (tab) {
-      // A lapsed session with stored credentials only needs the phone confirmation: the tab
-      // starts that reconnect on arrival instead of showing the login form.
-      const reconnect = connection.needsReauth && connection.canReconnect ? '&reconnect=1' : ''
-      navigate(`/sync?tab=${tab}${reconnect}`)
-      onOpenChange(false)
-      return
-    }
-    syncInPlace(connection)
-  }, [trStatus?.isActive, revolutReady, syncInPlace, navigate, onOpenChange])
+    const target = signInTarget(connection)
+    if (target) setSignIn({ id: connection.id, title, target })
+  }
 
-  // "Sync all" only fires what a single click can actually complete in place: every row that
-  // owns a surface (`ownTab`) is excluded, as is TR without a session (inline auth). Those rows
-  // keep their own button. The batch calls `syncInPlace` directly, so it can never navigate.
-  const isBatchSyncable = useCallback((c: SyncConnection) =>
-    !c.retryStatus && !ownTab(c, revolutReady) &&
-    !(c.providerType === 'bank' && c.needsReauth) &&
-    !(c.providerType === 'tr' && !trStatus?.isActive)
-  , [trStatus?.isActive, revolutReady])
+  // "Sync all" only fires what a single click can complete in place. It never opens a sign-in:
+  // the rows that need one keep their own button.
+  const isBatchSyncable = (c: SyncConnection) =>
+    !c.retryStatus && !c.needsSignIn && c.providerType !== 'finary'
 
   const handleSyncAll = () => {
     connections
@@ -801,7 +864,7 @@ export function SyncAllModal({ open, onOpenChange, onActiveSyncChange }: SyncAll
       })
   }
 
-  // With only Finary rows and expired sessions in the list there is nothing for "Sync all" to
+  // With only Finary and expired sessions in the list there is nothing for "Sync all" to
   // do, and an enabled button that quietly does nothing reads as a broken one.
   const hasBatchSyncable = connections.some(isBatchSyncable)
 
@@ -814,7 +877,10 @@ export function SyncAllModal({ open, onOpenChange, onActiveSyncChange }: SyncAll
   // failure has no valid processId, so stay on the phone/PIN step and clear
   // pending state; a complete failure keeps the processId so the user can
   // retry the code without re-entering phone/PIN.
-  function completeTrLogin(processId: string, tan?: string) {
+  const watchLostTrConfirmation = useLostTrConfirmation(trAuthStep === 'app')
+
+  /** With `startedAt`, there is no code: the request stays open until the member confirms in the app. */
+  function completeTrLogin(processId: string, { tan, startedAt }: { tan?: string; startedAt?: string }) {
     completeTrMutation.mutate(
       { processId, tan },
       {
@@ -825,6 +891,17 @@ export function SyncAllModal({ open, onOpenChange, onActiveSyncChange }: SyncAll
           // the existing refetch intervals.
         },
         onError: (err: unknown) => {
+          if (startedAt !== undefined && isLostConfirmation(err)) {
+            watchLostTrConfirmation(startedAt, {
+              onConnected: resetTrAuth,
+              onTimeout: () => {
+                setTrAuthError(t('sync.tr.errors.appValidationTimeout'))
+                setTrProcessId(null)
+                setTrAuthStep('phone')
+              },
+            })
+            return
+          }
           setTrAuthError(formatTrAuthError(err, t))
           setTrTan('')
           setTrTanAttempted(false)
@@ -847,7 +924,7 @@ export function SyncAllModal({ open, onOpenChange, onActiveSyncChange }: SyncAll
         if (data.flow === 'confirmInApp') {
           setTrCountdown(data.countdownInSeconds)
           setTrAuthStep('app')
-          completeTrLogin(data.processId)
+          completeTrLogin(data.processId, { startedAt: data.startedAt })
           return
         }
         setTrAuthenticator(data.flow === 'authenticator')
@@ -879,7 +956,7 @@ export function SyncAllModal({ open, onOpenChange, onActiveSyncChange }: SyncAll
       setTrTanAttempted(true)
       return
     }
-    completeTrLogin(trProcessId, trTan)
+    completeTrLogin(trProcessId, { tan: trTan })
   }
 
   function resetTrAuth() {
@@ -902,11 +979,13 @@ export function SyncAllModal({ open, onOpenChange, onActiveSyncChange }: SyncAll
   }
 
   return (
-    <Dialog isOpen={open} onOpenChange={onOpenChange} width={560} padding={6} purpose="info">
+    // A form while signing in: a click outside must not lose what was typed.
+    <Dialog isOpen={open} onOpenChange={onOpenChange} width={560} padding={6} purpose={signIn ? 'form' : 'info'}>
       <DialogLayout
-        title={t('sync.all.title')}
+        title={signIn ? signIn.title : t('sync.all.title')}
+        step={signIn?.id ?? 'list'}
         onClose={() => onOpenChange(false)}
-        footer={connections.length > 0 && (
+        footer={!signIn && connections.length > 0 && (
           <DialogActions>
             <Button
               label={t('sync.all.syncAll')}
@@ -919,7 +998,18 @@ export function SyncAllModal({ open, onOpenChange, onActiveSyncChange }: SyncAll
           </DialogActions>
         )}
       >
-        {isLoading ? (
+        {signIn && open ? (
+          <Suspense fallback={<Text type="supporting" color="secondary">{t('common.loading')}</Text>}>
+            <SyncAllSignIn
+              target={signIn.target}
+              onBack={() => setSignIn(null)}
+              onSignedIn={() => {
+                clearRowErrorById(signIn.id)
+                setSignIn(null)
+              }}
+            />
+          </Suspense>
+        ) : isLoading ? (
           <ul className="flex flex-col" aria-busy="true">
             {Array.from({ length: 3 }).map((_, i) => (
               <li key={i} className="flex items-center gap-3 border-b border-[var(--color-border)] py-3 last:border-b-0">
@@ -946,28 +1036,24 @@ export function SyncAllModal({ open, onOpenChange, onActiveSyncChange }: SyncAll
               const isTr = connection.providerType === 'tr'
               const isRevolut = connection.providerType === 'revolut'
               const revolutNeedsEnrolment = isRevolut && !revolutReady && revolutStatus?.webviewLoginSupported !== true
-              const tab = ownTab(connection, revolutReady)
-              const trSignIn = isTr && !trStatus?.isActive
-              // The accessible name says which connection and where the button leads; the visible
-              // words are the short verb, contained in that name.
-              const action = connection.retryStatus
-                ? { name: t('common.retry'), text: t('common.retry') }
-                : tab === 'finary'
-                  ? { name: t('sync.all.openFinary'), text: t('sync.all.actions.open') }
-                  : tab === 'revolut'
-                    ? { name: t('sync.all.openRevolut'), text: t('sync.all.actions.connect') }
-                    : tab
-                      ? { name: t('sync.all.reconnect'), text: t('sync.all.actions.reconnect') }
-                      : trSignIn
-                        // handleSync opens the phone sign-in here instead of syncing.
-                        ? { name: t('sync.all.connectOne', { name: connection.name }), text: t('sync.all.actions.connect') }
-                        : { name: t('sync.all.syncOne', { name: connection.name }), text: t('sync.all.actions.sync') }
+              const trSigningIn = isTr && trAuthStep !== 'idle'
+              // The form under the row has a button of its own; while the phone is awaited, this one
+              // starts over.
+              const canSignIn = offersSignIn(connection, rowError) && !(isTr && (trAuthStep === 'phone' || trAuthStep === 'tan'))
+              // Trade Republic and Revolut without a session are signed out, not broken.
+              const signInKey = connection.status === 'SESSION_EXPIRED' && (isTr || isRevolut) ? 'connect' : 'reconnect'
+              // The accessible name says which connection; the visible words are the short verb,
+              // contained in that name, which the sign-in view then takes as its title.
+              const signInName = t(signInKey === 'connect' ? 'sync.all.connectOne' : 'sync.all.reconnect', { name: connection.name })
+              // Pending state scoped to THIS row: the mutation is shared, so isPending alone would
+              // spin every bank's button at once.
+              const isReconnecting = connection.syncId !== undefined && connection.providerType === 'bank' && (
+                (reconnectBankMutation.isPending && reconnectBankMutation.variables === connection.syncId)
+                || reconnectingBankWindowId === connection.syncId)
+              const errorMessage = typeof rowError === 'string' ? rowError
+                : rowError && 'message' in rowError ? rowError.message : null
               const badge = statusBadge(connection.status, isTr, isRevolut, t)
               const manualInfo = isTr ? t('sync.all.trManualInfo') : revolutNeedsEnrolment ? t('sync.all.revolutManualInfo') : null
-              const bankNeedsReconnect = connection.providerType === 'bank'
-                && (connection.status === 'FAILED' || connection.status === 'NO_ACCOUNTS')
-                && connection.syncId !== undefined
-              const canSync = !(connection.providerType === 'bank' && connection.status === 'NO_ACCOUNTS')
               return (
                 <li key={connection.id} className="flex flex-col gap-3 border-b border-[var(--color-border)] py-4 first:pt-0 last:border-b-0 last:pb-0">
                   {/* Centred: a row with one line of text sits level with its disc and button. On a
@@ -991,68 +1077,42 @@ export function SyncAllModal({ open, onOpenChange, onActiveSyncChange }: SyncAll
                       )}
                     </div>
                     <div className="col-start-2 flex flex-wrap gap-2 sm:col-start-3 sm:justify-end">
-                      {bankNeedsReconnect && (() => {
-                        // Pending state scoped to THIS row — the mutation is shared,
-                        // so isPending alone would spin every bank's button at once.
-                        const isReconnecting =
-                          (reconnectBankMutation.isPending && reconnectBankMutation.variables === connection.syncId) ||
-                          reconnectingBankWindowId === connection.syncId
-                        return (
-                          <Button
-                            label={t('sync.banks.reconnect')}
-                            variant="secondary"
-                            size="sm"
-                            isLoading={isReconnecting}
-                            isDisabled={reconnectingBankWindowId !== null && !isReconnecting}
-                            onClick={() => reconnectBankMutation.mutate(connection.syncId!, {
-                              onSuccess: (data) => {
-                                clearRowErrorById(connection.id)
-                                if (!data.authLink) return
-                                if (!isHttpUrl(data.authLink)) {
-                                  setRowErrors(prev => ({
-                                    ...prev,
-                                    [connection.id]: t('sync.banks.initiateError'),
-                                  }))
-                                  return
-                                }
-                                if (!shouldUseDesktopEnableBankingWindow(desktopMode)) {
-                                  window.location.href = data.authLink
-                                  return
-                                }
-                                setReconnectingBankWindowId(connection.syncId!)
-                                void openDesktopEnableBankingAuth(data.authLink)
-                                  .then((outcome) => {
-                                    if (outcome.status === 'callback') {
-                                      onOpenChange(false)
-                                      navigate(buildEnableBankingCallbackPath(outcome.query), { replace: true })
-                                    }
-                                  })
-                                  .catch((err: unknown) => setRowErrors(prev => ({
-                                    ...prev,
-                                    [connection.id]: formatApiError(err, t, 'sync.banks.initiateError'),
-                                  })))
-                                  .finally(() => setReconnectingBankWindowId(null))
-                              },
-                              onError: (err: unknown) => setRowErrors(prev => ({
-                                ...prev,
-                                [connection.id]: formatApiError(err, t, 'sync.banks.initiateError'),
-                              })),
-                            })}
-                          >
-                            {t('sync.all.actions.reconnect')}
-                          </Button>
-                        )
-                      })()}
-                      {canSync && (
+                      {canSignIn && (
                         <Button
-                          label={action.name}
+                          label={signInName}
+                          variant="secondary"
+                          size="sm"
+                          isLoading={isReconnecting}
+                          isDisabled={isSyncing || (reconnectingBankWindowId !== null && !isReconnecting)}
+                          onClick={() => handleSignIn(connection, signInName)}
+                        >
+                          {t(`sync.all.actions.${signInKey}`)}
+                        </Button>
+                      )}
+                      {connection.retryStatus ? (
+                        <Button label={t('common.retry')} variant="secondary" size="sm" onClick={connection.retryStatus} />
+                      ) : connection.providerType === 'finary' ? (
+                        <Button
+                          label={t('sync.all.openFinary')}
+                          variant="secondary"
+                          size="sm"
+                          endContent={<Icon icon={ArrowSquareOut} size="sm" />}
+                          onClick={() => {
+                            navigate(connectorPath('finary'))
+                            onOpenChange(false)
+                          }}
+                        >
+                          {t('sync.all.actions.open')}
+                        </Button>
+                      ) : !connection.needsSignIn && !trSigningIn && (
+                        <Button
+                          label={t('sync.all.syncOne', { name: connection.name })}
                           variant="secondary"
                           size="sm"
                           isLoading={isSyncing}
-                          endContent={tab ? <Icon icon={ArrowSquareOut} size="sm" /> : undefined}
-                          onClick={() => handleSync(connection)}
+                          onClick={() => syncInPlace(connection)}
                         >
-                          {action.text}
+                          {t('sync.all.actions.sync')}
                         </Button>
                       )}
                     </div>
@@ -1063,19 +1123,19 @@ export function SyncAllModal({ open, onOpenChange, onActiveSyncChange }: SyncAll
                     {connection.providerType === 'bank' && connection.status === 'NO_ACCOUNTS' && (
                       <Text type="supporting">{t(noAccountsKey)}</Text>
                     )}
-                    {typeof rowError === 'string' ? (
-                      <Banner status="error" title={rowError} role="alert" />
-                    ) : failureCode && !isSyncing && !(isTr && trAuthStep !== 'idle') && (
+                    {errorMessage ? (
+                      <Banner status="error" title={errorMessage} role="alert" />
+                    ) : failureCode && !isSyncing && !trSigningIn && (
                       <ConnectorDiagnostic
                         key={failureCode}
                         code={failureCode}
                         statusUnavailable={!!connection.retryStatus}
-                        reconnect={connection.needsReauth || trSignIn}
+                        reconnect={connection.needsSignIn}
                       />
                     )}
 
                     {/* Trade Republic signs in here, in the row, without leaving the dialog. */}
-                    {trSignIn && trAuthStep !== 'idle' && (
+                    {trSigningIn && (
                       <div className="flex flex-col gap-3">
                         <Text type="supporting" color="secondary">{t('sync.all.trSlowWarning')}</Text>
                         {trAuthError && <Banner status="error" title={trAuthError} role="alert" />}

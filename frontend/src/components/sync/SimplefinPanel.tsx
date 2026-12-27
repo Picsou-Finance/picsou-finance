@@ -4,7 +4,9 @@ import { toast } from 'sonner'
 import { Link } from '@astryxdesign/core/Link'
 import { Text } from '@astryxdesign/core/Text'
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog'
-import { ConnectorField, ConnectorNote, ConnectorSessionActions, ConnectorStatus, ConnectorSubmit } from './ConnectorControls'
+import {
+  ConnectorField, ConnectorNote, ConnectorSessionActions, ConnectorSignInCancel, ConnectorStatus, ConnectorSubmit,
+} from './ConnectorControls'
 import { ConnectorErrorCard } from './ConnectorDiagnostic'
 import {
   useSimplefinStatus,
@@ -12,6 +14,7 @@ import {
   useSyncSimplefin,
   useDisconnectSimplefin,
 } from '@/features/sync/hooks'
+import { useSignInAgain } from '@/features/sync/sign-in-again'
 import { extractErrorMessage } from '@/lib/errors'
 import { formatDateTime } from '@/lib/utils'
 
@@ -32,6 +35,7 @@ export function SimplefinPanel({ onConnected }: SimplefinPanelProps = {}) {
 
   const isConnected = status?.connected ?? false
   const isError = status?.status === 'ERROR'
+  const signIn = useSignInAgain(isConnected)
 
   const connectMutation = useConnectSimplefin()
   const syncMutation = useSyncSimplefin()
@@ -48,9 +52,11 @@ export function SimplefinPanel({ onConnected }: SimplefinPanelProps = {}) {
       return
     }
     setToken('')
+    signIn.close()
     try {
       const accounts = await syncMutation.mutateAsync()
       toast.success(t('sync.simplefin.syncedToast', { count: accounts.length }))
+      signIn.done()
       onConnected?.()
     } catch (err: unknown) {
       // The token is already spent. Stay on the connected card so Sync can be retried.
@@ -83,7 +89,7 @@ export function SimplefinPanel({ onConnected }: SimplefinPanelProps = {}) {
 
       {error && <ConnectorErrorCard message={error} />}
 
-      {isConnected ? (
+      {signIn.connected ? (
         <ConnectorSessionActions
           translationPrefix="sync.simplefin"
           syncing={syncMutation.isPending}
@@ -96,6 +102,7 @@ export function SimplefinPanel({ onConnected }: SimplefinPanelProps = {}) {
             },
             onError: (err: unknown) => setError(extractErrorMessage(err, t('sync.simplefin.errors.syncFailed'))),
           })}
+          onSignInAgain={error || isError ? () => { setError(null); signIn.start() } : undefined}
           onDisconnect={() => setShowDisconnectConfirm(true)}
         />
       ) : (
@@ -110,6 +117,10 @@ export function SimplefinPanel({ onConnected }: SimplefinPanelProps = {}) {
           />
           <ConnectorSubmit busy={connecting} label={t('sync.simplefin.connect')} />
         </form>
+      )}
+
+      {signIn.cancel && !connecting && (
+        <ConnectorSignInCancel onCancel={() => { setError(null); signIn.close() }} />
       )}
 
       <ConfirmDialog

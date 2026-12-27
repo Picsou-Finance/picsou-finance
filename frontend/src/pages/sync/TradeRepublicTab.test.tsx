@@ -375,8 +375,11 @@ describe('TradeRepublicTab session status', () => {
     renderTab()
 
     expect(await screen.findByText('sync.tr.errors.sessionExpired')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'sync.reportProblem.action' })).toBeInTheDocument()
+    const reportButton = screen.getByRole('button', { name: 'sync.reportProblem.action' })
+    expect(reportButton).toBeInTheDocument()
     expect(screen.getByLabelText('sync.tr.phone')).toBeInTheDocument()
+    fireEvent.click(reportButton)
+    expect(screen.getByTestId('connector-report-body')).toHaveTextContent('- Step: sync')
   })
 
   it('says the imported accounts are no longer updated when no session is left', async () => {

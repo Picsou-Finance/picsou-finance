@@ -1,6 +1,6 @@
 # Feature: La Banque Postale sync (sidecar, replaces Enable Banking)
 
-> Last updated: 2026-12-19 (empty savings synthesis page)
+> Last updated: 2026-12-24 (life insurance cards and product label spelling)
 > Status: 🟢 **Live-validated by the author on a test stack; the maintainer's
 > live run is still pending.** In November 2026 the bank moved its login to a
 > new app that shows the strong-authentication screens in place; see
@@ -50,7 +50,8 @@ of a connection removes that connection too.
 
 **Out of scope (first slice)**
 
-- Life insurance and PER (separate insurer flows, like Caisse d'Epargne's).
+- Life insurance and PER (separate insurer flows, like Caisse d'Epargne's). A life insurance card on the
+  savings page is listed under "Products not imported" and does not stop the other accounts.
 - PEA and securities accounts.
 - Automatic re-login when the session expires (no credentials are stored).
 - Bank logout on disconnect.
@@ -98,16 +99,21 @@ bank-specific.
 | `transactions` | `{externalId, date, dueDate, amount, currency, label, typeCode}` |
 | `snapshotComplete` | The sidecar read the whole account, not a partial page |
 
-`unsupported` is part of the snapshot contract but La Banque Postale currently
-always emits `[]`: any product the bank shows but the sidecar does not import
-refuses the whole sync as a format change instead of being listed — nothing is
-partially imported. (When provisional kinds are introduced for LBP, they will
-be listed here like the BPCE parser does.)
+`unsupported` lists the life insurance contracts of the savings page (`familyCode`
+`ASSURANCE_VIE`, `externalId` a hash of the displayed number). They are recognised by
+their link, which opens the insurer's page (`nsi.identifiantContrat`) and carries no
+`compte.numero`. Any other product the sidecar does not import still refuses the whole
+sync as a format change: nothing is partially imported. A savings page that shows only an
+insurance contract counts as "no savings account" when the page is complete and holds no
+other account markup; otherwise it is refused, since a savings card may be missing. Product labels are compared
+without case, accents, punctuation or linking words ("Plan Épargne Logement" and "Plan
+d'Épargne Logement" are the same product); a label with any other word is refused.
 
 An imported account a complete snapshot no longer lists is closed at zero, not
 soft-deleted, so it can come back. It is found by its `lbp_` external id, since the
-member can edit the provider; one converted to a manual account is left alone while the bank no
-longer lists it. An account the bank still lists is synced again and stops being manual.
+member can edit the provider. One converted to a manual account is not closed; converted to an SCPI
+or a peer loan, it is left alone while the bank still lists it too. Of another type, a listed one is
+synced again and stops being manual.
 
 An observed savings synthesis page for a customer with no savings products has
 no account cards and no explicit "Aucun compte" message. It is accepted as empty
@@ -241,8 +247,8 @@ since #478 share `sidecar_session`; moving La Banque Postale there is a follow-u
 `session_state` encrypted with `CryptoEncryption`, `encrypted_identifier` (the
 optional remembered 10-digit identifier, also encrypted), `last_validated_at`,
 `is_active`, `sync_status`, `last_sync_started_at`, `last_sync_completed_at`,
-`last_sync_error` (CHECK on the error codes), `unsupported_products` (reserved,
-always empty today). Deliberately no password or keypad-position column.
+`last_sync_error` (CHECK on the error codes), `unsupported_products` (the life
+insurance contracts not imported). Deliberately no password or keypad-position column.
 
 A session the bank rejects (`SESSION_EXPIRED`) or that cannot be decrypted
 (`INVALID_SESSION_STATE`) becomes inactive and must be renewed by the user. A
@@ -330,8 +336,8 @@ Two real sessions were captured (trusted device and new device):
    minutes of inactivity (public guidance says ~5 min). A dead session requires
    a new login + A2F. This is the same model as Caisse d'Épargne: no keep-alive,
    the panel runs the first sync right after login, and a dead session asks for
-   a reconnect. Once the worker records an overnight expiry, Sync all
-   routes the row to `/sync?tab=lbp` for a manual login and mobile approval.
+   a reconnect. Once the worker records an overnight expiry, the Sync all
+   row offers the manual login and mobile approval in the dialog.
 6. **Transaction history** — `init-releve_ccp` returns about 90 days;
    `telechargementMouvements.ea` is the export path; the `relevePdf` history
    holds monthly statements.
@@ -411,8 +417,8 @@ layer is `httpx` cookie replay.
   (`SetupStepLbp`, catalog, route, admin toggle) expose the connector from
   Comptes → Ajouter un compte and from the first-run wizard.
 - `components/sync/SyncAllModal.tsx` lists the connector (live session or LBP
-  accounts present), syncs it in place when the session is live, and routes an
-  expired one to `/sync?tab=lbp`.
+  accounts present), syncs it in place when the session is live, and signs in
+  again in place when it has expired.
 - Tests: `LbpTab.test.tsx` (16 cases, including the remembered identifier).
 
 **Verification** — the LBP backend tests pass, plus the shared

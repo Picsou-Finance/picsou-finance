@@ -1,6 +1,6 @@
 # Feature: Desktop app
 
-> Last updated: 2026-12-16
+> Last updated: 2026-12-26
 
 ## Opening the unsigned desktop app (macOS Gatekeeper & Windows SmartScreen)
 
@@ -52,8 +52,9 @@ no external database process, and no bundled PostgreSQL server.
 
 1. One instance only: a second launch brings the running window forward
    (`tauri-plugin-single-instance`). The window opens at once on `desktop/ui/index.html`, a
-   calm surface in DESIGN.md's canvas colours (light or dark, as the system), painted before the
-   page so it never flashes black, except when the login item started the app with `--hidden`.
+   calm surface in the app's own canvas colours (light or dark, see
+   [The window's theme](#the-windows-theme)), painted before the page so it never flashes black,
+   except when the login item started the app with `--hidden`.
    A thin progress line appears only if the start takes longer than 0.8 s.
 2. A thread runs `supervisor::start`:
    - creates the app-data folder (`~/.local/share/com.picsou.desktop` on Linux,
@@ -125,6 +126,24 @@ no external database process, and no bundled PostgreSQL server.
   listen/unlisten, so backend pages can never call `restore_backup` and unrelated loopback ports
   have no Tauri IPC access.
 
+### The window's theme
+
+The title bar and the loading page follow the theme chosen in Settings, Appearance, not the system's
+(`desktop/src-tauri/src/theme.rs`):
+
+- `applyTheme` (`frontend/src/lib/theme.ts`) calls the `set_desktop_theme` command on every load and
+  every change, with the choice itself (`light`, `dark` or `system`), so that "system" goes on
+  following the system. A browser has no such command and an older shell refuses it: both are silent.
+- The shell gives the choice to the window (`set_theme`), which on macOS also darkens the menus and
+  the window buttons and on Windows the title bar, and writes it to `<data>/theme`, so that the next
+  launch opens in the right colours before any page has loaded.
+- On macOS the title bar is transparent (`titleBarStyle` in `tauri.conf.json`) and shows the colour
+  of the window, which is the page's own background (`--background` in `frontend/src/index.css`). A
+  test in `theme.rs` fails when the two drift apart. On Linux the desktop environment draws the bar.
+- The page then sees the window's theme in `prefers-color-scheme`, not the system's. Going back to
+  "system" therefore takes two steps: the shell frees the window, and the change this causes makes
+  the page apply its theme again (`initSystemThemeListener`).
+
 ### Windows (#591, unsigned)
 
 - CI job `desktop-windows` builds an NSIS installer (`Picsou_<version>_x64-setup.exe`) from the
@@ -182,7 +201,7 @@ no external database process, and no bundled PostgreSQL server.
   read. A temporary outage leaves the session available for another sync.
   Disconnecting or signing in again supersedes an in-flight response.
 - **Remaining Chromium sidecars** (amundi, banque-populaire, bourse-direct, caisse-epargne, corum,
-  fortuneo, lbp, tr): `fetch_runtime.py` bundles `runtime/python/` (python-build-standalone,
+  fortuneo, lbp, sg, tr): `fetch_runtime.py` bundles `runtime/python/` (python-build-standalone,
   SHA-256 checked, Tk/IDLE/pip/headers trimmed, `bin/python3` flattened) and `runtime/sidecars/`
   (`picsou_sidecar`, `bpce`, pinned packages in `site/`, and each sidecar's files listed in
   `runtime/sidecars.json`). Wheels match the bundled interpreter, so the runtime is built on its
@@ -216,7 +235,8 @@ no external database process, and no bundled PostgreSQL server.
 
 ### macOS (#591, Apple Silicon, ad-hoc signed)
 
-- CI job `desktop-macos` builds `Picsou.app` and a `.dmg` on `macos-latest` (Apple Silicon) with
+- CI job `desktop-macos` runs every night on `main`, on `release/**` branches and on a pull request
+  that changes the desktop app. It builds `Picsou.app` and a `.dmg` on `macos-latest` (Apple Silicon) with
   embedded SQLite and python-build-standalone (`fetch_runtime.py --target macos`), and uploads the
   `.dmg` as the `picsou-macos-dmg` artifact. The job starts the app with `open`, then runs the
   smoke checks: ready, a sidecar on demand, Chromium prefetched, loopback only, nothing left
@@ -297,7 +317,7 @@ every 6 h, and offers "Install Picsou x.y.z" in the tray **and** inside the main
   button. The close button leaves while the installer runs, so the banner, the only sign of it,
   cannot be hidden then. Dismissing it persists the version in
   `useAppStore` so the banner stays hidden for that version and returns only for a newer one. In
-  **Settings → System**, "Check for updates" runs `check_desktop_update` (instead of the Docker
+  **Settings → Workspace & System**, "Check for updates" runs `check_desktop_update` (instead of the Docker
   backend instance-status check) and shows either "Up to date" or the available version with an
   Install button.
 - The tray entry and in-window Install buttons share the same serialized state (`UpdateState`), so
@@ -337,10 +357,33 @@ every 6 h, and offers "Install Picsou x.y.z" in the tray **and** inside the main
 - Each step goes to `logs/update.log` in the data folder; a release build has no console.
 - The new version's first start copies the data before migrating it (#588), as for any update.
 - A prerelease is attached like any release, but `releases/latest` skips prereleases, so
-  installed apps do not get it.
+  installed apps do not get it. The one named `nightly` is the exception below.
 - To attach to a release published before the key was set, run the workflow by hand
   (Actions, "Desktop release", "Run workflow") with its tag. Only a tag that contains this
   workflow works: an older one has neither the release scripts nor the updater.
+
+#### Nightly channel
+
+**Settings → Workspace & System → Nightly versions** adds the nightlies to the updates of this computer
+([why it works this way](../decisions/2026-12-23-stable-and-nightly-channels.md)).
+
+- **Publishing.** Actions > **Publish nightly** calls `desktop-release.yml` with the commit whose images it
+  just named `nightly`. The job moves the `nightly` tag, uploads the installers to the prerelease of that name,
+  then its `latest.json`, then deletes the previous installers. The version-less copies give fixed links, such
+  as `releases/download/nightly/Picsou-macOS-arm64.dmg`.
+- **Version.** `desktop_release.py nightly-version` turns the last release and the date of the commit into
+  `1.3.17-nightly.202612231016`: newer than `1.3.16`, older than `1.3.17`.
+- **Checking.** `desktop_release.py config` writes the address of the nightly `latest.json` under `plugins.picsou`,
+  never among the updater's own `endpoints`: the plugin falls back from one to the next, so a failed check of
+  the releases would offer a nightly to everyone. On the nightly channel, `update.rs` checks both and keeps the
+  newer version. It reports a failed check only when the other feed has nothing to offer.
+- **Choice.** `update-channel` in the data folder holds `nightly` or `stable`. Without it, an app installed from
+  a nightly follows the nightlies, and writes the file so that the next release does not take it off them.
+- **Leaving.** The switch never installs an older version, which could not open the data. The app stays on its
+  nightly until the next release, which replaces it like any update. The copy taken before each update (#588)
+  is the only way back sooner, and only the last two are kept.
+
+#### Signing key
 
 One-time setup by a maintainer. The job is skipped until the variable exists.
 
@@ -432,7 +475,8 @@ SmartScreen still warns on the first install (see Windows above).
   backend environment (loopback, `DATABASE_URL=sqlite://...`,
   data paths, legacy `postgres/` detection), secret generated once and `0600`, port reuse,
   quitting during startup, pre-upgrade SQLite + `secrets/` backups (`0600`/`0700`, two kept),
-  downgrade guard, migration failure classification, the main-window navigation guard, runtime
+  downgrade guard, migration failure classification, the window's theme kept between launches and
+  in the page's colours, the main-window navigation guard, runtime
   port-scoped IPC capabilities, splash CSP, the WebView navigation scheme filter and
   main-frame host allowlists, the external link filter, and the shell texts in four languages.
 - `backend-rs`: `sqlite_foundation` and `desktop_mode` integration tests cover SQLite schema

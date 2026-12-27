@@ -1,3 +1,5 @@
+import { setDesktopTheme } from '@/features/desktop/window-theme'
+
 export type Theme = 'light' | 'dark' | 'system'
 
 export function getStoredTheme(): Theme {
@@ -14,6 +16,7 @@ export function applyTheme(theme: Theme) {
   // writes it before the first paint.
   root.dataset.theme = dark ? 'dark' : 'light'
   localStorage.setItem('theme', theme)
+  setDesktopTheme(theme)
 }
 
 export function initSystemThemeListener() {

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
+import { remoteViewport } from '@/components/sync/remote-browser-viewport'
 import { revolutApi } from '@/features/sync/api'
 import { useStartRevolutSync, useSyncProgress } from '@/features/sync/hooks'
 import { syncKeys } from '@/features/sync/keys'
@@ -60,10 +61,10 @@ export function useRevolutDiscovery({ onStart, onFinished }: RevolutDiscoveryOpt
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the running dep is the trigger; the rest is read on purpose
   }, [progress.data?.running, isSyncing])
 
-  function startDiscovery(body: { phoneNumber?: string; passcode?: string }) {
+  function startDiscovery() {
     setErrorMsg(null)
     onStart()
-    startSync.mutate(body, {
+    startSync.mutate(undefined, {
       onSuccess: () => setIsSyncing(true),
       // The job never started. One that did reports its own failure above, with its phase.
       onError: (err: unknown) => setErrorMsg(formatApiError(err, t), extractTypedErrorCode(err), 'initiate'),
@@ -135,6 +136,8 @@ export function useRevolutWebview({ onStart, onSyncing, onError }: RevolutWebvie
   const queryClient = useQueryClient()
   const [webviewState, setWebviewState] = useState<RevolutWebviewState>('IDLE')
   const [processId, setProcessId] = useState<string | null>(null)
+  // True when the login runs in the sidecar's browser, which the tab shows over a WebSocket.
+  const [remoteView, setRemoteView] = useState(false)
   const startingRef = useRef(false)
 
   useEffect(() => {
@@ -200,7 +203,7 @@ export function useRevolutWebview({ onStart, onSyncing, onError }: RevolutWebvie
     onStart?.()
     setWebviewState('STARTING')
     try {
-      const result = await revolutApi.startWebview()
+      const result = await revolutApi.startWebview(remoteViewport())
       if (!result.processId) {
         setWebviewState('IDLE')
         void queryClient.invalidateQueries({ queryKey: syncKeys.revolut() })
@@ -208,6 +211,7 @@ export function useRevolutWebview({ onStart, onSyncing, onError }: RevolutWebvie
         return
       }
       setProcessId(result.processId)
+      setRemoteView(result.remoteView === true)
       setWebviewState('WAITING')
     } catch (err) {
       setWebviewState('IDLE')
@@ -233,6 +237,8 @@ export function useRevolutWebview({ onStart, onSyncing, onError }: RevolutWebvie
     webviewState,
     webviewInProgress: webviewState === 'WAITING' || webviewState === 'FETCHING',
     webviewStarting: webviewState === 'STARTING',
+    webviewProcessId: processId,
+    webviewRemoteView: remoteView,
     startWebview,
     cancelWebview,
   }

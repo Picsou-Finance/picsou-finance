@@ -1,6 +1,6 @@
 # Feature: SSO login (OIDC), alongside passwords
 
-> Last updated: 2026-12-17
+> Last updated: 2026-12-26
 
 ## Context
 
@@ -173,8 +173,8 @@ Active only when SSO is enabled and `SSO_ADMIN_GROUP` is set (`SsoProperties.adm
 
 ### Configuration
 
-All values come from environment variables, mapped in `application.yml` under `app.sso.*`.
-`SsoProperties` never fails startup: an invalid value logs an ERROR and leaves SSO off.
+All values come from environment variables, read in `backend-rs/src/config.rs`.
+They never fail startup: an invalid value logs an ERROR and leaves SSO off.
 
 | Variable | Default | Meaning |
 |----------|---------|---------|
@@ -282,6 +282,11 @@ Frontend (`frontend/src/`):
 - **`SSO_ISSUER_URI` must equal the discovery document's `issuer` exactly.** Spring validates the
   discovered issuer against the configured one, and the ID token's `iss` is what links store. A
   mismatch makes discovery fail, and starts answer `IDP_UNAVAILABLE`.
+- **A request to the IdP that fails is logged with its causes** (`request_error`: refused connection, TLS
+  alert, answer cut halfway...), not only « error sending request » (#1256). An answer that is not the
+  expected JSON is logged without its cause, which would quote it. The backend trusts the
+  public certificate authorities built into the binary: an IdP behind a private CA fails with
+  `UnknownIssuer`.
 - **Password sign-ins do not sync roles.** A linked admin removed from the group keeps `ADMIN`
   while they sign in with their password. Turn password login off for admins whose rights must
   follow the group. Removing a person at the IdP does not remove their Picsou password either.
@@ -314,7 +319,8 @@ Frontend (`frontend/src/`):
   [ADR](../decisions/2026-11-04-sso-login-alongside-passwords.md#how-app-sessions-stay-bounded).
 - **Authorization Server tokens never become web cookies while SSO is on.** Refresh and the
   username change refuse to mint cookies from them, so an app token cannot outlive the window
-  through the web session.
+  through the web session. With or without SSO, `/oauth2/authorize` does not accept one as the
+  `access_token` cookie either: an app token cannot obtain the next one.
 - **`link` does not count as a sign-in.** A freshly linked identity has no `last_login_at`, so
   "turn off password login" stays disabled until it has signed in once.
 - **Back from the IdP restores the page from the bfcache.** Every "redirecting" state (login
@@ -325,30 +331,14 @@ Frontend (`frontend/src/`):
 
 ## Tests
 
-Backend (`mvn test`):
-
-- Unit: `SsoPropertiesTest`, `SsoClientRegistrationRepositoryTest`, `SsoStartGuardFilterTest`,
-  `SsoAuthorizationRequestResolverTest`, `SsoAuthorizationRequestRepositoryTest`,
-  `SsoAuthenticationSuccessHandlerTest`, `SafeRedirectTest`, `GroupsClaimParserTest`,
-  `SsoRoleSyncServiceTest`, `SsoAccountServiceTest`, `SsoIntentTest`, `SessionIssuerTest`,
-  `ReAuthServiceTest`, `SignInMethodsServiceTest`, `SignInMethodsControllerTest`,
-  `AdminIdentityControllerTest`, `ActivationServiceTest`, `UsernameDeriverTest`,
-  `LinkedIdentitiesExporterTest`, plus SSO cases in `AuthControllerTest`, `JwtUtilTest`,
-  `PersistentTokenAuthFilterTest`, `CookieBridgeAuthenticationFilterTest`,
-  `CrossSiteCookieRequestMatcherTest`, `SetupServiceTest`, `DataSeederTest`.
-- Slice: `config/ssoslice/SsoSecurityConfigTest` (the chain exists only when SSO is configured,
-  routing, GET and cross-site refusals, allow-listed origins, `GET /api/auth/sso` public).
-- Integration: `SsoLoginIntegrationTest`, a Testcontainers `@SpringBootTest` against the in-process
-  `FakeOidcProvider` (discovery, JWKS, authorize, token with PKCE check, userinfo). Twenty ordered
-  scenarios: first admin, refusals, no auto-link by email, provisioning, demotion and the last
-  admin, PKCE and nonce, Remember Me, the window, re-authentication, activation, POST-only
-  handshake, discarded IdP tokens, log sanitizing, public app clients receiving no refresh
-  token (scenario 15), and a password-reset link that cannot take over an activated account
-  (scenario 16), then one rejected callback for each invalid ID token the
-  provider can issue: bad signature, wrong audience, wrong issuer, expired (scenarios 17-20).
-- **CI skip guard.** The integration test self-skips without Docker, which a green build would
-  hide. CI runs with `PICSOU_REQUIRE_DOCKER_TESTS=true` and its "Require the SSO login integration
-  tests" step greps the Surefire report for `Tests run: 20, Failures: 0, Errors: 0, Skipped: 0`.
+Backend (`make integration-backend TEST=sso`): `backend-rs/tests/integration/identity/sso.rs` drives
+the whole chain against the in-process provider of `fake_idp.rs` (discovery, JWKS, authorize, token
+with PKCE check, userinfo). It covers the first admin, the refusals, no automatic link by e-mail,
+provisioning, demotion and the last admin, PKCE and nonce, Remember Me, the window,
+re-authentication, activation, the POST-only handshake, discarded provider tokens, line breaks in
+a subject, app clients that receive no refresh token, a password reset link that cannot take over an activated
+account, one rejected callback for each invalid ID token (signature, audience, issuer, expiry), and
+an unreachable provider. It needs no Docker, so nothing skips it.
 
 Frontend (`bunx vitest run`): `features/sso/{start,errors}.test.ts`, `lib/sso-revalidate.test.ts`,
 `lib/safe-redirect.test.ts`, `lib/api-client.test.ts`, `features/auth/{guards,hooks}.test.*`,

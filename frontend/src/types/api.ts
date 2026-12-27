@@ -992,6 +992,8 @@ export interface SecurityInsight {
   ticker: string
   assetType: AssetType
   composition: EtfComposition | null
+  /** The instrument whose price the line follows, when this insight is that instrument's. */
+  followed?: string
 }
 
 /**
@@ -1102,6 +1104,8 @@ export type TrSessionStatus = SidecarSessionStatusOf<
   {
     /** Phone stored with the session (e.g. `+33 * ** ** ** 78`), `null` when none: reconnect needs it. */
     maskedPhone: string | null
+    /** When the login that stored this session ended, `null` without a session. A sync never moves it. */
+    connectedAt: string | null
   }
 >
 
@@ -1117,6 +1121,8 @@ export interface TrAuthInitResponse {
   flow: TrAuthFlow
   /** How long the member has to confirm in the app. */
   countdownInSeconds: number
+  /** On the clock of the status's `connectedAt`. */
+  startedAt: string
 }
 
 /**
@@ -1217,15 +1223,18 @@ interface SessionExpiry {
 
 export interface RevolutSessionStatus {
   connected: boolean
-  remembered: boolean
   lastSyncedAt: string | null
-  /** Present and true on Picsou Desktop where native OS WebView login is available. */
+  /** Present and true when an interactive login is available: the Desktop WebView or the remote browser. */
   webviewLoginSupported?: boolean
+  /** True in Docker/server remote-browser mode: no quick sync, every sync is a new interactive login. */
+  remoteLogin?: boolean
 }
 
 export interface RevolutWebviewStartResponse {
   processId: string
   status: 'WAITING_LOGIN'
+  /** True when the login runs in a remote browser to show in the tab (Docker), absent on Desktop. */
+  remoteView?: boolean
 }
 
 export interface RevolutWebviewStatusResponse {
@@ -1240,9 +1249,9 @@ export interface RevolutWebviewCancelResponse {
 
 /** An account the last BoursoBank sync listed but did not import or refresh (#632). */
 export interface BoursoSkippedAccount {
-  kind: 'PER_UNREADABLE' | 'THIRD_PARTY'
+  kind: 'PER_UNREADABLE' | 'ACCOUNT_UNREADABLE' | 'THIRD_PARTY'
   reason: string
-  /** The member's own account a skipped PER keeps stale; `null` when it is not in Picsou. */
+  /** The member's own account an unreadable one keeps stale; `null` when it is not in Picsou. */
   accountName: string | null
   lastSyncedAt: string | null
 }
@@ -1639,6 +1648,9 @@ export type CmesErrorCode =
 /** `mfaType` is `APP_PUSH` for a mobile confirmation, `SMS` for a code to type. */
 export type CmesAuthInitResponse = SidecarAuthInitResponse<'APP_PUSH' | 'SMS'>
 
+/** The saver's site a CMES login is for: CIC Épargne Salariale runs the same platform on its own host. */
+export type CmesBank = 'CREDIT_MUTUEL' | 'CIC'
+
 interface CicReconnect {
   /** Credentials from the last login are stored, so a reconnect needs no typing. */
   canReconnect: boolean
@@ -2004,6 +2016,7 @@ export interface RulePreviewTransaction {
   date: string
   label: string
   amount: number
+  nativeCurrency: string
   currentCategoryName: string | null
 }
 
@@ -2468,6 +2481,23 @@ export interface CrowdfundingLoan {
   overdueCount?: number
   nextDueOn?: string
   lastSyncedAt: string
+  /**
+   * A loan entered by hand, still running: the interest accrued since its last paid instalment,
+   * up to today. Shown on its page only, never part of the account's value.
+   */
+  accruedInterestEur?: number
+}
+
+/** A loan entered by hand in a crowdfunding account no connector imports into. */
+export interface ManualLoanRequest {
+  name: string
+  investedEur: number
+  ratePercent: number
+  startOn: string
+  maturityOn: string
+  /** At maturity; a monthly instalment of capital and interest; or monthly interest, the capital at maturity. */
+  repayment: 'BULLET' | 'MONTHLY' | 'MONTHLY_INTEREST'
+  bonusEur?: number | null
 }
 
 /** One instalment of a loan's schedule, paid or scheduled. Amounts are gross. */
@@ -2517,6 +2547,14 @@ export interface LoanRepaymentMonth {
 }
 
 // --- Realized P&L (closed positions) ---
+
+/** A line without a price over days the account's history would otherwise have drawn. */
+export interface HistoryGap {
+  ticker: string
+  name?: string
+  from: string
+  to: string
+}
 
 export interface RealizedLot {
   ticker: string
@@ -2768,6 +2806,10 @@ export interface HoldingClassificationView {
   countryKey: string | null
   inferredSectorKey: string | null
   inferredCountryKey: string | null
+  /** The instrument whose price the line follows, when the inferred sector comes from its profile. */
+  inferredSectorFrom?: string | null
+  /** The same for the inferred country. */
+  inferredCountryFrom?: string | null
   profileLooked: boolean
 }
 

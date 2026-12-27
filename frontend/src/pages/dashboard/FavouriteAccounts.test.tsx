@@ -9,7 +9,7 @@ const hooks = vi.hoisted(() => ({
   usePnl: vi.fn(),
 }))
 
-vi.mock('@/features/accounts/hooks', () => ({ useAccounts: hooks.useAccounts }))
+vi.mock('@/features/accounts/hooks', () => ({ useAccounts: hooks.useAccounts, useInstitutionLogoUrl: () => () => null }))
 vi.mock('@/features/dashboard/hooks', () => ({ usePnl: hooks.usePnl }))
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key === 'goals.noData' ? '—' : key }),
@@ -70,6 +70,19 @@ describe('FavouriteAccounts', () => {
     hooks.useAccounts.mockReturnValue({ data: [account(1, 'Checking'), account(2, 'Savings')] })
     const { container } = renderFavourites()
     expect(container).toBeEmptyDOMElement()
+  })
+
+  it('shows whose bank each account is by its logo, and the kind of account when it has none', () => {
+    hooks.useAccounts.mockReturnValue({
+      data: [
+        account(1, 'Compte courant', { dashboardPinned: true, provider: 'Revolut' }),
+        account(2, 'Livret', { dashboardPinned: true, type: 'SAVINGS' }),
+      ],
+    })
+    const { container } = renderFavourites()
+
+    expect([...container.querySelectorAll('img')].map((img) => img.getAttribute('src'))).toEqual(['/providers/revolut.svg'])
+    expect(container.querySelector('[data-account-mark="SAVINGS"]')).toBeInTheDocument()
   })
 
   it('shows one card per pinned visible account using live EUR valuation', () => {

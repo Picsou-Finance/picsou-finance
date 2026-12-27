@@ -161,7 +161,7 @@ sync, and sold lines stay visible.
   (those leave 1 to 2% unexplained a year on a real account). A summary covering several days
   (the section without "Breakout by Day") gives one figure for the whole range and is left out,
   with a warning: the history then values the securities only. Days drawn before their cash was
-  stored (a history imported before V175, or one whose query gained "Breakout by Day" later,
+  stored (a history imported before the day-by-day cash was stored, or one whose query gained "Breakout by Day" later,
   reconnected or not) get it once days of cash are stored, the last one later than the last fetch
   from the opening (`ibkr_trade_history.cash_asked_through`), the proof the query breaks it out by
   day now (one day is no proof: without the option, a one-day window still gives one summary row).
@@ -178,7 +178,8 @@ sync, and sold lines stay visible.
   V169, or covered a single business day, is asked and drawn once more for nothing, as the stored
   rows do not say whether its cash reaches its opening. A first import draws its days with the cash
   it stores. An account without `dateOpened` cannot be asked again (a warning says so, at each
-  sync). A day without any security priced is not drawn, cash or not.
+  sync). A day a held security has no price is not drawn, cash or not; one when everything
+  is sold is worth its cash.
 - **Date format.** Keep the Flex Query's default `yyyyMMdd` (or `yyyy-MM-dd`); the day-first
   and month-first formats are ambiguous and the trade is skipped.
 - **Validated against a live account (2026-12-03),** on a copy of a real database: three and a
@@ -251,7 +252,7 @@ See the [ADR](../decisions/2026-07-19-ibkr-flex-web-service.md) for the full API
   1012 ("Token has expired.") and a revoked or unknown one with 1015 ("Token is invalid.").
   Both fail the sync with the `SESSION_EXPIRED` code the other connectors use for a session
   only a new login clears, and flip the connection to `REAUTH_REQUIRED`: the member-wide sync
-  reports `NeedsReauth`, the Sync All row says to reconnect and opens the IBKR tab, and the tab
+  reports `NeedsReauth`, the Sync All row asks to reconnect, and the panel, there or on the IBKR tab,
   shows "Token refused" with the form to paste a new token and query id
   (`/api/ibkr/connect` sets the status back to `CONNECTED`). The panel blocks token replacement
   and removal while either request is pending, even if the member closes the confirmation

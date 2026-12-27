@@ -1,6 +1,6 @@
 # Feature: Natixis Interépargne sync
 
-> Last updated: 2026-12-15
+> Last updated: 2026-12-26
 
 ## Context
 
@@ -179,13 +179,16 @@ spending. The rows stay visible on the account page and in exports.
   old accounts close.
 - **A plan at 0 €** (an empty PERCO) is still listed and gets an account at 0. A
   plan Natixis stops listing is closed at zero, as with CMES, whatever provider label
-  the member gave it, unless they converted it to a manual account. That holds only
-  while Natixis no longer lists the plan: a listed plan is synced again and its
-  account stops being manual.
+  the member gave it. An account the member converted to an SCPI or a peer loan is left
+  alone, listed or not: its balance, funds and operations stay as they set them. A manual one of
+  another type is not closed, but synced again while Natixis lists its plan.
 - **A login slot is reserved before Natixis sends the code.** A full pending store
   (16 attempts) refuses the login before any code goes out. `POST /cancel
   {processId}` frees an abandoned attempt at once; the backend calls it when a
-  member disconnects during the second factor.
+  member disconnects during the second factor. Cancelling while a code is being
+  checked ends the attempt too: a wrong code then answers `AUTH_ATTEMPT_EXPIRED`
+  instead of keeping it open. An attempt gone by the time its code was sent answers
+  the same, not a `processId` nothing can complete.
 - **A mistyped code keeps the login attempt open:** the saver retries with the same
   `processId` until the 10-minute TTL runs out.
 - **A missing fund detail** only leaves the line's `fundCode` empty and never blocks
@@ -261,7 +264,7 @@ spending. The rows stay visible on the account page and in exports.
 - **Disconnecting during the second factor** cancels the login on the sidecar (`/cancel`,
   best effort, 10 s). When this happens through an account deletion, the call runs inside
   that deletion's transaction.
-- **Dev port: 8015** (`application-dev.yml`).
+- **Dev port: 8016** (`backend-rs/src/sidecars.tsv`), used only with `APP_NATIVE_SIDECARS=false`.
 - **In-process Rust sidecar (`backend-rs/src/native_sidecars/natixis/mod.rs`):** used by the
   desktop app (and when `APP_NATIVE_SIDECARS=true`). When the profile check answers `403`
   `WEBAUTHN_REGISTRATION_REQUIRED`, it puts off the passkey registration

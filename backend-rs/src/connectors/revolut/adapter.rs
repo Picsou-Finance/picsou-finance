@@ -1,6 +1,6 @@
-//! RevolutAdapter: the revolut-auth sidecar's `POST /sync`, which reuses a live per-member browser
-//! profile or logs in with a mobile push approval before harvesting, and the best-effort poll of
-//! its `GET /progress/{member}` while that call blocks. This sidecar answers bare statuses, not the
+//! RevolutAdapter: the revolut-auth sidecar's `POST /sync`, which hands over the snapshot the
+//! member's interactive login harvested, and the best-effort poll of its `GET /progress/{member}`
+//! while that call blocks. This sidecar answers bare statuses, not the
 //! `detail` code contract, so it is called through SidecarHttp directly.
 
 use std::str::FromStr;
@@ -86,6 +86,15 @@ impl RevolutAccountData {
 /// Stops the progress poll when the sync call ends, whichever way it ends.
 struct Poller(tokio::task::JoinHandle<()>);
 
+impl Poller {
+    /// Cancels the poll task and waits for it to stop so no in-flight tick can write an older
+    /// phase after the final read or into a later job.
+    async fn stop(&mut self) {
+        self.0.abort();
+        let _ = (&mut self.0).await;
+    }
+}
+
 impl Drop for Poller {
     fn drop(&mut self) {
         self.0.abort();
@@ -104,32 +113,21 @@ fn unexpected(message: impl Into<String>) -> JobError {
     JobError::App(AppError::Internal(message.into()))
 }
 
-/// Harvests the member's wallets, pockets and vaults. With `allow_login` false the sidecar may
-/// reuse a live profile but must not start a login waiting for mobile approval.
-pub async fn sync(
-    state: &AppState,
-    phone_number: &str,
-    passcode: &str,
-    member_id: i64,
-    allow_login: bool,
-) -> Result<Vec<RevolutAccountData>, JobError> {
+/// Fetches the wallets, pockets and vaults the member's interactive login harvested.
+pub async fn sync(state: &AppState, member_id: i64) -> Result<Vec<RevolutAccountData>, JobError> {
     tracing::info!("Requesting Revolut sync via revolut-auth sidecar for member {member_id}");
     let http = SidecarHttp::new(state, SERVICE, "Revolut");
-    let poller = Poller(tokio::spawn(poll_progress(
+    let mut poller = Poller(tokio::spawn(poll_progress(
         state.clone(),
         http.clone(),
         member_id,
     )));
-    let body = json!({
-        "phoneNumber": phone_number,
-        "passcode": passcode,
-        "memberId": member_id.to_string(),
-        "allowLogin": allow_login,
-    });
-    let response = match http
+    let body = json!({ "memberId": member_id.to_string() });
+    let result = http
         .send(Method::POST, "/sync", Some(&body), SYNC_TIMEOUT)
-        .await
-    {
+        .await;
+    poller.stop().await;
+    let response = match result {
         Ok(response) => response,
         Err(CallError::Unauthorized(error)) => return Err(JobError::Sync(error)),
         Err(CallError::Timeout) => return Err(sync_error("REVOLUT_TIMEOUT")),
@@ -139,7 +137,6 @@ pub async fn sync(
         }
     };
     if !response.is_success() {
-        drop(poller);
         // The last poll can be two seconds old, or never have run: the phase the job stopped at
         // names the failed step in a problem report. A 409 is another job's, and so is its phase.
         if response.status != StatusCode::CONFLICT {
@@ -217,7 +214,7 @@ async fn poll_progress(state: AppState, http: SidecarHttp, member_id: i64) {
 }
 
 /// Reads the sidecar's phase once into the member's progress; a failed read is skipped, and a
-/// member with no job registered (the scheduler's resync) ignores it.
+/// member with no job registered ignores it.
 async fn forward_progress(state: &AppState, http: &SidecarHttp, member_id: i64) {
     let path = format!("/progress/{member_id}");
     let Ok(response) = http

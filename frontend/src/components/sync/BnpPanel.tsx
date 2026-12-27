@@ -8,8 +8,8 @@ import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/Segme
 import { Text } from "@astryxdesign/core/Text"
 import { Token } from "@astryxdesign/core/Token"
 import {
-  ConnectorField, ConnectorNote, ConnectorSection, ConnectorSessionActions, ConnectorStatus, ConnectorSubmit,
-  ConnectorWaiting,
+  ConnectorField, ConnectorNote, ConnectorSection, ConnectorSessionActions, ConnectorSignInCancel, ConnectorStatus,
+  ConnectorSubmit, ConnectorWaiting,
 } from "./ConnectorControls"
 import { ConnectorKeypad } from "./ConnectorKeypad"
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog"
@@ -21,9 +21,10 @@ import {
   useProviderStatus,
   useProviderSync,
 } from "@/features/sync/hooks"
+import { isNewSession, useSignInAgain } from "@/features/sync/sign-in-again"
 import { extractTypedErrorCode } from "@/lib/connector-report"
 import { useSidecarErrors, formatCountdown, isLostRequest } from "@/features/sync/sidecar-errors"
-import type { BnpBrand } from "@/types/api"
+import type { BnpBrand, BnpSessionStatus } from "@/types/api"
 
 /**
  * BNP Paribas and Hello bank! share one connector (one session per member, the brand picks
@@ -115,6 +116,7 @@ export function BnpPanel({ onConnected }: BnpPanelProps = {}) {
   const notifyConnectedOnSuccess = useRef(false)
   const firstSyncStarted = useRef(false)
   const authAttempt = useRef(0)
+  const sessionBefore = useRef<BnpSessionStatus | undefined>(undefined)
 
   const status = useProviderStatus("bnp")
   const complete = useProviderComplete("bnp")
@@ -123,11 +125,13 @@ export function BnpPanel({ onConnected }: BnpPanelProps = {}) {
   const { mutate: completeMutate } = complete
   const { mutate: syncMutate } = sync
   const { refetch: refetchStatus } = status
+  const signIn = useSignInAgain(status.data?.isActive === true)
+  const { connected, close: showSession, done: signedIn } = signIn
 
   const {
     error, setError, setLocalError, messageForCode, formatSyncError, formatError,
     statusError, visibleError, visibleErrorCode, visibleErrorStep, canReportError,
-  } = useSidecarErrors("sync.bnp", status)
+  } = useSidecarErrors("sync.bnp", status, signIn.signingIn)
 
   const startFirstSync = useCallback(() => {
     if (firstSyncStarted.current) return
@@ -138,12 +142,16 @@ export function BnpPanel({ onConnected }: BnpPanelProps = {}) {
     setCode("")
     setCodeProcessId(null)
     setConfirmingDisconnect(false)
+    showSession()
     void refetchStatus()
     // Armed before the call: a manual retry after a failed first import must still tell the
     // caller "connected" once it succeeds.
     notifyConnectedOnSuccess.current = true
-    syncMutate(undefined, { onError: (value) => setError(formatSyncError(value), extractTypedErrorCode(value), "sync") })
-  }, [formatSyncError, refetchStatus, setError, syncMutate])
+    syncMutate(undefined, {
+      onSuccess: signedIn,
+      onError: (value) => setError(formatSyncError(value), extractTypedErrorCode(value), "sync"),
+    })
+  }, [formatSyncError, refetchStatus, setError, showSession, signedIn, syncMutate])
 
   useEffect(() => {
     if (lostCompletionAt === null) return
@@ -162,7 +170,7 @@ export function BnpPanel({ onConnected }: BnpPanelProps = {}) {
         .then((data) => {
           if (cancelled || attempt !== authAttempt.current) return
           if (Date.now() - readStartedAt >= LOST_COMPLETION_READ_TIMEOUT_MS) return
-          if (!data?.isActive) return
+          if (!data || !isNewSession(sessionBefore.current, data)) return
           cancelled = true
           clearInterval(timer)
           setError(null)
@@ -178,7 +186,6 @@ export function BnpPanel({ onConnected }: BnpPanelProps = {}) {
     }
   }, [lostCompletionAt, setError, startFirstSync, t])
 
-  const connected = status.data?.isActive === true
   if (confirmingDisconnect && !connected && !logout.isPending) {
     setConfirmingDisconnect(false)
   }
@@ -212,6 +219,7 @@ export function BnpPanel({ onConnected }: BnpPanelProps = {}) {
             firstSyncStarted.current = true
             notifyConnectedOnSuccess.current = true
             void refetchStatus()
+            signedIn()
           } else if (res.status === "CANCELLED") {
             cancelled = true
             clearInterval(timer)
@@ -242,7 +250,7 @@ export function BnpPanel({ onConnected }: BnpPanelProps = {}) {
       cancelled = true
       clearInterval(timer)
     }
-  }, [authState, formatError, messageForCode, refetchStatus, setError, t, webviewProcessId])
+  }, [authState, formatError, messageForCode, refetchStatus, setError, signedIn, t, webviewProcessId])
 
   // A login that finished while the panel was unmounted still needs its first sync queued:
   // the stored session holds no accounts until then. Decided only from a settled, fresh
@@ -311,6 +319,7 @@ export function BnpPanel({ onConnected }: BnpPanelProps = {}) {
 
   const awaitApproval = (processId: string) => {
     // One completion call: only session status may be polled if its answer is lost.
+    sessionBefore.current = status.data
     completeMutate(
       { processId },
       {
@@ -526,7 +535,14 @@ export function BnpPanel({ onConnected }: BnpPanelProps = {}) {
 
   return (
     <div className="flex flex-col gap-6">
-      <ConnectorStatus connected={connected} activeLabel={t("sync.bnp.sessionActive")} scope={t("sync.bnp.scope")}>
+      <ConnectorStatus
+        connected={connected}
+        activeLabel={t("sync.bnp.sessionActive")}
+        scope={t("sync.bnp.scope")}
+        // Real accounts were read at BNP Paribas only. The status does not name the brand of an open
+        // session, so the note stays with the sign-in form.
+        unverified={showForm && brand === "hellobank"}
+      >
         {isSyncing && (
           <ConnectorNote>{syncStatus === "QUEUED" ? t("sync.bnp.queued") : t("sync.bnp.syncing")}</ConnectorNote>
         )}
@@ -557,6 +573,11 @@ export function BnpPanel({ onConnected }: BnpPanelProps = {}) {
                 onError: (value) => setError(formatSyncError(value), extractTypedErrorCode(value), "sync"),
               })
             }}
+            onSignInAgain={visibleError && !statusError ? () => {
+              setError(null)
+              setAuthState("IDLE")
+              signIn.start()
+            } : undefined}
             onDisconnect={() => setConfirmingDisconnect(true)}
           />
 
@@ -691,6 +712,12 @@ export function BnpPanel({ onConnected }: BnpPanelProps = {}) {
           />
         </form>
       )}
+
+      {signIn.cancel && showForm && !pending && <ConnectorSignInCancel onCancel={() => {
+        setError(null)
+        setAuthState("IDLE")
+        signIn.close()
+      }} />}
 
       <ConfirmDialog
         open={confirmingDisconnect}

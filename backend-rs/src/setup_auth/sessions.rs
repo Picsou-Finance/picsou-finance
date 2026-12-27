@@ -8,10 +8,10 @@ use serde::Serialize;
 use serde_with::skip_serializing_none;
 
 use crate::AppState;
-use crate::auth::cookies;
-use crate::auth::{Auth, persistent};
+use crate::auth::{AppUser, Auth, persistent};
 use crate::error::AppResult;
 use crate::http::json::Path;
+use crate::setup_auth::auth::{SessionBinding, session_binding};
 
 #[skip_serializing_none]
 #[derive(Serialize)]
@@ -27,16 +27,19 @@ struct SessionResponse {
     current: bool,
 }
 
+/// This browser's own remember-me session, known from its refresh token when the persistent
+/// cookie is gone.
 async fn current_session(
     state: &AppState,
     headers: &HeaderMap,
-    user_id: i64,
+    user: &AppUser,
 ) -> AppResult<Option<persistent::PersistentSession>> {
-    match cookies::read(headers, cookies::PERSISTENT).filter(|c| !c.trim().is_empty()) {
-        Some(cookie) => Ok(persistent::find_verified_active(state, &cookie)
-            .await?
-            .filter(|s| s.user_id == user_id)),
-        None => Ok(None),
+    match session_binding(state, headers, user).await? {
+        SessionBinding::Bound {
+            series: Some(series),
+            ..
+        } => Ok(persistent::find_by_series(&state.db, series).await?),
+        _ => Ok(None),
     }
 }
 
@@ -45,7 +48,7 @@ pub async fn list(
     auth: Auth,
     headers: HeaderMap,
 ) -> AppResult<Response> {
-    let current = current_session(&state, &headers, auth.user.id)
+    let current = current_session(&state, &headers, &auth.user)
         .await?
         .map(|s| s.series_id);
     let sessions = persistent::list_active_for_user(&state.db, auth.user.id).await?;
@@ -83,7 +86,7 @@ pub async fn revoke_all_except_current(
     auth: Auth,
     headers: HeaderMap,
 ) -> AppResult<Response> {
-    match current_session(&state, &headers, auth.user.id).await? {
+    match current_session(&state, &headers, &auth.user).await? {
         Some(session) => {
             persistent::revoke_all_for_user_except(&state, auth.user.id, session.id).await?
         }

@@ -4,7 +4,7 @@ import { useQuery, useQueries, useMutation, useQueryClient } from '@tanstack/rea
 import type { QueryKey } from '@tanstack/react-query'
 import { useInvalidatingMutation } from '@/hooks/use-invalidating-mutation'
 import { accountsApi, realEstateApi, type PriceLine } from './api'
-import type { AccountRequest, Account, CrowdfundingLoan, DebtRequest, HoldingResponse, OwnershipRequest, RealEstateMetadataRequest, ScpiPositionRequest, ScpiProvider, TransactionImportRequest, TransactionRequest } from '@/types/api'
+import type { AccountRequest, Account, CrowdfundingLoan, CrowdfundingLoanDetail, DebtRequest, ManualLoanRequest, HoldingResponse, OwnershipRequest, RealEstateMetadataRequest, ScpiPositionRequest, ScpiProvider, TransactionImportRequest, TransactionRequest } from '@/types/api'
 import { euroFundLabelKey, hasSyncedEuroFund } from './euro-fund'
 import { HOLDING_ACCOUNT_TYPES, QUERY_STALE_TIMES } from '@/lib/constants'
 
@@ -832,6 +832,43 @@ export function useCrowdfundingLoan(accountId: number, loanId: number | null) {
   })
 }
 
+/**
+ * The writes on a crowdfunding account's loans entered by hand. Each refreshes the account's loans,
+ * their coming instalments and repayments, all under `['accounts', accountId]`.
+ */
+export function useManualLoanMutations(accountId: number) {
+  const queryClient = useQueryClient()
+  const invalidates = [['accounts', accountId]]
+  // The answer is the loan as saved: the sheet shows it at once, before the refetch (which may fail).
+  const adopt = (detail: CrowdfundingLoanDetail, loanId: number) =>
+    queryClient.setQueryData(['accounts', accountId, 'loans', loanId], detail)
+  return {
+    create: useInvalidatingMutation({
+      mutationFn: (data: ManualLoanRequest) => accountsApi.createManualLoan(accountId, data),
+      invalidates,
+    }),
+    update: useInvalidatingMutation({
+      mutationFn: ({ loanId, data }: { loanId: number; data: ManualLoanRequest }) =>
+        accountsApi.updateManualLoan(accountId, loanId, data),
+      onSuccess: (detail, { loanId }) => adopt(detail, loanId),
+      invalidates,
+      awaitRefresh: true,
+    }),
+    remove: useInvalidatingMutation({
+      mutationFn: (loanId: number) => accountsApi.deleteManualLoan(accountId, loanId),
+      invalidates,
+    }),
+    // Pending until the loan has refetched: a second press never toggles what is already toggled.
+    setPaid: useInvalidatingMutation({
+      mutationFn: ({ loanId, number, paid }: { loanId: number; number: number; paid: boolean }) =>
+        accountsApi.setInstalmentPaid(accountId, loanId, number, paid),
+      onSuccess: (detail, { loanId }) => adopt(detail, loanId),
+      invalidates,
+      awaitRefresh: true,
+    }),
+  }
+}
+
 /** The instalments of a crowdfunding account due within `months`, the late loans' overdue ones included. */
 export function useUpcomingInstalments(accountId: number, months: number, enabled = true) {
   return useQuery({
@@ -877,6 +914,16 @@ function loansData(results: { data?: CrowdfundingLoan[] }[]): (CrowdfundingLoan[
   return results.map(result => result.data)
 }
 
+/** Read apart from the page: the replay behind it never delays the account's own figures. */
+export function useAccountHistoryGaps(accountId: number, enabled = true) {
+  return useQuery({
+    queryKey: ['accounts', accountId, 'history-gaps'],
+    queryFn: () => accountsApi.historyGaps(accountId),
+    staleTime: QUERY_STALE_TIMES.accountDetail,
+    enabled: enabled && isValidAccountId(accountId),
+  })
+}
+
 export function useRealizedPnl(accountId: number, enabled = true) {
   return useQuery({
     queryKey: ['accounts', accountId, 'realized-pnl'],
@@ -897,10 +944,15 @@ export type PricePoint = { date: string; priceEur: number; followed?: string }
  * Asset type + ETF composition for a ticker. Cached aggressively — composition
  * changes at most daily and the backend caches it for days too.
  */
-export function useSecurityInsight(ticker: string | null, name: string | null, enabled = true) {
+export function useSecurityInsight(
+  ticker: string | null,
+  name: string | null,
+  enabled = true,
+  line: PriceLine | null = null,
+) {
   return useQuery({
-    queryKey: ['security-insight', ticker],
-    queryFn: () => accountsApi.securityInsight(ticker!, name),
+    queryKey: ['security-insight', ticker, line?.accountId ?? null, line?.ticker ?? null],
+    queryFn: () => accountsApi.securityInsight(ticker!, name, line),
     enabled: enabled && !!ticker,
     staleTime: 24 * 60 * 60 * 1000,
   })

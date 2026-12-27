@@ -42,9 +42,8 @@ interface Fact {
  * on savings, a savings stock among the month's flows, and an "upcoming (30 d)" whose total mixed
  * the pay coming in with the bills going out.
  *
- * The parts read down a table, one a line, as a receipt: they used to stand side by side as five
- * tiles, five different figures on one line. From 48rem the table stands beside the amount it
- * adds up to, so a wide card holds no stretch of empty line between a label and its figure.
+ * The parts are the cells of a table, each under its own name. From 48rem the table stands beside
+ * the amount it adds up to, and under it below.
  */
 function OutlookCard({ outlook }: { outlook: MonthOutlook }) {
   const { t } = useTranslation()
@@ -130,7 +129,7 @@ function EnvelopesCard() {
   } else {
     body = (
       <div className="flex flex-col gap-4">
-        {/* The cycle's total as a row of figures, not a sentence to read through. */}
+        {/* The cycle's total as a figure, not a sentence to read through. */}
         <FactTable>
           <FactRow
             id="envelopesSpent"
@@ -218,7 +217,7 @@ function UpcomingCard({ outlook }: { outlook: MonthOutlook }) {
       )}
       {/* The same date bounds it as the dues above, so the label leaves it out. */}
       {dividends > 0 && (
-        <FactTable className="mt-3 border-t border-border pt-3">
+        <FactTable className="mt-3 border-t border-border pt-4">
           <FactRow
             id="dividends"
             label={t('budget.overview.dividendsLabel')}

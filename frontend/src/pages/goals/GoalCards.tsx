@@ -14,6 +14,7 @@ import { formatLocalDate, formatPercent } from '@/lib/utils'
 import { savingsGoalState, type PlanStatus, type SavingsGoalState } from './plan-math'
 import { useMonthFormat } from './use-month-format'
 import type { GoalProgress } from '@/types/api'
+import { lineCodeOrName, shownTicker } from '@/lib/line-code'
 
 /** The card's name, its state and its menu on one row; the name wraps, the rest keeps its width. */
 function CardTop({ title, aside }: { title: ReactNode; aside: ReactNode }) {
@@ -44,9 +45,9 @@ export function GoalStateLabel({ state }: { state: SavingsGoalState }) {
  * A savings target's figures, on its card and at the head of its page: what is there, out of
  * what, then what to put aside each month until when, beside what actually goes in. The old card
  * showed the amount to the cent and a bar, and left the member to work out whether they were
- * keeping up; the next one said it in two sentences. The two monthly figures are now rows of a
- * table, one under the other, so they compare at a glance. A goal reached or overdue keeps its
- * sentence: it is news, not a figure.
+ * keeping up; the next one said it in two sentences. The two monthly figures are now cells of a
+ * table, side by side with a hairline between them, so they compare at a glance. A goal reached or
+ * overdue keeps its sentence: it is news, not a figure.
  */
 export function SavingsGoalSummary({ goal, today }: { goal: GoalProgress; today: string }) {
   const { t } = useTranslation()
@@ -100,7 +101,7 @@ export function SavingsGoalSummary({ goal, today }: { goal: GoalProgress; today:
       </div>
       {sentence && <Text className="mt-3">{sentence}</Text>}
       {(asked || pace) && (
-        <FactTable className="mt-3">
+        <FactTable className="mt-4" isPair>
           {asked && <FactRow id={asked.id} label={asked.label} value={asked.value} />}
           {pace && <FactRow id="pace" label={t('goals.card.pace')} value={pace} />}
         </FactTable>
@@ -215,8 +216,8 @@ export function RecurringPlanSummary({
               {goal.allocations.map((line) => (
                 <li key={line.ticker} className="flex items-baseline justify-between gap-3">
                   <span className="flex min-w-0 items-baseline gap-2">
-                    <Text weight="medium">{line.ticker}</Text>
-                    {line.name && line.name !== line.ticker && (
+                    <Text weight="medium">{lineCodeOrName(line.ticker, line.name || t('goals.allocation.unlistedLine'))}</Text>
+                    {line.name && line.name !== line.ticker && shownTicker(line.ticker) && (
                       <Text color="secondary" maxLines={1}>{line.name}</Text>
                     )}
                   </span>

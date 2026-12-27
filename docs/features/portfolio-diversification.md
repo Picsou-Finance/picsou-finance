@@ -1,6 +1,6 @@
 # Feature: Portfolio diversification (sector + geography)
 
-> Last updated: 2026-12-17
+> Last updated: 2026-12-25
 
 ## Context
 
@@ -73,6 +73,25 @@ filter applies: an override to a non-equity tier removes it. An unlinked ISIN ha
 lands in the unclassified list. Hidden accounts are not filtered out, as for held lines.
 
 Per ticker, in order: manual override → ETF look-through → single-share profile → unclassified.
+
+**A line that follows another instrument's price** ([price alias](./price-alias.md), #1034) and
+is placed axis by axis: on the sector, and apart on the country, the line's own placement wins (an
+`OK` profile's key or positive slices of that kind); an axis it lacks (no profile, never looked
+up, `NO_DATA`, `FAILED`, or `OK` without that axis) is taken from the instrument it follows, when
+a provider placed that one there. One hop, as for prices. The aliases read are the account owner's, as for the
+valuation. A ticker held on several accounts is one line of the breakdown: if the viewer holds it
+on a visible account of their own, valued or not, their alias decides what it follows, else the first
+co-owner's. An alias of the viewer's that outlived their line is not applied to a co-owner's. An
+axis nothing gives keeps the line's own lookup state (`LOOKUP_FAILED`, `NO_PROFILE` or
+`NO_DATA`). The
+member's own override of the followed instrument is not carried over to the line. The
+classification editor reads the alias on equity accounts only, as the breakdown does. This is still Picsou's own inference: nothing is written to
+`holding_classification`, and the member's override keeps winning field by field. When the
+followed profile is not usable either, the line is reported unclassified with its own lookup
+state. The classification editor's `inferredSectorFrom` and `inferredCountryFrom` name the followed
+instrument on the axis it gave, whose hint reads "Detected automatically from <instrument>". A
+co-owner gets them only for a line the shared account holds, so the owner's other aliases cannot
+be probed.
 
 For an ETF whose profile carries positive slices on an axis (`SECTOR` or `COUNTRY`):
 
@@ -159,7 +178,7 @@ defaulting to sectors), matching the frontend's default dialog tab. In the UI, e
 `UnclassifiedBreakdownDialog`, where `NO_PROFILE`, `LOOKUP_FAILED`, and `NO_DATA` rows with an
 owned `accountId` offer `"Classify"` (wired to `HoldingClassificationModal`) while
 `INCOMPLETE_COMPOSITION` rows explain that the published composition is partial rather than
-offering an override that would overwrite the ETF's entire breakdown. The card's bottom
+offering an override that would overwrite the ETF's entire breakdown. The tab's
 `UnclassifiedList` applies the same rule when every unclassified axis of a ticker has reason
 `INCOMPLETE_COMPOSITION`.
 
@@ -176,46 +195,29 @@ lands in a dozen slices across two axes.
 
 ### How the tab says it
 
-The tab opens on **one sentence**: the largest named slice of the axis with the lower score
-(« Votre plus forte dépendance : États-Unis, 60 % de vos actions et ETF »), or, once both axes
-score 75 or more, that the holdings are well spread. A share is something a member can weigh;
-"71 out of 100" is not. Under it, one row gives the coverage (« Couverture 93 % »), the sentence
-saying what it covers behind its info icon, then the **lines to classify**, before any chart,
-since they are what the member can act on. Each is a row that opens Classify when pressed, with
-its amount in a column of its own and a chevron; a line whose fund published only part of its
-composition says so instead, at body size, and has no chevron.
+One card for each axis, side by side, then the lines to classify. **Each figure is said once.**
 
-Each axis then gives its score as « 78 sur 100 », with what the effective count means behind an
-info icon beside it (« Comme 4,7 secteurs de même poids ; la note est pleine à partir de 6 »), not
-"4.7 effective positions / 6 targeted". The unclassified lines open in a side panel (a sheet on a phone) with one tab per axis.
+- **Axis card.** The score in large (« 78 sur 100 »), with what the effective count means behind the
+  title's info icon (« Comme 4,7 secteurs de même poids ; la note est pleine à partir de 6 »), not
+  "4.7 effective positions / 6 targeted". Under it, the amount the axis could not place, as a button
+  that opens the side panel (a sheet on a phone), with one tab per axis. An axis with nothing placed
+  has no score: "0 out of 100" would grade holdings nobody has looked up yet.
+- **Slices.** The five largest, each a row with its share over a bar; the others wait behind « Voir
+  les 5 autres ». With six slices the sixth is shown: a button would only take its place. The API
+  ranks the remainder last whatever its size, so when it is one of the five largest it keeps the last
+  place of the short list instead of hiding behind the button. Each row
+  opens the holdings behind it beneath itself.
+- **Lines to classify.** A card of its own, only when there are some. Each line is a row that opens
+  Classify when pressed, with its amount in a column of its own and a chevron; a line whose fund
+  published only part of its composition says so instead, at body size, and has no chevron.
 
-### Ways to draw it
+Until 2026-12-25 the tab opened on a card with a sentence (the largest slice of the axis with the
+lower score) and a « Couverture » row. The sentence repeated the first row of an axis, and one
+coverage figure for two axes said less than the amount each one gives for itself.
 
-A list, a donut or a treemap, chosen in the card header and remembered in `localStorage`. The
-**list** is the default: one row per slice, its share over a bar, which reads before it is
-decoded; each row opens the holdings behind it beneath itself. The stored value stays `bar`, the
-key the stacked bar it replaced used, so an earlier choice still lands somewhere sensible.
-
-All three share **one** selection model, so a slice opened from the treemap shows the same panel
-the legend opens. The selected slice keeps its colour and the others dim; highlighting the
-selection instead would break the tie between chart, legend and panel that makes the three read
-as one chart.
-
-Slices are drawn in the app's green, from the deepest on the largest slice to the palest
-(`--slice-1..10`, reversed on dark so the largest is the brightest); the remainder is grey. Ten
-hues made a portfolio read like a children's chart and fought the One Voice rule; the names
-carry identity, the ramp carries rank. The ramp is never cycled (`sliceColor()`): an eleventh
-slice takes the palest step rather than coming back to the deepest, which would read as the
-largest. Its steps jump between the fourth and the fifth so a label drawn on a treemap tile keeps
-4.5:1, white on the deep greens and Forest on the pale ones (`sliceInk()`). The holding panel's
-composition uses the same ramp.
-
-The treemap layout is `frontend/src/lib/treemap.ts`, a squarified layout (Bruls, Huizing and van
-Wijk) laid out for the box's measured shape, 220 px tall and as wide as the card. The layout it
-replaced split a square in alternate directions whatever the box, and a card 2.5 times wider than
-tall ended in 4 px slivers along its edges; tiles now stay within 4:1. A tile prints its name only
-whole, on two lines at most, and its share under it when there is room; the legend under the tiles
-names every one. Recharts' own `Treemap` is unused: it cannot express the shared selection.
+The donut and the treemap went on the same day. They drew the same shares as the list and needed
+a legend to be read, so the tab carried three ways to say one thing and a switch to choose between
+them. The bars are the app's one green, as on the Balance tab; the remainder is grey.
 
 ### The scores
 
@@ -240,7 +242,9 @@ discipline as the `Others` remainder in the holding modal and `Valuation.anyPric
 ### Never fetching on the read path
 
 `security_profile` is a durable, global cache; `SchedulerService.refreshSecurityProfiles()` warms
-it weekly, over the held tickers and the [tracked fund](./tracked-fund.md) keys. The breakdown
+it weekly, over the held tickers, the [tracked fund](./tracked-fund.md) keys and the instruments
+[price aliases](./price-alias.md) follow (`profiles::refresh_tickers`, also used by the on-demand
+refresh): a followed instrument nobody holds directly would otherwise never get a profile. The breakdown
 reads rows and nothing else. See the [ADR](../decisions/2026-08-13-persisted-security-profiles.md).
 
 ### Correcting a line by hand
@@ -284,9 +288,8 @@ and "deliberately unclassified" cannot diverge.
 - `SecurityIdentityService.java` — ticker → ISIN, recorded at sync
 - `backend-rs/src/market/justetf.rs` — fees, policy, fallback breakdown
 - `ClassificationKeys.java` — the unlisted sector and region
-- `frontend/src/lib/treemap.ts` — the squarified layout, for a box of any shape
-- `frontend/src/pages/analysis/BreakdownChart.tsx`, `SliceContributors.tsx`
-- `frontend/src/pages/analysis/DiversificationSection.tsx`, `UnclassifiedBreakdownDialog.tsx`, `unclassified.ts`, `frontend/src/lib/chart-palette.ts`
+- `frontend/src/pages/analysis/DiversificationSection.tsx`, `SliceContributors.tsx`, `UnclassifiedBreakdownDialog.tsx`, `unclassified.ts`
+- `frontend/src/lib/chart-palette.ts` — the slice colours of the holding panel and of the projection's allocation
 - `frontend/src/pages/analysis/HoldingClassificationModal.tsx` — the editor, shared by the
   analysis and the holding panel: an Astryx `Dialog` with three `Selector`s, whose "Let Picsou
   decide" is a value of its own (`inherit`, sent as null) and whose unlisted sector and region sit
@@ -327,7 +330,7 @@ PUT /api/accounts/{id}/holdings/{ticker}/classification
 | Coverage stated, never renormalised | A score over 60% of a portfolio must not read as a score over all of it | Renormalising to the classified part silently |
 | Unlisted holdings get `private_equity` / `XU` | An ELTIF is not a failed lookup, it is a class of asset; without a home it sat in the to-classify list forever | Leaving them unclassified; using `ZZ`, which CLDR defines as *Unknown Region* and would conflate a verdict with an absent answer |
 | Override keyed `(member, ticker)` | Survives the prune that deletes `account_holding` rows a provider stops reporting | A column on `account_holding` |
-| Palette extracted to `lib/chart-palette.ts` | One ETF's sectors and the whole portfolio's should read as the same chart at two scales | A second palette in the new component |
+| Palette extracted to `lib/chart-palette.ts` | One definition for the charts that tell slices apart by colour: a holding's sectors, the projection's allocation. The Diversification rows need none, each has its name on it | A second palette in the new component |
 
 ## Gotchas / Pitfalls
 
@@ -372,11 +375,16 @@ PUT /api/accounts/{id}/holdings/{ticker}/classification
   merged with a held line, unclassified while unlinked, left out when overridden out of equity; a
   share held under its ISIN classified from its Yahoo listing, without a chart call; a share
   whose ticker Yahoo does not chart classified by its known ISIN
+- `tests/integration/accounts/price_alias_profile.rs` — a line without a usable profile placed
+  with the one of the instrument it follows, its own profile and the manual override winning,
+  the co-owner reading the owner's alias, the editor naming the source, a followed `NO_DATA`
+  profile leaving the line unclassified, the refresh sets including the followed instruments
 - `tests/integration/market/runners.rs` — the one-shot recheck of the `NO_DATA` profiles that
   know their ISIN, due at once and applied once
-- `DiversificationSection.test.tsx` — the sentence from the axis that leans hardest, the list as
-  the default view, the effective counts in words, the merged remainder's drill-down, the
-  unclassified panel's axes and its Classify rules
+- `DiversificationSection.test.tsx` — the score of each axis and none without a slice, the five
+  largest slices and the others on demand, the effective counts in words, the merged remainder's
+  drill-down, the amount an axis could not place, the unclassified panel's axes and its Classify
+  rules
 - `e2e/analysis.spec.ts`
 
 ## Links

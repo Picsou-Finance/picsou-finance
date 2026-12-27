@@ -8,11 +8,12 @@ import { useConnectorError } from './use-connector-error'
 /**
  * The completion request got no answer from the backend: iOS drops it while
  * Safari sits in the background, which is exactly when the user is approving
- * the push in the bank's app. The backend carries on regardless.
+ * the push in the bank's app. The backend carries on regardless. A proxy that gives up first
+ * answers 502 or 504, or 524 for Cloudflare.
  */
 export function isLostRequest(value: unknown) {
   const httpStatus = getErrorStatus(value)
-  return httpStatus === undefined || httpStatus === 502 || httpStatus === 504
+  return httpStatus === undefined || [502, 504, 524].includes(httpStatus)
 }
 
 /** Whole seconds of a `Retry-After` header, from a plain object or AxiosHeaders. */
@@ -134,7 +135,8 @@ export function failureKey(code: string, reconnect: boolean) {
 
 type StatusQuery = { data?: SidecarSessionStatus; isError: boolean; error: unknown }
 
-export function useSidecarErrors(prefix: string, status: StatusQuery) {
+/** `signingIn`: the last import's failure stays unsaid while the member signs in again because of it. */
+export function useSidecarErrors(prefix: string, status: StatusQuery, signingIn = false) {
   const { t: translate, i18n } = useTranslation()
   // The allowlist spans all banks. Even a known code might not have a
   // translation for this provider, for example after a server upgrade.
@@ -150,7 +152,7 @@ export function useSidecarErrors(prefix: string, status: StatusQuery) {
 
   // Keep the text, code, step and report action on the same failure. A local validation
   // error takes precedence over a stale job and must never offer a public report.
-  const failed = status.data?.syncStatus === 'FAILED'
+  const failed = !signingIn && status.data?.syncStatus === 'FAILED'
   const statusError = status.isError ? formatError(status.error) : null
   const visibleError = state.error ?? (failed ? messageForCode(status.data?.lastSyncError, 'sync') : statusError)
   const visibleErrorCode = state.error ? state.errorCode
