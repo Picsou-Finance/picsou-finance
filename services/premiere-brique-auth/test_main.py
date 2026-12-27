@@ -248,6 +248,8 @@ class ExportFrameTest(unittest.TestCase):
     def test_a_status_is_read_only_from_an_export_frame_without_a_url(self):
         self.assertEqual(main.export_status_from_frame(status_frame("empty")), "empty")
         self.assertEqual(main.export_status_from_frame(status_frame("error", export_url=None)), "error")
+        self.assertEqual(main.export_status_from_frame(status_frame("error", export_url="")), "error")
+        self.assertEqual(main.export_status_from_frame(status_frame(500)), "500")
         for payload in (
             status_frame("success", export_url=EXPORT_URL),
             status_frame("empty", channel="DashboardChartsChannel"),
@@ -299,12 +301,14 @@ class ExportWatchTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_nothing_to_export_is_an_answer_without_a_url(self):
         watch = main._ExportWatch()
+        watch.asked = True
         watch.frame(status_frame("empty"))
         self.assertTrue(watch.url.done())
         self.assertIsNone(await watch.url)
 
     async def test_only_the_first_answer_counts(self):
         watch = main._ExportWatch()
+        watch.asked = True
         watch.frame(frame(EXPORT_URL))
         watch.frame(status_frame("error"))
         watch.frame(status_frame("empty"))
@@ -418,7 +422,6 @@ class DownloadExportTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(context.request.get.await_args.kwargs["max_redirects"], 0)
         self.assertEqual((page.listeners["websocket"], page.listeners["close"]), ([], []))
 
-
     async def answered(self, page):
         """The export of a page whose answer carries no URL, read well before the timeout."""
         context = SimpleNamespace(request=SimpleNamespace(get=AsyncMock()))
@@ -432,9 +435,26 @@ class DownloadExportTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((page.listeners["websocket"], page.listeners["close"]), ([], []))
 
     async def test_an_error_status_fails_at_once_not_at_the_timeout(self):
-        with self.assertRaises(HTTPException) as caught:
-            await self.answered(FakePage(status_frame("error")))
-        self.assertEqual((caught.exception.status_code, caught.exception.detail), (502, "UPSTREAM_UNAVAILABLE"))
+        for status in ("error", "a status LPB adds later"):
+            with self.subTest(status=status):
+                with self.assertRaises(HTTPException) as caught:
+                    await self.answered(FakePage(status_frame(status)))
+                self.assertEqual((caught.exception.status_code, caught.exception.detail),
+                                 (502, "UPSTREAM_UNAVAILABLE"))
+
+    async def test_a_status_pushed_before_the_request_is_not_its_answer(self):
+        page = FakePage()
+        response = SimpleNamespace(status=200, headers={}, body=AsyncMock(return_value=b"xlsx"))
+        context = SimpleNamespace(request=SimpleNamespace(get=AsyncMock(return_value=response)))
+        for status in ("error", "empty"):
+            async def goto(*_):
+                for listener in page.listeners["websocket"]:
+                    listener(SimpleNamespace(on=lambda _e, handler: handler(status_frame(status))))
+
+            with self.subTest(status=status), patch.object(main, "_goto", side_effect=goto), \
+                    patch.object(main, "SUBSCRIBE_TIMEOUT_SECONDS", 0.01):
+                data = await main._download_export(page, context, main.INVESTMENTS_URL, "#export-button")
+                self.assertEqual(data, b"xlsx")
 
     async def test_nothing_to_export_downloads_nothing(self):
         self.assertIsNone(await self.answered(FakePage(status_frame("empty"))))
@@ -548,14 +568,18 @@ class EndpointTest(unittest.TestCase):
                 patch.object(main, "_download_export", AsyncMock(side_effect=exports)):
             return self.post("/portfolio", {"sessionState": '{"cookies": []}'})
 
-    def test_an_empty_wallet_export_is_a_wallet_without_operations(self):
-        response = self.read_exports("0", export_bytes(), None)
-        self.assertEqual(response.status_code, 200)
-        body = response.json()
-        self.assertEqual((len(body["loans"]), body["walletOperations"]), (1, []))
-        self.assertEqual(Decimal(str(body["walletOperationsTotalEur"])), Decimal("0"))
-        self.assertTrue(body["walletReconciled"])
-        self.assertTrue(body["snapshotComplete"])
+    def test_an_empty_wallet_export_next_to_a_loan_or_money_is_an_unread_one(self):
+        # Read as "no subscription", it would take the ones still collecting out of the account.
+        no_loan = workbook({OPERATION_SHEET: [[NOTE], OPERATION_HEADER], SCHEDULE_SHEET: [SCHEDULE_HEADER]})
+        for reason, balance, portfolio in (("a loan", "0", export_bytes()), ("money", "20.00", no_loan)):
+            with self.subTest(reason=reason):
+                response = self.read_exports(balance, portfolio, None)
+                self.assertEqual(response.status_code, 200)
+                body = response.json()
+                for field in ("walletOperations", "walletOperationsTotalEur", "pendingSubscriptions",
+                              "walletReconciled"):
+                    self.assertIsNone(body[field])
+                self.assertFalse(body["snapshotComplete"])
 
     def test_an_empty_portfolio_is_no_loan_when_the_wallet_confirms_it(self):
         subscribed = wallet_export(movement("Crédit du compte", "500,00 €"),
@@ -563,6 +587,10 @@ class EndpointTest(unittest.TestCase):
         for balance, wallet, pending in (
             ("0", None, []),  # a new member: nothing in either export
             ("200.05", subscribed, ["Projet Alpha"]),  # within LPB's rounding
+            ("20.00", wallet_export(  # a repayment that failed says nothing about a loan paid back
+                movement("Crédit du compte", "20,00 €"),
+                movement("Remboursement mensualité nº1 liée au projet Projet Alpha", "10,00 €", status="Échec"),
+            ), []),
         ):
             with self.subTest(balance=balance):
                 response = self.read_exports(balance, None, wallet)

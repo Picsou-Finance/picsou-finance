@@ -2659,7 +2659,7 @@ async fn two_subscriptions_to_one_project_store_one_instalment_per_rank_unless_h
 }
 
 #[tokio::test]
-async fn a_read_listing_no_loan_leaves_the_stored_schedules_alone() {
+async fn a_read_listing_no_loan_is_refused_once_the_member_has_some() {
     let sidecar = MockServer::start().await;
     let app = app_with_sidecar(URL, &sidecar).await;
     let (client, member_id) = admin(&app).await;
@@ -2667,11 +2667,66 @@ async fn a_read_listing_no_loan_leaves_the_stored_schedules_alone() {
     answer(&sidecar, "/portfolio", two_loans()).await;
     sync(&app, &client).await;
     sidecar.reset().await;
-    // An export whose loans sheet came back empty.
+    let before = lines(&app).await;
+    assert_eq!(before.len(), 1);
+    // LPB answered that there is nothing to export; the second read even finds the loan's money in
+    // a subscription, as for a project still collecting.
+    for subscriptions in [vec![], vec![pending("Projet Alpha", "1000")]] {
+        sidecar.reset().await;
+        answer(
+            &sidecar,
+            "/portfolio",
+            snapshot(vec![], "0", Some(subscriptions)),
+        )
+        .await;
+        let status = sync(&app, &client).await;
+        assert_eq!(status["lastSyncError"], "PORTFOLIO_INCOMPLETE");
+        assert_eq!(status["isActive"], true);
+        assert_eq!(lines(&app).await, before, "no line taken out");
+        assert_eq!(account(&app, LOANS).await.unwrap().3, d("600"));
+        assert_eq!(stored_instalments(&app).await.len(), 5, "no schedule wiped");
+    }
+}
+
+#[tokio::test]
+async fn a_read_listing_no_loan_leaves_the_accounts_per_loan_alone() {
+    let sidecar = MockServer::start().await;
+    let app = app_with_sidecar(URL, &sidecar).await;
+    let (client, member_id) = admin(&app).await;
+    store_session(&app, BANK, member_id, "state-1").await;
+    old_account(
+        &app,
+        member_id,
+        "premiere_brique_loan_L1",
+        false,
+        &[("2026-12-14", "700")],
+    )
+    .await;
+    answer(&sidecar, "/portfolio", snapshot(vec![], "0", Some(vec![]))).await;
+    assert_eq!(
+        sync(&app, &client).await["lastSyncError"],
+        "PORTFOLIO_INCOMPLETE"
+    );
+    assert_eq!(
+        account(&app, "premiere_brique_loan_L1").await.unwrap().3,
+        d("700")
+    );
+    assert!(account(&app, LOANS).await.is_none());
+}
+
+#[tokio::test]
+async fn a_read_listing_no_loan_is_taken_when_every_loan_was_repaid() {
+    let sidecar = MockServer::start().await;
+    let app = app_with_sidecar(URL, &sidecar).await;
+    let (client, member_id) = admin(&app).await;
+    store_session(&app, BANK, member_id, "state-1").await;
+    answer(&sidecar, "/portfolio", only_beta()).await;
+    sync(&app, &client).await;
+    sidecar.reset().await;
     answer(&sidecar, "/portfolio", snapshot(vec![], "0", Some(vec![]))).await;
     assert_eq!(sync(&app, &client).await["syncStatus"], "SUCCESS");
-
-    assert_eq!(stored_instalments(&app).await.len(), 5, "no schedule wiped");
+    assert_eq!(stored_loans(&app).await.len(), 1, "the repaid loan is kept");
+    assert_eq!(stored_instalments(&app).await.len(), 1, "with its schedule");
 }
 
 #[tokio::test]

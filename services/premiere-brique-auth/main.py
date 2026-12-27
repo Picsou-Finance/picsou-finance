@@ -635,8 +635,8 @@ def export_status_from_frame(payload: str | bytes) -> str | None:
     A frame that carries a URL is judged by its URL alone, whatever its status says.
     """
     message = _export_message(payload)
-    status = message.get("status")
-    return status if isinstance(status, str) and not isinstance(message.get("export_url"), str) else None
+    status, url = message.get("status"), message.get("export_url")
+    return None if status is None or (isinstance(url, str) and url) else str(status)
 
 
 def _is_export_url(url: str) -> bool:
@@ -673,6 +673,9 @@ class _ExportWatch:
         self.subscribed: asyncio.Future[None] = loop.create_future()
         # The export's URL, or None when LPB has nothing to export.
         self.url: asyncio.Future[str | None] = loop.create_future()
+        # Set once the export is asked for: a status pushed before answers an earlier request, or
+        # one the member made on LPB's site.
+        self.asked = False
         # Told the URL in the frame's own callback: before the page's script can follow it.
         self.on_url = on_url
 
@@ -690,7 +693,7 @@ class _ExportWatch:
             if not self.url.done():
                 self.url.set_result(url)
         status = export_status_from_frame(payload)
-        if status is None or self.url.done():
+        if status is None or not self.asked or self.url.done():
             return
         if status == EMPTY_EXPORT_STATUS:
             self.url.set_result(None)
@@ -730,6 +733,7 @@ async def _download_export(
             await asyncio.wait_for(asyncio.shield(watch.subscribed), timeout=SUBSCRIBE_TIMEOUT_SECONDS)
         except asyncio.TimeoutError:
             log.info("LPB export channel not confirmed before the click")
+        watch.asked = True
         if submit:
             # A real form (the wallet's): submitting it fires the submit event Turbo handles.
             await button.first.evaluate("form => form.requestSubmit()")
@@ -825,6 +829,11 @@ async def portfolio(req: SessionRequest) -> dict | RenewalOnly:
         if not snapshot.pop("scheduleMatches"):
             raise PortfolioFormatError("PORTFOLIO_INCOMPLETE")
         operations = await _wallet_operations(page, context)
+        # No operation at all, next to a loan or to money in the wallet: LPB's answer is wrong. Read
+        # as a failed export, since "no subscription" would take the ones collecting out.
+        if operations == [] and (snapshot["loans"] or wallet > WALLET_TOLERANCE_EUR):
+            log.warning("LPB exported no wallet operation to a member who has some")
+            operations = None
         operations_total = (
             sum((op["amountEur"] for op in operations if op["succeeded"]), Decimal("0.00"))
             if operations is not None else None

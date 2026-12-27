@@ -64,6 +64,10 @@ left) while its ticker keeps the project key. A repaid project leaves the accoun
 away from market quotes (`providers::is_fund_code`) and from the weekly security-profile sweep
 (`providers::has_security_profile`), and the provider is in `NEVER_MARKET_PRICED`.
 
+LPB's export keeps repaid loans, so a read that lists no loan is refused (`PORTFOLIO_INCOMPLETE`) while
+the account holds a loan's line, or while an old account per loan with money in it is still to migrate:
+nothing is written. A member whose loans account holds another LPB account's loans deletes it first.
+
 A subscription whose project already has a loan is that loan: the collection closed. When the
 sidecar could not read the wallet export, or the wallet's operations do not add up to its balance
 (`walletReconciled: false`), the subscription lines already stored are kept as they were, unless
@@ -370,9 +374,12 @@ runs a headful Camoufox (Firefox, `humanize` on) under the shared Xvfb entrypoin
    LPB can push a `status` in place of the URL. `empty` means nothing to export: no operation for the
    wallet, and no loan for the portfolio, but only when the wallet's successful operations add up to
    the balance and none is a repayment. Otherwise the read is `PORTFOLIO_INCOMPLETE`, since importing
-   no loan would take every line out of the account. Any other status is an error and fails that
-   export at once (`UPSTREAM_UNAVAILABLE`), not after the 90 s wait. Both were read in LPB's public
-   script; neither has been seen on a live account.
+   no loan would take every line out of the account. The backend refuses it too for a member who
+   already has loans, which the sidecar cannot know. A wallet without any operation next to a loan, or
+   to money in the wallet, counts as a failed wallet export. Any other status is an error and fails
+   that export at once (`UPSTREAM_UNAVAILABLE`), not after the 90 s wait; a status pushed before the
+   export was asked for is ignored. Both were read in LPB's public script; neither has been seen on a
+   live account.
 
 The export has three sheets, each a note line, a header line, then rows; columns are found by header:
 
@@ -485,7 +492,8 @@ loan. One browser runs at a time.
 - `backend-rs/tests/integration/connectors/premiere_brique.rs` — sign-in, the loans account and its
   lines and their cost, removal of the accounts per loan, a new subscription to a funded
   project, subscription becoming a loan,
-  cancelled and unknown subscriptions, totals, expired session, refused reCAPTCHA,
+  cancelled and unknown subscriptions, a read listing no loan refused once the member has some,
+  totals, expired session, refused reCAPTCHA,
   wallet transactions written gross and once, withholdings as taxes, every loan and its schedule
   stored and read through its account (another member gets 404), a loan a later read omits keeping only its
   paid instalments, unreadable details holding up nothing, the loans' and the wallet's history
