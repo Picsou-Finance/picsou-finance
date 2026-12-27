@@ -594,13 +594,16 @@ silently**, with a safety net so silent ≠ unexplained.
   never confirmed silently.
 
   A payment made **once a year** would need two years to show three times, so `yearly` looks 800 days
-  back at what belongs to no series of the last 400 (`analyse_yearly`). Two payments are enough when
-  the payee has no other, the second comes within 14 days of the date of the first, both amounts are
-  `FIXED`, and the last one is not over a year old. From the third one on, or once the member follows
-  the series, the amounts may vary as above. Internal transfers and money that pays a card or a loan
-  back are left out. The series is only ever suggested, expects the last amount rather than a median,
-  which would follow a new price years later, and does not change the cadence of a series the member
-  follows. A yearly payment to a payee also paid at other times is not recognised.
+  back at what belongs to no series of the last 400. Two payments are enough when the payee has no
+  other, the second comes within 14 days of the date of the first, both amounts are `FIXED`, and the
+  last one is not over a year old (`is_once_a_year`). From the third one on, the amounts may vary as
+  above. Internal transfers and money that pays a card or a loan back are left out. The series is only
+  ever suggested, and expects the last amount rather than a median, which would follow a new price years
+  later. Once the member follows it, `year_after_year` takes from each payment the one closest to its
+  date a year later and leaves out what the payee is paid in between. It may come up to 30% of the
+  period from that date, but past 14 days only with an amount within 40% of the last one, or a fee would
+  stand for it. A followed series of another cadence never becomes yearly. A yearly payment to a payee
+  also paid at other times is not recognised.
   `assign`
   gives each group its existing series: the one its payments are already linked to, else the one
   with its label and direction, case-insensitively (`recurring::by_label` /

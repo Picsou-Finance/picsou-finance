@@ -548,27 +548,55 @@ fn analyse_with(txs: &[Transaction], latitude: Latitude) -> Option<Candidate> {
     candidate(txs, latitude, cadence, median_gap, &spans)
 }
 
-/// A payment made once a year. Three of them take two years to come, so two are enough, but they say
-/// less: unless the member follows the series, both amounts must be close, whatever the direction. The
-/// payee has no other payment, and the last one is not over a year old, or it stopped.
-fn analyse_yearly(
-    txs: &[Transaction],
-    latitude: Latitude,
-    is_followed: bool,
-    today: NaiveDate,
-) -> Option<Candidate> {
-    let days_late = |last: NaiveDate, date: NaiveDate| {
-        (date - recurring::next(RecurringCadence::Yearly, last)).num_days()
-    };
-    let mut pairs = txs.windows(2);
-    let once_a_year =
-        pairs.all(|pair| days_late(pair[0].date, pair[1].date).abs() <= YEARLY_SLACK_DAYS);
-    if txs.len() < 2 || !once_a_year || days_late(txs.last()?.date, today) > YEARLY_SLACK_DAYS {
-        return None;
-    }
+/// How many days a payment comes after its date one year after another one.
+fn days_past_a_year(before: NaiveDate, date: NaiveDate) -> i64 {
+    (date - recurring::next(RecurringCadence::Yearly, before)).num_days()
+}
+
+/// Whether payments the member does not follow are made once a year. Three of them take two years to
+/// come, so two are enough, but they say less: both amounts must be close, whatever the direction. The
+/// payee has no other payment.
+fn is_once_a_year(txs: &[Transaction]) -> bool {
     let amounts: Vec<Decimal> = txs.iter().map(|t| t.amount).collect();
-    let close = classify_amounts(&amounts, median_amount(&amounts)) == AmountClass::Fixed;
-    if txs.len() < MIN_OCCURRENCES && !close && !is_followed {
+    let close = || classify_amounts(&amounts, median_amount(&amounts)) == AmountClass::Fixed;
+    let mut pairs = txs.windows(2);
+    pairs.all(|pair| days_past_a_year(pair[0].date, pair[1].date).abs() <= YEARLY_SLACK_DAYS)
+        && (txs.len() >= MIN_OCCURRENCES || close())
+}
+
+/// The payments of a yearly series the member follows: from one it already counts, the one that comes
+/// closest to its date each year, and nothing the payee is paid in between. Like any followed series, it
+/// may stray by 30% of its period, but so far from its date only the usual amount tells it from a fee.
+fn year_after_year(payments: &[Transaction], series: i64) -> Vec<Transaction> {
+    let allowed = Decimal::from(365) * interval_tolerance();
+    let from = |first: &Transaction| {
+        let mut kept = vec![first.clone()];
+        while let Some(last) = kept.last() {
+            let days_off = |t: &Transaction| days_past_a_year(last.date, t.date).abs();
+            let stands_for_it = |t: &&Transaction| {
+                days_off(t) <= YEARLY_SLACK_DAYS
+                    || Decimal::from(days_off(t)) <= allowed
+                        && in_line((last.amount, last.amount), t.amount)
+            };
+            let next = payments.iter().filter(stands_for_it);
+            let Some(next) = next.min_by_key(|t| days_off(t)).cloned() else {
+                break;
+            };
+            kept.push(next);
+        }
+        kept
+    };
+    let counted = payments
+        .iter()
+        .filter(|t| t.recurring_series_id == Some(series));
+    // Of equals, the one that starts from the latest payment counted.
+    counted.map(from).max_by_key(Vec::len).unwrap_or_default()
+}
+
+/// The yearly series these payments form. The last one is not over a year old, or it stopped.
+fn analyse_yearly(txs: &[Transaction], latitude: Latitude, today: NaiveDate) -> Option<Candidate> {
+    let stopped = days_past_a_year(txs.last()?.date, today) > YEARLY_SLACK_DAYS;
+    if txs.len() < 2 || stopped {
         return None;
     }
     let spans = vec![1; txs.len() - 1];
@@ -680,8 +708,8 @@ struct Context {
     transfers: HashSet<i64>,
     /// The accounts whose money in pays a debt back.
     paid_back: HashSet<i64>,
-    /// The series the member follows.
-    followed: HashSet<i64>,
+    /// The series the member follows, and how often each is paid.
+    followed: HashMap<i64, RecurringCadence>,
     today: NaiveDate,
 }
 
@@ -690,11 +718,16 @@ impl Context {
         self.transfers.contains(&t.id)
     }
 
+    /// The series of the group, when the member follows it.
+    fn followed_series(&self, group: &[Transaction]) -> Option<(i64, RecurringCadence)> {
+        let series = group.iter().rev().find_map(|t| t.recurring_series_id)?;
+        Some((series, *self.followed.get(&series)?))
+    }
+
     /// Whether the series the member follows is an expense, when the group is one. Its payee may pay it
     /// back, however often: the payments already counted tell the direction.
     fn followed_expense(&self, group: &[Transaction]) -> Option<bool> {
-        let series = group.iter().rev().find_map(|t| t.recurring_series_id);
-        let series = series.filter(|id| self.followed.contains(id))?;
+        let (series, _) = self.followed_series(group)?;
         let counted = group
             .iter()
             .filter(|t| t.recurring_series_id == Some(series));
@@ -761,16 +794,22 @@ fn yearly(transactions: &[Transaction], found: &[Detected], context: &Context) -
         .map(|t| t.id)
         .collect();
     let others = transactions.iter().filter(|t| !regular.contains(&t.id));
+    let is_bill = |t: &Transaction| t.amount.is_sign_negative() && !context.is_transfer(t);
     let once_a_year = |group: &[Transaction]| {
-        let followed = context.followed_payments(group);
-        let is_followed = followed.is_some();
-        let is_bill = |t: &Transaction| t.amount.is_sign_negative() && !context.is_transfer(t);
-        let bills = || {
-            let all = group.iter().all(is_bill);
-            all.then(|| (Latitude::Strict, group.to_vec()))
+        let (latitude, kept) = match context.followed_series(group) {
+            Some((series, RecurringCadence::Yearly)) => {
+                let (latitude, payments) = context.followed_payments(group)?;
+                (latitude, year_after_year(&payments, series))
+            }
+            // What is left of a series paid more often does not make it a yearly one.
+            Some(_) => return None,
+            None if !is_once_a_year(group) => return None,
+            None => context.income(group).or_else(|| {
+                let bills = group.iter().all(is_bill);
+                bills.then(|| (Latitude::Strict, group.to_vec()))
+            })?,
         };
-        let (latitude, kept) = followed.or_else(|| context.income(group)).or_else(bills)?;
-        let candidate = analyse_yearly(&kept, latitude, is_followed, context.today)?;
+        let candidate = analyse_yearly(&kept, latitude, context.today)?;
         Some((candidate, kept))
     };
     let mut yearly = Vec::new();

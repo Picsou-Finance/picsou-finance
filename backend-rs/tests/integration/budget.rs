@@ -4876,6 +4876,51 @@ async fn a_followed_yearly_payment_follows_its_price() {
     }
 }
 
+/// Once followed, it may come weeks from its date, and the payee may ask for something else in between.
+/// Neither keeps the payment of the year from being counted, and what is asked in between is not it.
+#[tokio::test]
+async fn a_followed_yearly_payment_may_come_late_or_beside_a_fee() {
+    for (name, fee, paid, next_due) in [
+        ("three weeks late", None, "2026-03-05", "2027-02-10"),
+        ("two months early", None, "2025-12-12", "2027-02-10"),
+        ("a fee", Some("2025-07-01"), "2026-02-10", "2027-02-10"),
+        (
+            "a fee soon before",
+            Some("2026-01-10"),
+            "2026-02-10",
+            "2027-02-10",
+        ),
+    ] {
+        let c = ctx().await;
+        let checking = c.account("Checking", AccountType::Checking).await;
+        let before = [("2024-02-10", "-100"), ("2025-02-10", "-100")];
+        c.paid(&checking, "EXAMPLE INSURANCE", &before).await;
+        let id = c.one_detected().await["id"].as_i64().unwrap();
+        c.follow(id).await;
+        if let Some(date) = fee {
+            let fee = c
+                .tx(&checking, date, "-20", "EXAMPLE INSURANCE", None)
+                .await;
+            assert_eq!(
+                c.one_detected().await["nextDueDate"],
+                "2026-02-10",
+                "{name}"
+            );
+            assert_eq!(c.series_of(fee).await, None, "{name}");
+        }
+
+        let c = c.later(55).await;
+        c.paid(&checking, "EXAMPLE INSURANCE", &[(paid, "-100")])
+            .await;
+        let insurance = c.one_detected().await;
+        assert_eq!(insurance["status"], "CONFIRMED", "{name}");
+        assert_eq!(insurance["cadence"], "YEARLY", "{name}");
+        assert_eq!(insurance["nextDueDate"], next_due, "{name}");
+        assert_eq!(num(&insurance["expectedAmount"]), "-100.00", "{name}");
+        assert_eq!(num(&insurance["amountMax"]), "-100.00", "{name}");
+    }
+}
+
 /// A refusal lasts from one year to the next.
 #[tokio::test]
 async fn an_ignored_yearly_payment_stays_ignored() {
@@ -4905,6 +4950,25 @@ async fn a_yearly_payment_does_not_change_a_followed_monthly_one() {
     assert_eq!(gym["cadence"], "MONTHLY");
     assert_eq!(gym["status"], "CONFIRMED");
     assert_eq!(num(&gym["expectedAmount"]), "-30.00");
+}
+
+/// Nor do two payments left of a monthly series that the member follows under another name.
+#[tokio::test]
+async fn what_is_left_of_a_followed_monthly_series_does_not_make_it_yearly() {
+    let c = ctx().await;
+    let checking = c.account("Checking", AccountType::Checking).await;
+    c.typed("Sport", None, -45, "2026-02-01").await;
+    let id = c.one_detected().await["id"].as_i64().unwrap();
+    let paid = [("2024-09-01", "-45"), ("2025-09-01", "-45")];
+    c.paid(&checking, "EXAMPLE GYM", &paid).await;
+    picsou::db::query("UPDATE \"transaction\" SET recurring_series_id = $1")
+        .bind(id)
+        .execute(&c.app.state.db)
+        .await
+        .unwrap();
+    let sport = c.one_detected().await;
+    assert_eq!(sport["cadence"], "MONTHLY");
+    assert_eq!(sport["nextDueDate"], "2026-02-01");
 }
 
 /// The recent payments are read first, as before: what is older neither hides nor changes their series.
