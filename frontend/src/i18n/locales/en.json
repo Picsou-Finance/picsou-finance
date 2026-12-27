@@ -3015,7 +3015,7 @@
         "sessionExpired": "The session expired. Sign in again.",
         "formatChanged": "The bank's site no longer looks as expected. Nothing was imported.",
         "invalidSessionState": "The stored session is unusable. Sign in again.",
-        "unreachable": "Unable to reach the bank. Check your connection or try again later.",
+        "unreachable": "Picsou could not communicate with the bank. Check your connection or try again later.",
         "serverError": "Something went wrong. Try again later."
       },
       "keypad": {

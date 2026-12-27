@@ -3015,7 +3015,7 @@
         "sessionExpired": "La session a expiré. Reconnectez-vous.",
         "formatChanged": "Le site de la banque ne ressemble plus à ce qui est attendu. Rien n'a été importé.",
         "invalidSessionState": "La session stockée est inutilisable. Reconnectez-vous.",
-        "unreachable": "Impossible de joindre la banque. Vérifiez votre connexion ou réessayez plus tard.",
+        "unreachable": "Picsou n'a pas pu communiquer avec la banque. Vérifiez votre connexion ou réessayez plus tard.",
         "serverError": "Un problème est survenu. Réessayez plus tard."
       },
       "keypad": {

@@ -2629,7 +2629,7 @@
         "sessionExpired": "Die Sitzung ist abgelaufen. Melde Dich erneut an.",
         "formatChanged": "Die Website der Bank sieht nicht mehr wie erwartet aus. Es wurde nichts importiert.",
         "invalidSessionState": "Die gespeicherte Sitzung ist unbrauchbar. Melde Dich erneut an.",
-        "unreachable": "Die Bank ist nicht erreichbar. Prüfe Deine Verbindung oder versuche es später erneut.",
+        "unreachable": "Picsou konnte nicht mit der Bank kommunizieren. Prüfe Deine Verbindung oder versuche es später erneut.",
         "serverError": "Etwas ist schiefgelaufen. Versuche es später erneut."
       },
       "keypad": {

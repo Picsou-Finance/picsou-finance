@@ -193,13 +193,15 @@ The title bar and the loading page follow the theme chosen in Settings, Appearan
   `processId` is refused by `POST /api/bnp/auth/complete` and stays usable by its own window.
 - **A bank that cannot be reached is not a window the member closed.** `next_page`
   (`webview_bank/mod.rs`) follows the window for the three banks. When the first page fails to load
-  (offline, site down), macOS gives the window no address and `window.url()` fails, as it does for a
+  (offline, connection refused), macOS gives the window no address and `window.url()` fails, as it does for a
   window that is gone. So an error counts as `CANCELLED`, which the panel shows without a message, only
   when `get_webview_window` no longer finds the window. An open window without a page for `BLANK_TTL`
   (3 s) closes and ends the attempt with `FAILED` / `UPSTREAM_UNAVAILABLE`, which each panel shows as
   its own error. A server that accepts the connection and never answers keeps its address until
   WebKit gives up, after about a minute, and the message comes then. A page that fails after the
-  first one was shown keeps the address of the first: the attempt goes on. Not tried on Windows and
+  first one was shown keeps the address of the first, and an HTTP error, even an empty one, is a page:
+  the attempt goes on. The message shows only while the panel is open: a member who left it before
+  the window closed finds the sign-in button again, without an error. Not tried on Windows and
   Linux, where `wry` answers with an address: the attempt then goes on until the member closes the
   window or its five minutes run out.
 - On a later read, BNP Paribas and Hello bank! can return a cookie renewal after
