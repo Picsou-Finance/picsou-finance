@@ -2815,6 +2815,13 @@
       "noSession": "Aucune session active",
       "sessionActive": "Session active",
       "scope": "Synchronise vos prêts La Première Brique (capital restant dû, une ligne par projet dans un seul compte), vos souscriptions à des projets encore en collecte et le solde de votre porte-monnaie. Un compte ouvert avec Google, Apple ou LinkedIn demande d'abord un mot de passe : créez-le avec « Mot de passe oublié » sur le site de La Première Brique.",
+      "webview": {
+        "hint": "Connectez-vous directement sur le site officiel de La Première Brique, dans une fenêtre dédiée. Picsou ne voit jamais votre mot de passe.",
+        "connect": "Se connecter sur La Première Brique",
+        "reconnect": "Reconnecter La Première Brique",
+        "waiting": "Connectez-vous dans la fenêtre La Première Brique qui vient de s'ouvrir…",
+        "waitingHint": "Saisissez votre adresse e-mail et votre mot de passe sur le site de La Première Brique et laissez « Se souvenir de moi » coché. La fenêtre se fermera automatiquement une fois la connexion établie."
+      },
       "errors": {
         "tooManyAttempts": "Trop de tentatives. Veuillez patienter.",
         "invalidCredentials": "Adresse e-mail ou mot de passe La Première Brique incorrect.",

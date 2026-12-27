@@ -1,15 +1,16 @@
 # Feature: La Première Brique connector (`premiere-brique-auth`)
 
-> Last updated: 2026-12-15
+> Last updated: 2026-12-27
 
 ## Context
 
 La Première Brique (LPB) is a French real-estate crowdlending platform: members lend to property
 operations (and a few rental products) through many small loans, each repaid on its own schedule.
-It has no API for members, so a browser sidecar signs in as the member and downloads the two exports
-the web app offers: the portfolio (loans and instalments) and the wallet's operations. The backend
-connector turns that read into one `CROWDFUNDING` account with a line per loan, and a `CHECKING`
-account for the wallet (issue #1045).
+It has no API for members, so Picsou signs in as the member and downloads the two exports the web app
+offers: the portfolio (loans and instalments) and the wallet's operations. On Docker and Kubernetes a
+browser sidecar does it; Picsou Desktop opens LPB's own sign-in page in a window and reads the
+exports in Rust, with no browser to ship. The backend connector turns that read into one
+`CROWDFUNDING` account with a line per loan, and a `CHECKING` account for the wallet (issue #1045).
 
 ## How it works
 
@@ -411,11 +412,45 @@ date (the member's own subscription date, set on every row), so it is stable fro
 next. Two subscriptions to one project on one day are one
 loan. One browser runs at a time.
 
+### Picsou Desktop
+
+Camoufox is a 300 MB Firefox the desktop app does not ship, so the connector was greyed out there.
+Only the sign-in form needs a browser (its reCAPTCHA): the pages and exports behind it need the
+session's cookies alone.
+
+- **Sign-in** (`desktop/src-tauri/src/webview_bank/premiere_brique.rs`): the member signs in on LPB's
+  page in a native window. An init script ticks "Se souvenir de moi" (without it LPB would end the
+  session within hours) and hides the Google, Apple and LinkedIn buttons, which refuse to sign in
+  inside an app's window; such an account first sets a password with "Mot de passe oublié". The
+  main frame stays on `lapremierebrique.fr`. LPB has public pages (its projects), so leaving
+  the sign-in page proves nothing: each page past the account pages is checked over HTTP with the
+  window's cookies (`Reader::confirm_session`), and the window closes at the first page LPB serves
+  to a signed-in member. It closes by itself after 5 minutes.
+- **Routes** (`backend-rs/src/connectors/premiere_brique/webview.rs`): `POST …/webview/start`,
+  `GET …/webview/status/{processId}`, `POST …/webview/cancel/{processId}`, 404 outside Picsou Desktop.
+  A window belongs to the member who opened it. The poll that finds it signed in stores the session and
+  queues the import, as `POST /auth` does. Removing the connection closes the member's windows, and a
+  session that comes back afterwards is not stored. `GET /status` carries `webviewLoginSupported: true`,
+  which makes the panel show the window's button instead of the form.
+- **Reads** (`backend-rs/src/native_sidecars/premiere_brique/`): the same steps as the sidecar's
+  `/portfolio`, over HTTP. It reads the balance on the dashboard, subscribes to `ExportChannel` on
+  `/cable` with the page's `data-profile-id`, submits the page's export form with its CSRF token, and
+  downloads the file from the URL the channel pushes, from LPB's bucket only and with no cookie. The
+  answer is the sidecar's, field for field, so the connector does not know which one it reads. Ids
+  are part of it: `loanId` and `operationId` hash the same text in both.
+- LPB can answer `empty` instead of a link. No loan is then imported only when the wallet export agrees:
+  its operations add up to the balance and none is a repayment. Otherwise the read fails
+  (`PORTFOLIO_INCOMPLETE`) rather than emptying the account.
+
 ### Key files
 
 - `backend-rs/src/connectors/premiere_brique/` — routes, sign-in, import strategy, account mapping;
   `wallet.rs` turns the wallet operations into transactions, `loans.rs` reads each loan and its schedule,
-  `history.rs` rebuilds the loans account's past days
+  `history.rs` rebuilds the loans account's past days, `webview.rs` signs in on Picsou Desktop
+- `backend-rs/src/native_sidecars/premiere_brique/` — LPB read in Rust for the desktop: `mod.rs` the
+  session and the two exports, `cable.rs` the ActionCable subscription, `page.rs` what is read from
+  the HTML, `export.rs` the port of `export_parser.py`
+- `desktop/src-tauri/src/webview_bank/premiere_brique.rs` — the sign-in window
 - `backend-rs/src/ledger/crowdfunding_loans.rs` — the loans and schedules, on
   `backend-rs/migrations/V173__crowdfunding_loan.sql` / SQLite `V20__crowdfunding_loan.sql`
 - `backend-rs/src/accounts/crowdfunding_loans.rs` — the loans' read API under `/api/accounts/{id}`
@@ -438,6 +473,7 @@ loan. One browser runs at a time.
 | Camoufox, headful, `humanize` | Headless Chromium's sign-in was refused by the reCAPTCHA | Chromium; solving or bypassing the reCAPTCHA |
 | The app's own `.xlsx` export | Complete (every loan and instalment), stable columns, no pagination | Parsing the HTML and Turbo Stream cards |
 | Export URL read from the socket | Does not depend on how the page triggers the download | Waiting for a browser download |
+| On the desktop, a native window for the sign-in and Rust for the rest | The reCAPTCHA only guards the form; the member passes it themselves and Picsou never sees the password. Same pattern as BNP Paribas and Amex | Shipping Camoufox; keeping a hidden window open for every sync |
 | Standard-library `.xlsx` reader | No new dependency in the shared base image | `openpyxl` |
 | Capital owed, checked against the schedule | The figure the member gets back; two of LPB's sheets must agree | Invested amount, or capital plus accrued interest |
 | One account, a line per project ([ADR](../decisions/2026-12-14-premiere-brique-one-account.md)) | A member holds dozens of loans; lines keep the detail without crowding the account list. Reverses decision 3 of #1045 | One account per loan (the first version) |
@@ -471,7 +507,10 @@ loan. One browser runs at a time.
   cancelled rather than saved in the container.
 - The app's scripts come from a CloudFront distribution: `*.cloudfront.net` is allowed for passive
   script, stylesheet and image loads only.
-- Picsou Desktop does not ship Camoufox sidecars, so `premiere-brique-auth` is Docker/Kubernetes only.
+- `export_parser.py` and `native_sidecars/premiere_brique/export.rs` are one parser written twice: change
+  both. A different id would import every loan and operation a second time.
+- The session state is the same cookie list in both, so a database moved between Docker and the
+  desktop keeps its connection.
 
 ## Tests
 
@@ -485,7 +524,15 @@ loan. One browser runs at a time.
   rebuilt (subscriptions, cancellations, a collection, repayments, a loss, a finished loan a later
   read omits), never over a point read live, nor when it misses today by more than a cent or the
   wallet is not reconciled, the days between two imports given their closing values, none after
-  a refused import
+  a refused import; the desktop window's routes (404 elsewhere, one member's window closed to the
+  others, session stored once, failures, cancel, a disconnect at each step)
+- `backend-rs/tests/integration/native_sidecars_b/premiere_brique.rs` — the Rust reader against a fake
+  LPB (pages, export forms, `/cable`, downloads): the whole portfolio, expired session, a wallet that
+  fails, `empty` exports, a foreign download URL
+- `backend-rs/src/native_sidecars/premiere_brique/` (unit) — the parser's figures and ids equal to the
+  Python sidecar's, the page reader, the ActionCable frames
+- `desktop/src-tauri/src/webview_bank/premiere_brique.rs` (unit) — pages worth a check, provider
+  sign-ins blocked, cookies kept, a session given once
 - `backend-rs/src/connectors/premiere_brique/history.rs` (unit) — the loans account's curve and its checks
 - `backend-rs/src/connectors/premiere_brique/portfolio.rs` (unit) — one line per project and product,
   its cost, tickers
@@ -494,6 +541,8 @@ loan. One browser runs at a time.
 - `backend-rs/src/connectors/premiere_brique/wallet.rs` (unit tests) — pairing withholdings with
   repayments, withholdings present or not, unsettled operations, the capital split
 - `frontend/src/demo/premiere-brique.test.ts` — demo-mode endpoints
+- `frontend/src/components/sync/PremiereBriquePanel.test.tsx` — the form elsewhere, the window on the
+  desktop, cancel, failure
 - `frontend/src/components/crowdfunding/CrowdfundingLoansSection.test.tsx` — positions, late flag, order,
   finished loans and their total, a loss, the gross note written once, the sheet opened from each
 - `frontend/src/components/crowdfunding/UpcomingInstalmentsCard.test.tsx`, `LoanSheet.test.tsx`,

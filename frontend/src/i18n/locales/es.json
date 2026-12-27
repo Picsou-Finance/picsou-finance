@@ -2494,6 +2494,13 @@
       "noSession": "Ninguna sesión activa",
       "sessionActive": "Sesión activa",
       "scope": "Sincroniza sus préstamos de La Première Brique (capital pendiente, una línea por proyecto en una sola cuenta), sus suscripciones a proyectos aún en financiación y el saldo de su monedero. Una cuenta abierta con Google, Apple o LinkedIn necesita antes una contraseña: créela con «Mot de passe oublié» en el sitio de La Première Brique.",
+      "webview": {
+        "hint": "Inicie sesión directamente en el sitio oficial de La Première Brique, en una ventana dedicada. Picsou nunca ve su contraseña.",
+        "connect": "Conectar con La Première Brique",
+        "reconnect": "Reconectar La Première Brique",
+        "waiting": "Inicie sesión en la ventana de La Première Brique que se acaba de abrir…",
+        "waitingHint": "Introduzca su correo y su contraseña en el sitio de La Première Brique y deje marcada la casilla «Se souvenir de moi». La ventana se cerrará automáticamente al terminar."
+      },
       "errors": {
         "tooManyAttempts": "Demasiados intentos. Espere un momento.",
         "invalidCredentials": "Correo o contraseña de La Première Brique incorrectos.",

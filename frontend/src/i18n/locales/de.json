@@ -2494,6 +2494,13 @@
       "noSession": "Keine aktive Sitzung",
       "sessionActive": "Sitzung aktiv",
       "scope": "Synchronisiert Ihre Darlehen bei La Première Brique (ausstehendes Kapital, eine Position pro Projekt in einem einzigen Konto), Ihre Zeichnungen für Projekte in der Finanzierungsphase und das Guthaben Ihrer Geldbörse. Ein mit Google, Apple oder LinkedIn eröffnetes Konto braucht zuerst ein Passwort: Legen Sie es über „Mot de passe oublié“ auf der Website von La Première Brique fest.",
+      "webview": {
+        "hint": "Melden Sie sich in einem eigenen Fenster direkt auf der offiziellen Website von La Première Brique an. Picsou sieht Ihr Passwort nie.",
+        "connect": "Bei La Première Brique anmelden",
+        "reconnect": "La Première Brique erneut verbinden",
+        "waiting": "Melden Sie sich im gerade geöffneten Fenster von La Première Brique an…",
+        "waitingHint": "Geben Sie E-Mail-Adresse und Passwort auf der Website von La Première Brique ein und lassen Sie „Se souvenir de moi“ angehakt. Das Fenster schließt sich nach der Anmeldung automatisch."
+      },
       "errors": {
         "tooManyAttempts": "Zu viele Versuche. Bitte warten.",
         "invalidCredentials": "Falsche E-Mail-Adresse oder falsches Passwort für La Première Brique.",

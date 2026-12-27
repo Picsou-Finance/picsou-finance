@@ -1,6 +1,6 @@
 # Feature: Desktop app
 
-> Last updated: 2026-12-26
+> Last updated: 2026-12-27
 
 ## Opening the unsigned desktop app (macOS Gatekeeper & Windows SmartScreen)
 
@@ -180,16 +180,18 @@ The title bar and the loading page follow the theme chosen in Settings, Appearan
   `APP_NATIVE_SIDECARS=true` (and explicit `<BANK>_AUTH_URL` overrides still take precedence), so
   Desktop runs them with zero Python processes and `fetch_runtime.py` does not bundle them or
   `euro_information`.
-- **Three browser-protected connectors run through native OS WebViews** (`webview_bank/` for
-  Revolut, BNP Paribas / Hello bank!, and American Express): the shell opens a loopback HTTP
+- **Four browser-protected connectors run through native OS WebViews** (`webview_bank/` for
+  Revolut, BNP Paribas / Hello bank!, American Express and
+  [La Première Brique](la-premiere-brique.md#picsou-desktop)): the shell opens a loopback HTTP
   bridge on an ephemeral `127.0.0.1` port authenticated by `X-Picsou-Sidecar-Key` (constant-time
   comparison) and launches an interactive Tauri WebView window constrained by per-bank
   `on_navigation` host allowlists. No Camoufox or Firefox bundle is needed on Desktop. A completed
-  BNP or Amex login hands its `session_state` once, to the first `GET /webview/status/{process_id}`
+  BNP, Amex or La Première Brique login hands its `session_state` once, to the first `GET /webview/status/{process_id}`
   that reads it; an unclaimed one is dropped after `SNAPSHOT_CACHE_TTL`. Forgetting a bank while
   one of its login windows is open closes that window (`POST /webview/cancel/{process_id}` on the
   bridge), including when the disconnect lands while the window is still opening; a status poll
-  that arrives after the disconnect answers `AUTH_ATTEMPT_EXPIRED` and starts no sync. A WebView
+  that arrives after the disconnect answers `AUTH_ATTEMPT_EXPIRED` (`SESSION_EXPIRED` for La
+  Première Brique) and starts no sync. A WebView
   `processId` is refused by `POST /api/bnp/auth/complete` and stays usable by its own window.
 - On a later read, BNP Paribas and Hello bank! can return a cookie renewal after
   the session check, and Amex after the balance is parsed. The bridge keeps
@@ -409,7 +411,7 @@ SmartScreen still warns on the first install (see Windows above).
 
 - `desktop/src-tauri/src/supervisor.rs` — embedded SQLite setup, in-process backend, ports, secrets, legacy `postgres/` detection, first start
 - `desktop/src-tauri/src/upgrade.rs` — version marker, pre-upgrade `picsou.db` + `secrets/` backups (`0600`/`0700`), downgrade guard, restore, migration failure reading
-- `desktop/src-tauri/src/webview_bank/` — loopback HTTP bridge and native OS WebView bank connectors (Revolut, BNP Paribas / Hello bank!, Amex) with an `on_navigation` scheme filter and `on_page_load` main-frame host allowlists
+- `desktop/src-tauri/src/webview_bank/` — loopback HTTP bridge and native OS WebView bank connectors (Revolut, BNP Paribas / Hello bank!, Amex, La Première Brique) with an `on_navigation` scheme filter and `on_page_load` main-frame host allowlists
 - `desktop/src-tauri/src/main.rs` — the window and the startup thread
 - `desktop/src-tauri/src/enable_banking.rs` — dedicated Enable Banking OAuth WebView window and `/sync/callback` navigation interception (#590)
 - `desktop/src-tauri/src/external.rs` — https links the page opens in a new window, handed to the system browser
@@ -426,7 +428,7 @@ SmartScreen still warns on the first install (see Windows above).
 | Window loads the local backend URL | The SPA is not forked: same build as Docker | Bundling `dist` in Tauri, which would need a second API origin |
 | Embedded SQLite (`rusqlite`, WAL mode, `Decimal` UDFs) | Zero external DB process, ~50 MB smaller bundle, instant startup, `0600` local file permissions | Bundled PostgreSQL (`initdb`/`pg_ctl`/`pg_dump`), which added ~64–293 MB and 14 background processes |
 | Backend linked as a library, on its own tokio runtime | Readiness known in-process; no JRE (150 MB) or jar (132 MB); the window shows the app immediately after launch | A backend child process polled over HTTP |
-| Native Rust connectors + OS WebView bridge | Zero Python processes for 6 pure-HTTP banks, and native WebViews for Revolut/BNP/Amex without bundling Camoufox/Firefox | Shipping Camoufox (~300 MB) and Python sidecars for every bank |
+| Native Rust connectors + OS WebView bridge | Zero Python processes for 6 pure-HTTP banks, and native WebViews for Revolut/BNP/Amex/La Première Brique without bundling Camoufox/Firefox | Shipping Camoufox (~300 MB) and Python sidecars for every bank |
 | Versions from `sidecars.py --desktop` | The desktop follows the Docker release with no copy | Pins in the desktop build |
 
 ## Gotchas / Pitfalls
