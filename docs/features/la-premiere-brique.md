@@ -1,6 +1,6 @@
 # Feature: La Première Brique connector (`premiere-brique-auth`)
 
-> Last updated: 2026-12-15
+> Last updated: 2026-12-27
 
 ## Context
 
@@ -367,6 +367,13 @@ runs a headful Camoufox (Firefox, `humanize` on) under the shared Xvfb entrypoin
    whose export form (`POST /fr/mon-compte/portefeuille/exports`) yields every wallet operation since
    the account opened. A redirect back to the sign-in page is `SESSION_EXPIRED`.
 
+   LPB can push a `status` in place of the URL. `empty` means nothing to export: no operation for the
+   wallet, and no loan for the portfolio, but only when the wallet's successful operations add up to
+   the balance and none is a repayment. Otherwise the read is `PORTFOLIO_INCOMPLETE`, since importing
+   no loan would take every line out of the account. Any other status is an error and fails that
+   export at once (`UPSTREAM_UNAVAILABLE`), not after the 90 s wait. Both were read in LPB's public
+   script; neither has been seen on a live account.
+
 The export has three sheets, each a note line, a header line, then rows; columns are found by header:
 
 - **Mes prêts - Opération** and **Mes prêts - Locatif**: one row per loan. A loan's balance is the
@@ -503,6 +510,6 @@ loan. One browser runs at a time.
 
 - `services/premiere-brique-auth/test_export_parser.py` — balances, late loans, schedule check, ids,
   `.xlsx` limits, wallet text, on synthetic workbooks (`xlsx_fixture.py`)
-- `services/premiere-brique-auth/test_main.py` — allowed hosts, request guard, export frame, endpoint
-  status mapping
+- `services/premiere-brique-auth/test_main.py` — allowed hosts, request guard, export frame, `empty` and
+  error answers, endpoint status mapping
 - `services/premiere-brique-auth/test_sidecar_auth.py` — shared sidecar-key contract

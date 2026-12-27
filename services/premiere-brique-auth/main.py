@@ -13,8 +13,8 @@ browser driven at human speed: a refused token is reported as CAPTCHA_BLOCKED.
   /fr/investissements: loans and instalments) and the wallet's operations (/fr/mon-compte/
   portefeuille). LPB answers each request with 204 and later pushes a short-lived signed
   S3 URL over ActionCable (`ExportChannel`); the sidecar reads that frame, downloads the
-  `.xlsx` outside the browser and hands it to `export_parser`. LPB may push an error
-  status instead of a URL.
+  `.xlsx` outside the browser and hands it to `export_parser`. LPB may push a status instead
+  of a URL: `empty` (nothing to export) or an error.
 
 Credentials, session cookies, export URLs and financial data are never logged.
 """
@@ -34,6 +34,7 @@ from export_parser import (
     NAME_MAX_LENGTH,
     STATUS_MAX_LENGTH,
     PortfolioFormatError,
+    empty_portfolio,
     parse_portfolio_export,
     parse_wallet_balance,
     parse_wallet_export,
@@ -96,6 +97,9 @@ RECAPTCHA_MARKER = "recaptcha"
 # Devise's answer to a wrong e-mail or password, as LPB words it (2026-12-03).
 INVALID_CREDENTIALS_MARKER = "mot de passe incorrect"
 CHALLENGE_TITLES = ("just a moment", "un instant")
+# What LPB pushes in place of a URL when there is nothing to export. Read in its public script
+# (2026-12-27), never seen on a live account.
+EMPTY_EXPORT_STATUS = "empty"
 
 
 class InitiateRequest(BaseModel):
@@ -667,7 +671,8 @@ class _ExportWatch:
     def __init__(self, on_url: Callable[[str], None] | None = None) -> None:
         loop = asyncio.get_running_loop()
         self.subscribed: asyncio.Future[None] = loop.create_future()
-        self.url: asyncio.Future[str] = loop.create_future()
+        # The export's URL, or None when LPB has nothing to export.
+        self.url: asyncio.Future[str | None] = loop.create_future()
         # Told the URL in the frame's own callback: before the page's script can follow it.
         self.on_url = on_url
 
@@ -685,7 +690,11 @@ class _ExportWatch:
             if not self.url.done():
                 self.url.set_result(url)
         status = export_status_from_frame(payload)
-        if status is not None and not self.url.done():
+        if status is None or self.url.done():
+            return
+        if status == EMPTY_EXPORT_STATUS:
+            self.url.set_result(None)
+        else:
             # No URL follows an error: waiting for one would only end at the timeout.
             log.warning("LPB could not build the export")
             self.url.set_exception(HTTPException(status_code=502, detail="UPSTREAM_UNAVAILABLE"))
@@ -698,8 +707,9 @@ class _ExportWatch:
 
 async def _download_export(
     page: Page, context: BrowserContext, url: str, trigger: str, *, submit: bool = False,
-) -> bytes:
-    """Open `url`, ask for its export, and download the file LPB pushes.
+) -> bytes | None:
+    """Open `url`, ask for its export, and download the file LPB pushes; None when LPB has
+    nothing to export.
 
     `trigger` is the export link, clicked; with `submit`, the export form, submitted.
     """
@@ -736,6 +746,8 @@ async def _download_export(
     finally:
         page.remove_listener("websocket", watch.attach)
         page.remove_listener("close", watch.closed)
+    if export_url is None:
+        return None
     # Outside the page (the guard keeps S3 off its hosts) and without redirects: the signed
     # URL needs no cookie, and LPB's cookies are not scoped to S3 anyway.
     response = await context.request.get(export_url, max_redirects=0, timeout=DOWNLOAD_TIMEOUT_MS)
@@ -765,7 +777,7 @@ async def _wallet_operations(page: Page, context: BrowserContext) -> list[dict[s
     """
     try:
         data = await _download_export(page, context, WALLET_URL, 'form[action$="/portefeuille/exports"]', submit=True)
-        return parse_wallet_export(data)
+        return parse_wallet_export(data) if data is not None else []
     except HTTPException as exc:
         if exc.detail == "SESSION_EXPIRED":
             raise
@@ -775,6 +787,10 @@ async def _wallet_operations(page: Page, context: BrowserContext) -> list[dict[s
     except PlaywrightError:
         log.warning("LPB wallet export: browser failed")
     return None
+
+
+def _never_repaid(operations: list[dict[str, Any]]) -> bool:
+    return not any(op["succeeded"] and op["kind"] == "REPAYMENT" for op in operations)
 
 
 def _today() -> date:
@@ -803,7 +819,9 @@ async def portfolio(req: SessionRequest) -> dict | RenewalOnly:
         if renewed:
             replacement = json.dumps({"cookies": renewed}, separators=(",", ":"))
         portfolio_file = await _download_export(page, context, INVESTMENTS_URL, "#export-button")
-        snapshot = parse_portfolio_export(portfolio_file, _today())
+        snapshot = (
+            parse_portfolio_export(portfolio_file, _today()) if portfolio_file is not None else empty_portfolio()
+        )
         if not snapshot.pop("scheduleMatches"):
             raise PortfolioFormatError("PORTFOLIO_INCOMPLETE")
         operations = await _wallet_operations(page, context)
@@ -811,6 +829,14 @@ async def portfolio(req: SessionRequest) -> dict | RenewalOnly:
             sum((op["amountEur"] for op in operations if op["succeeded"]), Decimal("0.00"))
             if operations is not None else None
         )
+        reconciled = (
+            abs(operations_total - wallet) <= WALLET_TOLERANCE_EUR if operations_total is not None else None
+        )
+        # The export keeps repaid loans, and importing no loan takes every line out of the member's
+        # account: "nothing to export" is believed only next to a wallet no loan ever paid into.
+        if portfolio_file is None and not (reconciled and _never_repaid(operations)):
+            log.warning("LPB exported no loan to a member who may have some")
+            raise PortfolioFormatError("PORTFOLIO_INCOMPLETE")
         snapshot.update(
             walletEur=wallet,
             walletOperations=operations,
@@ -820,9 +846,7 @@ async def portfolio(req: SessionRequest) -> dict | RenewalOnly:
             pendingSubscriptions=(
                 pending_subscriptions(snapshot["loans"], operations) if operations is not None else None
             ),
-            walletReconciled=(
-                abs(operations_total - wallet) <= WALLET_TOLERANCE_EUR if operations_total is not None else None
-            ),
+            walletReconciled=reconciled,
             # Complete only when both exports were read.
             snapshotComplete=operations is not None,
             sessionState=await _refreshed_session(context, replacement or req.sessionState),

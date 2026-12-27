@@ -297,10 +297,17 @@ class ExportWatchTest(unittest.IsolatedAsyncioTestCase):
             await watch.url
         self.assertEqual(caught.exception.detail, "UPSTREAM_UNAVAILABLE")
 
+    async def test_nothing_to_export_is_an_answer_without_a_url(self):
+        watch = main._ExportWatch()
+        watch.frame(status_frame("empty"))
+        self.assertTrue(watch.url.done())
+        self.assertIsNone(await watch.url)
+
     async def test_only_the_first_answer_counts(self):
         watch = main._ExportWatch()
         watch.frame(frame(EXPORT_URL))
         watch.frame(status_frame("error"))
+        watch.frame(status_frame("empty"))
         self.assertEqual(await watch.url, EXPORT_URL)
 
     def test_a_malformed_export_url_is_ignored(self):
@@ -429,6 +436,9 @@ class DownloadExportTest(unittest.IsolatedAsyncioTestCase):
             await self.answered(FakePage(status_frame("error")))
         self.assertEqual((caught.exception.status_code, caught.exception.detail), (502, "UPSTREAM_UNAVAILABLE"))
 
+    async def test_nothing_to_export_downloads_nothing(self):
+        self.assertIsNone(await self.answered(FakePage(status_frame("empty"))))
+
 
 class SessionStateTest(unittest.TestCase):
     def test_a_state_without_cookies_is_refused(self):
@@ -532,6 +542,50 @@ class EndpointTest(unittest.TestCase):
         self.assertIsNone(body["walletReconciled"])
         self.assertFalse(body["snapshotComplete"])
         self.assertIsNone(body["pendingSubscriptions"])
+
+    def read_exports(self, balance, *exports):
+        with patch.object(main, "_wallet_balance", AsyncMock(return_value=Decimal(balance))), \
+                patch.object(main, "_download_export", AsyncMock(side_effect=exports)):
+            return self.post("/portfolio", {"sessionState": '{"cookies": []}'})
+
+    def test_an_empty_wallet_export_is_a_wallet_without_operations(self):
+        response = self.read_exports("0", export_bytes(), None)
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertEqual((len(body["loans"]), body["walletOperations"]), (1, []))
+        self.assertEqual(Decimal(str(body["walletOperationsTotalEur"])), Decimal("0"))
+        self.assertTrue(body["walletReconciled"])
+        self.assertTrue(body["snapshotComplete"])
+
+    def test_an_empty_portfolio_is_no_loan_when_the_wallet_confirms_it(self):
+        subscribed = wallet_export(movement("Crédit du compte", "500,00 €"),
+                                   movement("Souscription au projet Projet Alpha", "-300,00 €"))
+        for balance, wallet, pending in (
+            ("0", None, []),  # a new member: nothing in either export
+            ("200.05", subscribed, ["Projet Alpha"]),  # within LPB's rounding
+        ):
+            with self.subTest(balance=balance):
+                response = self.read_exports(balance, None, wallet)
+                self.assertEqual(response.status_code, 200)
+                body = response.json()
+                self.assertEqual((body["loans"], body["instalments"]), ([], []))
+                self.assertEqual(Decimal(str(body["loansTotalEur"])), Decimal("0"))
+                self.assertEqual([p["project"] for p in body["pendingSubscriptions"]], pending)
+                self.assertTrue(body["snapshotComplete"])
+
+    def test_an_empty_portfolio_the_wallet_does_not_confirm_is_refused(self):
+        # Importing no loan would take every line out of the member's account.
+        top_up = movement("Crédit du compte", "20,00 €")
+        repayment = movement("Remboursement mensualité nº1 liée au projet Projet Alpha", "10,00 €")
+        for reason, balance, wallet in (
+            ("a loan was repaid", "30.00", wallet_export(top_up, repayment)),
+            ("an operation is missing", "20.06", wallet_export(top_up)),
+            ("no operation explains the balance", "20.00", None),
+            ("the wallet export failed", "20.00", HTTPException(status_code=502, detail="UPSTREAM_UNAVAILABLE")),
+        ):
+            with self.subTest(reason=reason):
+                response = self.read_exports(balance, None, wallet)
+                self.assertEqual((response.status_code, response.json()["detail"]), (502, "PORTFOLIO_INCOMPLETE"))
 
     def test_a_wallet_renewal_survives_an_export_failure_but_never_an_expiry(self):
         cookie = {"name": "s", "value": "original", "domain": ".lapremierebrique.fr", "path": "/"}
