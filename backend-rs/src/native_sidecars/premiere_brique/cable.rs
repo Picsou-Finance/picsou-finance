@@ -260,14 +260,11 @@ mod tests {
             line
         });
 
-        let cable = Url::parse("http://lpb.test/cable").unwrap();
+        let cable = Url::parse("https://lpb.test/cable").unwrap();
         let refused = Listener::subscribe(&http, &cable, "42", Duration::from_secs(5)).await;
 
         assert!(refused.is_err());
-        assert_eq!(
-            asked.await.unwrap(),
-            "GET http://lpb.test/cable HTTP/1.1\r\n"
-        );
+        assert_eq!(asked.await.unwrap(), "CONNECT lpb.test:443 HTTP/1.1\r\n");
     }
 
     fn frame(value: Value) -> Frame {
