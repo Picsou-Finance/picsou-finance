@@ -163,11 +163,11 @@ pub struct Snapshot {
     #[serde(default, deserialize_with = "lenient")]
     pub instalments: Option<Vec<Instalment>>,
     pub wallet_eur: Option<Decimal>,
-    /// Every wallet operation since the account opened; None when the wallet export failed, or
-    /// when an operation could not be read (the loans and balances are still written).
+    /// Every wallet operation since the account opened; None when the wallet export failed or held
+    /// none, or when an operation could not be read (the loans and balances are still written).
     #[serde(default, deserialize_with = "lenient")]
     pub wallet_operations: Option<Vec<WalletOperation>>,
-    /// None when the sidecar could not read the wallet export: the loans and the wallet balance
+    /// None when the sidecar could not read the wallet export, or found it empty: the loans and the wallet balance
     /// are still written, the pending subscriptions are left as they were.
     pub pending_subscriptions: Option<Vec<PendingSubscription>>,
     /// False when the wallet's operations do not add up to its balance: a subscription made

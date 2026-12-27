@@ -195,7 +195,8 @@ class PortfolioPayload(BaseModel):
     loansTotalEur: Decimal = Field(ge=0)
     instalments: list[InstalmentPayload]
     walletEur: Decimal = Field(ge=0)
-    # None when the wallet export could not be read: the loans and the balance still are.
+    # None when the wallet export could not be read, or held nothing: the loans and the balance
+    # still are.
     walletOperations: list[WalletOperationPayload] | None
     walletOperationsTotalEur: Decimal | None
     walletReconciled: bool | None
@@ -836,8 +837,9 @@ async def portfolio(req: SessionRequest) -> dict | RenewalOnly:
         reconciled = (
             abs(operations_total - wallet) <= WALLET_TOLERANCE_EUR if operations_total is not None else None
         )
-        # The export keeps repaid loans, and importing no loan takes every line out of the member's
-        # account: "nothing to export" is believed only next to a wallet no loan ever paid into.
+        # The export keeps repaid loans: "nothing to export" is believed only next to a wallet no loan
+        # ever paid into. The backend refuses it too for a member whose loans it holds; this one is
+        # for the first import, which has nothing to compare with.
         if portfolio_file is None and not (reconciled and _never_repaid(operations)):
             log.warning("LPB exported no loan to a member who may have some")
             raise PortfolioFormatError("PORTFOLIO_INCOMPLETE")

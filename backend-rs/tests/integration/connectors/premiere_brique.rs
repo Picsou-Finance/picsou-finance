@@ -2715,6 +2715,30 @@ async fn a_read_listing_no_loan_leaves_the_accounts_per_loan_alone() {
 }
 
 #[tokio::test]
+async fn a_read_listing_no_loan_keeps_a_restored_account_per_loan_unless_it_is_at_zero() {
+    for (balance, error) in [("700", json!("PORTFOLIO_INCOMPLETE")), ("0", Value::Null)] {
+        let sidecar = MockServer::start().await;
+        let app = app_with_sidecar(URL, &sidecar).await;
+        let (client, member_id) = admin(&app).await;
+        store_session(&app, BANK, member_id, "state-1").await;
+        // The loans account exists, without a line: its one loan is repaid.
+        answer(&sidecar, "/portfolio", only_beta()).await;
+        sync(&app, &client).await;
+        assert!(lines(&app).await.is_empty());
+        let old = "premiere_brique_loan_L1";
+        old_account(&app, member_id, old, false, &[("2026-12-14", balance)]).await;
+        sidecar.reset().await;
+        answer(&sidecar, "/portfolio", snapshot(vec![], "0", Some(vec![]))).await;
+        assert_eq!(sync(&app, &client).await["lastSyncError"], error);
+        assert_eq!(
+            account(&app, old).await.map(|a| a.3),
+            (balance == "700").then(|| d("700")),
+            "money kept, an empty account migrated"
+        );
+    }
+}
+
+#[tokio::test]
 async fn a_read_listing_no_loan_is_taken_when_every_loan_was_repaid() {
     let sidecar = MockServer::start().await;
     let app = app_with_sidecar(URL, &sidecar).await;

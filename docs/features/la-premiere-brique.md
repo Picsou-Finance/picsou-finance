@@ -401,7 +401,7 @@ its capital, interest, bonus and penalty parts; LPB's schedule is per project, s
 its project and rank, not a loan), the wallet balance and every wallet operation. The portfolio is
 read and checked first; if the wallet export then fails, `walletOperations`, `walletOperationsTotalEur`
 and `walletReconciled` are null and the rest is still returned (an expired session still fails the
-read). An operation keeps LPB's own `status` next to `succeeded` (only "Réussi"), and `executedAt`
+read, and so does an `empty` portfolio export, which the wallet must confirm). An operation keeps LPB's own `status` next to `succeeded` (only "Réussi"), and `executedAt`
 carries the Paris offset LPB's wall-clock time leaves implicit. Each
 operation has a kind read from its label: `SUBSCRIPTION`, `SUBSCRIPTION_CANCELLED`, `REPAYMENT` (with
 its project and instalment number), `CSG_CRDS`, `INCOME_TAX`, `TOP_UP`, `WALLET_INTEREST`, `GIFT_CODE`,
