@@ -3228,3 +3228,28 @@ async fn trades_that_stop_explaining_a_line_give_it_back_the_cost_of_the_stateme
     assert_eq!(f.holdings(id).await[0].2, Some(dec("47.5")));
     assert_eq!(f.invested_today(id).await, dec("950"));
 }
+
+#[tokio::test]
+async fn an_import_leaves_the_cost_a_newer_statement_gave() {
+    let mut f = Fixture::new().await;
+    f.connect().await;
+    f.price("US0378331005", "95").await;
+    // The trades explain 20 of the 25 shares.
+    let positions = statement_with_trades(&AAPL_20.replace("position=\"20\"", "position=\"25\""));
+    f.flex(&[&positions, &positions.replace("0.95", "0.99")])
+        .await;
+    f.delayed_history(TWO_RATES).await;
+    let response = f.admin.post("/api/ibkr/sync").send().await;
+    assert_eq!(response.status, StatusCode::OK);
+    let id = response.json()[0]["id"].as_i64().unwrap();
+    f.next_day().await;
+    let response = f.admin.post("/api/ibkr/sync").send().await;
+    assert_eq!(response.status, StatusCode::OK);
+    let connection_id = f.connection_id().await;
+    assert!(ibkr::trade_history_running(&f.app.state, connection_id));
+    f.wait_for_history(connection_id).await;
+
+    assert_eq!(f.trades(id).await.len(), 2);
+    // 101 x 0.99, not the 101 x 0.95 of the statement the trades were fetched for.
+    assert_eq!(f.holdings(id).await[0].2, Some(dec("99.99")));
+}

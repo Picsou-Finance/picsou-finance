@@ -363,10 +363,10 @@ struct WrittenAccount {
 /// The lines in another currency than the euro by ticker, as the statement gives them.
 type ForeignLines = BTreeMap<String, StatementLine>;
 
-/// Quantity and average cost, rounded as the holding stores them.
+/// The average cost its holding was first stored with, and the sync that stored it.
 #[derive(Debug, Clone, Default)]
 struct StatementLine {
-    quantity: Decimal,
+    synced_at: Option<DateTime<Utc>>,
     average: Option<Decimal>,
 }
 
@@ -799,7 +799,7 @@ async fn cost_from_trades(
             .filter(|average| fits_transaction_numeric(*average));
         let average = match average {
             Some(average) => Some(average),
-            None if statement.quantity == holding.quantity => statement.average,
+            None if statement.synced_at == holding.last_synced_at => statement.average,
             // Written by a newer sync: that one's figure stays.
             None => continue,
         };
@@ -946,12 +946,6 @@ async fn upsert_account(
             // Opposite legs can net to exactly zero: a flat position, not a holding.
             continue;
         }
-        if let Some(line) = foreign.get_mut(&ticker) {
-            line.quantity = aggregate.quantity.round_dp_with_strategy(8, HALF_UP);
-            line.average = aggregate
-                .average_buy_in
-                .map(|average| average.round_dp_with_strategy(8, HALF_UP));
-        }
         let isin = isin_by_ticker
             .iter()
             .find(|(t, _)| *t == ticker)
@@ -972,7 +966,11 @@ async fn upsert_account(
             last_synced_at: Some(now),
             ..HoldingDraft::default()
         };
-        holdings::insert(&mut *conn, account.id, &draft, now).await?;
+        let holding = holdings::insert(&mut *conn, account.id, &draft, now).await?;
+        if let Some(line) = foreign.get_mut(&holding.ticker) {
+            line.synced_at = holding.last_synced_at;
+            line.average = holding.average_buy_in;
+        }
         persisted += 1;
     }
 
