@@ -754,6 +754,23 @@ async fn a_synced_row_no_rule_met_yet_is_paired_under_the_transfer_category_its_
     assert_eq!(f.category_of(rent).await, Some(f.virement.id));
 }
 
+/// A salary, not the other side of a purchase of the same amount.
+#[tokio::test]
+async fn a_credit_of_a_file_that_a_rule_files_as_income_is_not_paired() {
+    let f = Fixture::new().await;
+    let client = f.app.login_admin().await;
+    keyword_rule(&client, "salaire", "Salaire").await;
+    let checking = f.account(AccountType::Checking).await;
+    let other = f.account(AccountType::Checking).await;
+    let mut salary = Fixture::row(checking, "2026-11-02", "500");
+    salary.description = "Salaire".to_owned();
+    salary.is_manual = true;
+    f.insert(salary).await;
+    f.tx(other, "2026-11-02", "-500").await;
+
+    assert_eq!(f.pair().await, 0);
+}
+
 /// The server drops a request whose client is gone, here while the pairing waits for the member.
 #[tokio::test]
 async fn what_follows_an_import_goes_on_when_its_request_is_dropped() {
