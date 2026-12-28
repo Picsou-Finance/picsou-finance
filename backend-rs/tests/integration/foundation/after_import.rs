@@ -1,0 +1,62 @@
+//! Every module that stores synced or imported transactions ends in `sync::after_import`, so that
+//! a new connector cannot leave recurring detection out unnoticed.
+
+use std::path::{Path, PathBuf};
+
+/// Modules that store transactions and call nothing, with the reason.
+const EXEMPT: &[&str] = &[
+    // Its writer is called by what commits: `mcp/snapshot_hook.rs` and `connectors/external/sync.rs`.
+    "src/connectors/snapshot",
+    // Its sync does not exist yet: only the writer has landed (#1134).
+    "src/connectors/linxea",
+    // It stores trades only, all budget-neutral: detection never reads them.
+    "src/sync/ibkr",
+];
+
+fn source(path: &Path) -> String {
+    if path.is_dir() {
+        let entries = std::fs::read_dir(path).unwrap();
+        return entries.map(|e| source(&e.unwrap().path())).collect();
+    }
+    if path.extension().is_some_and(|e| e == "rs") {
+        return std::fs::read_to_string(path).unwrap();
+    }
+    String::new()
+}
+
+#[test]
+fn every_module_that_stores_transactions_runs_what_follows_an_import() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let stores = regex::Regex::new(
+        r"\b(transactions::insert\w*|insert_batch|replace_synced|(bank|sidecar)_import::import\w*|snapshot::write)\(",
+    )
+    .unwrap();
+    // A sync strategy is run by `SyncTemplate::execute`, which calls it for every bank.
+    let follows =
+        regex::Regex::new(r"\bafter_import::(run|detect_recurring)\(|\bimpl SyncStrategy for ")
+            .unwrap();
+    let modules: Vec<PathBuf> = ["src/connectors", "src/sync", "src/transfer"]
+        .iter()
+        .flat_map(|dir| std::fs::read_dir(root.join(dir)).unwrap())
+        .map(|entry| entry.unwrap().path())
+        .collect();
+    let mut silent: Vec<String> = modules
+        .iter()
+        .filter(|path| {
+            let text = source(path);
+            stores.is_match(&text) && !follows.is_match(&text)
+        })
+        .map(|path| {
+            let relative = path.strip_prefix(root).unwrap();
+            relative.to_string_lossy().replace('\\', "/")
+        })
+        .collect();
+    silent.sort();
+    let mut exempt = EXEMPT.to_vec();
+    exempt.sort_unstable();
+    assert_eq!(
+        silent, exempt,
+        "left: the modules that store transactions without calling sync::after_import; \
+         right: the exceptions"
+    );
+}

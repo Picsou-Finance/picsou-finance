@@ -552,12 +552,14 @@ pub(crate) async fn insert_batch(
 
 /// Writes every mutable column of a loaded row back (JPA save).
 pub async fn update<'e>(db: impl DbExec<'e>, tx: &Transaction) -> sqlx::Result<Transaction> {
-    write_back(db, tx, "category_id = $8, category_manual = $9", None).await
+    let choices = "category_id = $8, category_manual = $9, recurring_series_id = $16";
+    write_back(db, tx, choices, None).await
 }
 
 /// [`update`] for a bank sync, which rewrites rows it read a moment earlier. The category is
 /// written only when the sync changed it from `read_category`, the one it read, and nobody filed
-/// the row since: a member who files, corrects or clears a category meanwhile keeps that choice.
+/// the row since: a member who files, corrects or clears a category meanwhile keeps that choice. The
+/// series that a recurring detection linked meanwhile stays too.
 pub async fn update_synced<'e>(
     db: impl DbExec<'e>,
     tx: &Transaction,
@@ -567,24 +569,25 @@ pub async fn update_synced<'e>(
     // of a peer loan).
     let filed_here = "$27 AND category_id IS NOT DISTINCT FROM $28 \
                       AND (category_manual = false OR category_id IS NULL)";
-    let category = format!(
+    let choices = format!(
         "category_id = CASE WHEN {filed_here} THEN $8 ELSE category_id END, \
-         category_manual = CASE WHEN {filed_here} THEN $9 ELSE category_manual END"
+         category_manual = CASE WHEN {filed_here} THEN $9 ELSE category_manual END, \
+         recurring_series_id = COALESCE(recurring_series_id, $16)"
     );
-    write_back(db, tx, &category, Some(read_category)).await
+    write_back(db, tx, &choices, Some(read_category)).await
 }
 
 async fn write_back<'e>(
     db: impl DbExec<'e>,
     tx: &Transaction,
-    category: &str,
+    choices: &str,
     read_category: Option<Option<i64>>,
 ) -> sqlx::Result<Transaction> {
     let sql = format!(
         "UPDATE \"transaction\" SET account_id = $2, date = $3, description = $4, amount = $5, type = $6, \
-         category = $7, {category}, counterparty = $10, merchant_label = $11, \
+         category = $7, {choices}, counterparty = $10, merchant_label = $11, \
          merchant_brand_id = $12, ai_suggested_category_id = $13, ai_confidence = $14, external_id = $15, \
-         recurring_series_id = $16, native_currency = $17, is_manual = $18, budget_neutral = $19, \
+         native_currency = $17, is_manual = $18, budget_neutral = $19, \
          external_transaction_id = $20, tx_type = $21, ticker = $22, name = $23, quantity = $24, \
          price_per_unit = $25, fees = $26 WHERE id = $1 RETURNING {TRANSACTION_RETURNING}"
     );

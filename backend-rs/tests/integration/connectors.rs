@@ -22,7 +22,7 @@ mod external_accounts;
 mod external_connection;
 mod external_sync;
 mod fortuneo;
-mod lbp;
+pub(crate) mod lbp;
 mod natixis;
 mod premiere_brique;
 mod removal;

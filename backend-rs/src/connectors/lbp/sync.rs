@@ -29,6 +29,7 @@ use crate::ledger::sidecar::{SidecarBank, SidecarErrorCode, SourceSyncResult, Sy
 use crate::ledger::sync_values::{clean, java_is_blank, limit};
 use crate::ledger::valuation::{self, SnapshotContext};
 use crate::ledger::{members, transactions};
+use crate::sync::after_import;
 
 const BANK: SidecarBank = SidecarBank::Lbp;
 pub const PROVIDER: &str = "La Banque Postale";
@@ -703,6 +704,7 @@ async fn execute(state: &AppState, job: SyncJob) {
     .await;
     match outcome {
         Ok(Some(accounts)) => {
+            after_import::detect_recurring(state, member_id);
             tracing::info!(
                 "La Banque Postale sync completed (member={member_id}; accounts={accounts})"
             );
