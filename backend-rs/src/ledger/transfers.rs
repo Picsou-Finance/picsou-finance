@@ -8,7 +8,7 @@
 use std::collections::{HashMap, HashSet};
 
 use async_trait::async_trait;
-use chrono::{DateTime, Days, NaiveDate, Utc};
+use chrono::{DateTime, Days, NaiveDate, SubsecRound, Utc};
 use rust_decimal::Decimal;
 
 use super::accounts;
@@ -318,7 +318,8 @@ impl DividendClassifier for NoDividendClassifier {
 /// budget, then pairs transfers, so neither a recognised dividend nor a copy is ever paired; the
 /// PayPal pass runs again after, so a PayPal row pairing just took gives its copy back at once.
 /// Pairing and the PayPal pass look back LOOKBACK_DAYS, or to the oldest row stored since
-/// `import_started` and the other leg it may have before it: a connector may read a year at once.
+/// `import_started` and the other leg it may have before it: a connector may read a year at once, a
+/// file several.
 /// Past LOOKBACK_DAYS, a pair needs a leg this import stored, and a bank row an earlier sync left out
 /// of the budget stays out unless pairing takes its PayPal row. That takes the copies the first PayPal
 /// pass found: when it fails, only recent legs are paired, and older ones wait for a recategorization.
@@ -332,8 +333,10 @@ pub async fn after_import(
     today: NaiveDate,
     now: DateTime<Utc>,
 ) {
+    // The database keeps microseconds: a row stored at this very instant would read as an older one.
+    let import_started = import_started.trunc_subsecs(6);
     let recent = today - Days::new(LOOKBACK_DAYS);
-    let from = match transactions::oldest_synced_since(db, member_id, import_started).await {
+    let from = match transactions::oldest_stored_since(db, member_id, import_started).await {
         Ok(oldest) => oldest.map_or(recent, |date| recent.min(date - Days::new(MAX_DAY_GAP))),
         Err(e) => {
             tracing::error!("Import window unknown for member {member_id}: {e}");

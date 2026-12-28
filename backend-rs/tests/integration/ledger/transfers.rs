@@ -4,7 +4,7 @@
 use std::str::FromStr;
 
 use async_trait::async_trait;
-use chrono::{DateTime, Days, NaiveDate, Utc};
+use chrono::{DateTime, Days, NaiveDate, TimeDelta, Utc};
 use picsou::db::Db;
 use picsou::error::{AppError, AppResult};
 use picsou::ledger::model::{AccountType, Category, NewTransaction, Transaction, TransactionType};
@@ -683,7 +683,8 @@ async fn after_import_pairs_back_to_the_oldest_row_of_the_import() {
     let stored = f.tx(checking, "2026-03-02", "-500").await;
     let before = f.tx(checking, "2026-01-05", "-70").await;
     f.tx(livret, "2026-01-05", "70").await;
-    let started = epoch() + Days::new(1);
+    // A clock is finer than the microseconds the database keeps.
+    let started = epoch() + Days::new(1) + TimeDelta::nanoseconds(500);
     let row = Fixture::row(livret, "2026-03-05", "500");
     let imported = transactions::insert(f.db(), &row, started)
         .await
