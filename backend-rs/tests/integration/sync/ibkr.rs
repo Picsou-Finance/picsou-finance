@@ -2857,7 +2857,7 @@ impl Fixture {
     }
 }
 
-/// One execution of AAPL in USD, commission included in `cash`.
+/// One execution of AAPL in USD, without commission.
 fn aapl_trade(id: &str, day: &str, side: &str, quantity: &str, price: &str, rate: &str) -> String {
     format!(
         "<Trade accountId=\"U1234567\" currency=\"USD\" {rate} assetCategory=\"STK\" \
@@ -3087,4 +3087,73 @@ async fn a_foreign_line_gets_its_cost_even_when_its_history_waits() {
     );
     assert_eq!(f.holdings(id).await[0].2, Some(dec("85.85")));
     assert_eq!(f.invested_today(id).await, dec("1717"));
+}
+
+/// AAPL and IWDA, the trades of AAPL still being fetched. Returns the account and the connection.
+async fn importing_two_rates(f: &Fixture, next: &str) -> (i64, i64) {
+    f.connect().await;
+    f.price("US0378331005", "95").await;
+    f.price("IWDA", "90").await;
+    let positions = format!("{AAPL_20}{IWDA_5}");
+    f.flex(&[
+        &statement_with_trades(&positions),
+        &statement_with_trades(next),
+    ])
+    .await;
+    f.delayed_history(TWO_RATES).await;
+    let response = f.admin.post("/api/ibkr/sync").send().await;
+    assert_eq!(response.status, StatusCode::OK);
+    let id = response.json()[0]["id"].as_i64().unwrap();
+    (id, f.connection_id().await)
+}
+
+#[tokio::test]
+async fn a_foreign_line_gets_its_cost_when_another_line_changed_during_the_import() {
+    let f = Fixture::new().await;
+    let sold = IWDA_5.replace("position=\"5\"", "position=\"2\"");
+    let (id, connection_id) = importing_two_rates(&f, &format!("{AAPL_20}{sold}")).await;
+    let response = f.admin.post("/api/ibkr/sync").send().await;
+    assert_eq!(response.status, StatusCode::OK);
+    assert!(ibkr::trade_history_running(&f.app.state, connection_id));
+    f.wait_for_history(connection_id).await;
+
+    assert_eq!(f.holdings(id).await[0].2, Some(dec("85.85")));
+    // 1717 + 2 x 80.
+    assert_eq!(f.invested_today(id).await, dec("1877"));
+}
+
+#[tokio::test]
+async fn an_import_ending_after_midnight_corrects_the_points_of_both_days() {
+    let mut f = Fixture::new().await;
+    let (id, connection_id) = importing_two_rates(&f, &format!("{AAPL_20}{IWDA_5}")).await;
+    let first_day = f.app.state.clock.today();
+    f.next_day().await;
+    let response = f.admin.post("/api/ibkr/sync").send().await;
+    assert_eq!(response.status, StatusCode::OK);
+    assert!(ibkr::trade_history_running(&f.app.state, connection_id));
+    f.wait_for_history(connection_id).await;
+
+    let invested: Vec<Decimal> = picsou::db::query_scalar(
+        "SELECT invested_amount FROM balance_snapshot WHERE account_id = $1 AND date >= $2 \
+         ORDER BY date",
+    )
+    .bind(id)
+    .bind(first_day)
+    .fetch_all(&f.app.state.db)
+    .await
+    .unwrap();
+    // 1717 + 5 x 80, on each day.
+    assert_eq!(invested, vec![dec("2117"), dec("2117")]);
+}
+
+#[tokio::test]
+async fn an_import_leaves_an_account_taken_over_by_hand_meanwhile_alone() {
+    let f = Fixture::new().await;
+    let (id, connection_id) = importing_two_rates(&f, AAPL_20).await;
+    keep_by_hand(&f.app, &f.admin, "ibkr_U1234567").await;
+    assert!(ibkr::trade_history_running(&f.app.state, connection_id));
+    f.wait_for_history(connection_id).await;
+
+    assert_left_alone(&f.app, "ibkr_U1234567").await;
+    assert!(f.trades(id).await.is_empty());
 }

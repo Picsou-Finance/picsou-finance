@@ -468,8 +468,10 @@ async fn import_trade_history(
             accounts::find_by_id_and_member(&mut tx.as_handle(), covered.picsou_id, member_id)
                 .await?
                 .filter(|account| {
-                    account.external_account_id.as_deref()
-                        == Some(&format!("ibkr_{}", covered.ibkr_id))
+                    // Not one the member took over by hand meanwhile, as at the sync.
+                    !account.is_kept_by_hand()
+                        && account.external_account_id.as_deref()
+                            == Some(&format!("ibkr_{}", covered.ibkr_id))
                 })
         else {
             continue;
@@ -537,22 +539,12 @@ async fn import_trade_history(
         // or one whose query gained "Breakout by Day", reconnected or not): drawn again with it,
         // once. A first import has none: it draws its days with the cash.
         let redraw = cash_from_opening && !covered.cash_drawn;
-        // The replay compares the trades with the stored holdings: they must be the ones the
-        // statement the trades were fetched for wrote. If a sync changed them meanwhile, a sale
-        // after `fetched_through` would read as shares gone without a trade; the next import,
-        // fetched for the newer statement, draws the history instead. Compared by content, so a
-        // sync that wrote the same holdings changes nothing.
-        if holdings_revision(&mut tx.as_handle(), account.id).await? != covered.revision {
-            tracing::info!(
-                "IBKR: positions synced again during the trade history import; the history is \
-                 drawn at the next import"
-            );
-            continue;
-        }
         // The positions were written before these trades were stored: their cost, and the point
-        // that sync wrote, follow now. Even when the history below waits: the quantities say
-        // whether the trades are all there.
+        // that sync wrote, follow now. Even when the history below waits: each line's quantity
+        // says whether its trades are all there.
         let prices = &*state.ledger.prices;
+        let same_holdings =
+            holdings_revision(&mut tx.as_handle(), account.id).await? == covered.revision;
         if cost_from_trades(
             &mut tx.as_handle(),
             prices,
@@ -563,8 +555,27 @@ async fn import_trade_history(
         )
         .await?
         {
-            valuation::refresh_today_point(&mut tx.as_handle(), prices, &account, written.day)
-                .await?;
+            // Today's too: a sync after midnight may have written it while this import ran. The
+            // day before is not valued with other holdings than its own.
+            let mut days = BTreeSet::from([state.clock.today()]);
+            if same_holdings {
+                days.insert(written.day);
+            }
+            for day in days {
+                valuation::refresh_today_point(&mut tx.as_handle(), prices, &account, day).await?;
+            }
+        }
+        // The replay compares the trades with the stored holdings: they must be the ones the
+        // statement the trades were fetched for wrote. If a sync changed them meanwhile, a sale
+        // after `fetched_through` would read as shares gone without a trade; the next import,
+        // fetched for the newer statement, draws the history instead. Compared by content, so a
+        // sync that wrote the same holdings changes nothing.
+        if !same_holdings {
+            tracing::info!(
+                "IBKR: positions synced again during the trade history import; the history is \
+                 drawn at the next import"
+            );
+            continue;
         }
         // Its positions describe a later day than the trades reach (another account's statement
         // ends earlier): a sale in between would read as shares gone without a trade.

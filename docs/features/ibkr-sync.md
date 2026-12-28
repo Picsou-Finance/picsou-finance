@@ -192,7 +192,9 @@ sync, and sold lines stay visible.
     in, a split, a trade not imported yet), when a purchase has no rate or price, when more was sold
     than bought since the line last held nothing, and when the statement has no `toDate`. After a
     purchase whose import fails, the whole line takes the statement's cost until an import succeeds;
-    without a new trade, a failed import changes nothing.
+    without a new trade, a failed import changes nothing. Shares sold and bought back in the
+    same number leave the quantity as it was: the line keeps its former cost until their trades
+    are imported.
   - The cost is only as good as the stored trades, as on the past days: a commission that is not
     exported, or charged in a third currency, and transaction taxes are left out of it. A Trades
     section with neither `Currency` nor `FX Rate To Base` stores every price as euros: the setup
