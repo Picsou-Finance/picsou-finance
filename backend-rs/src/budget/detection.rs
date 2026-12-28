@@ -28,8 +28,9 @@ use crate::ledger::{accounts, members, merchants, transfers};
 
 const MIN_OCCURRENCES: usize = 3;
 const LOOKBACK_DAYS: u64 = 400;
-/// Two years and a little more: a payment made once a year is seen with the two before it.
-const YEARLY_LOOKBACK_DAYS: u64 = 800;
+/// Two years and a little more: a payment made once a year is seen with the two before it. Nothing older
+/// is read.
+pub const YEARLY_LOOKBACK_DAYS: u64 = 800;
 /// How far from its date of the year before a yearly payment may come.
 const YEARLY_SLACK_DAYS: i64 = 14;
 const RECENT_WINDOW: usize = 4;

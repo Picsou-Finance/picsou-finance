@@ -25,7 +25,11 @@ use crate::connectors::support::{
 
 /// The monthly payments of `label`, as the Boursorama sidecar sends them.
 fn payments(label: &str) -> Vec<Value> {
-    MONTHLY
+    payments_on(label, &MONTHLY)
+}
+
+fn payments_on(label: &str, dates: &[&str]) -> Vec<Value> {
+    dates
         .iter()
         .map(|date| {
             json!({
@@ -170,6 +174,20 @@ async fn a_sync_detects_again_once_a_stored_payment_has_changed() {
         sync_bourso(&app, &client).await;
         assert_eq!(series(&app, &client).await.len(), 1, "{change}");
     }
+}
+
+/// What is paid once a year is looked for further back than the rest.
+#[tokio::test]
+async fn a_sync_detects_again_once_an_older_payment_shows_a_yearly_series() {
+    let (app, client, _, sidecar) = bourso().await;
+    bourso_answers(&sidecar, payments_on("INSURANCE", &["2025-06-10"])).await;
+    sync_bourso(&app, &client).await;
+    assert!(series(&app, &client).await.is_empty());
+
+    let both = payments_on("INSURANCE", &["2024-06-10", "2025-06-10"]);
+    bourso_answers(&sidecar, both).await;
+    sync_bourso(&app, &client).await;
+    assert_eq!(series(&app, &client).await, ["INSURANCE"]);
 }
 
 #[tokio::test]

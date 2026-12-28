@@ -22,9 +22,6 @@ const EXECUTOR: &str = "recurring-detection";
 /// How long a detection waits for the bank syncs under way: one may never end.
 const OTHER_SYNCS: Duration = Duration::from_secs(600);
 
-/// As far back as `detection::detect` reads.
-const LOOKBACK_DAYS: u64 = 400;
-
 /// The day of each member's last successful detection and the payments it read. The day counts too:
 /// a series ends without a new payment. Lost on a restart, so the first import that follows always
 /// detects, which makes up for a detection it cut short.
@@ -100,7 +97,7 @@ async fn detect_changed(state: &AppState, member_id: i64) -> AppResult<()> {
 /// A hash of what a detection would read, which changes when a bank corrects a payment in place and
 /// when a missing exchange rate comes back, as well as with a new payment.
 async fn payments(state: &AppState, member_id: i64, today: NaiveDate) -> AppResult<u64> {
-    let from = today - Days::new(LOOKBACK_DAYS);
+    let from = today - Days::new(detection::YEARLY_LOOKBACK_DAYS);
     let rows = repo::member_between(&state.db, member_id, from, today).await?;
     let mut hasher = DefaultHasher::new();
     for t in &rows {
