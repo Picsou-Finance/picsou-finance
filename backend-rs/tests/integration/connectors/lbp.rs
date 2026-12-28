@@ -12,8 +12,8 @@ use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::support::{
-    admin, answer, app_with_sidecar, assert_left_alone, balances, count, d, fail, keep_by_hand,
-    member, n, seed_relabelled, settle,
+    OLD_TRANSFER, admin, answer, app_with_sidecar, assert_left_alone, balances, count, d, fail,
+    keep_by_hand, member, n, old_month, seed_relabelled, settle, store_old_credit,
 };
 
 const URL: &str = "LBP_AUTH_URL";
@@ -916,4 +916,24 @@ async fn a_category_corrected_by_hand_during_a_sync_is_kept() {
             .await
             .unwrap();
     assert_eq!(category, Some(gifts), "the member's last choice");
+}
+
+#[tokio::test]
+async fn a_sync_pairs_a_transfer_with_the_side_the_member_already_had() {
+    let sidecar = MockServer::start().await;
+    let mut current = acct("1001", "CURRENT_ACCOUNT", Some("CCP"), "100.00");
+    current["transactions"] = json!([tx("t1", OLD_TRANSFER, "-500.00", "VIREMENT LIVRET")]);
+    let accounts = json!({ "accounts": [current], "unsupported": [] });
+    answer(&sidecar, "/accounts", accounts).await;
+    let app = app_with_sidecar(URL, &sidecar).await;
+    let (client, member_id) = admin(&app).await;
+    let (other, other_id) = member(&app, "alice").await;
+    store_old_credit(&app, member_id).await;
+    store_old_credit(&app, other_id).await;
+    store_lbp_session(&app, member_id, "plain-state").await;
+
+    assert_eq!(sync(&app, &client).await["syncStatus"], "SUCCESS");
+
+    assert_eq!(old_month(&client).await, (d("0"), d("0")));
+    assert_eq!(old_month(&other).await, (d("500"), d("0")));
 }

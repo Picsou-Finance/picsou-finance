@@ -3,9 +3,13 @@
 
 use std::time::Duration;
 
+use chrono::Days;
 use futures::FutureExt;
 use picsou::connectors::sidecar::session::{self, SidecarSession};
+use picsou::ledger::accounts::{self, NewAccount};
+use picsou::ledger::model::{AccountType, NewTransaction};
 use picsou::ledger::sidecar::SidecarBank;
+use picsou::ledger::transactions;
 use picsou::testing::{ADMIN_USERNAME, Client, TestApp};
 use rust_decimal::Decimal;
 use wiremock::MockServer;
@@ -81,6 +85,52 @@ pub async fn series(app: &TestApp, client: &Client) -> Vec<String> {
         .collect();
     labels.sort();
     labels
+}
+
+/// The day of an old transfer of 500 EUR: far past the 90 days every sync looks back.
+pub const OLD_TRANSFER: &str = "2025-06-10";
+
+/// The incoming side of that transfer, which an earlier sync stored on the member's savings account.
+/// The clock then ticks: an import that reads its start once its rows are stored takes them for old.
+pub async fn store_old_credit(app: &TestApp, member_id: i64) {
+    let earlier = app.state.clock.now() - Days::new(1);
+    let mut savings = NewAccount::new(member_id, "Livret", AccountType::LivretA);
+    savings.is_manual = false;
+    let savings = accounts::insert(&app.state.db, &savings, earlier)
+        .await
+        .expect("savings account");
+    let day = OLD_TRANSFER.parse().expect("day");
+    let credit = NewTransaction::new(savings.id, day, "VIREMENT RECU", d("500"));
+    transactions::insert(&app.state.db, &credit, earlier)
+        .await
+        .expect("credit");
+    app.clock.tick();
+}
+
+/// A rule of the member that files the rows holding `keyword` under the default category `name`.
+pub async fn keyword_rule(client: &Client, keyword: &str, name: &str) {
+    let categories = client.get("/api/categories").send().await.json();
+    let mut all = categories.as_array().expect("categories").iter();
+    let category = &all.find(|c| c["name"] == name).expect("category")["id"];
+    let rule =
+        serde_json::json!({"matchType": "KEYWORD", "pattern": keyword, "categoryId": category});
+    let rules = client.post("/api/categorization-rules").json(&rule);
+    let created = rules.send().await;
+    assert_eq!(created.status, 201, "{}", created.text());
+}
+
+pub async fn recategorize(client: &Client) {
+    let path = "/api/categorization-rules/recategorize";
+    let done = client.post(path).send().await;
+    assert_eq!(done.status, 200, "{}", done.text());
+}
+
+/// What the member's budget counts as income and as spending in the month of [`OLD_TRANSFER`].
+pub async fn old_month(client: &Client) -> (Decimal, Decimal) {
+    let path = format!("/api/cashflow?period=CYCLE&anchor={OLD_TRANSFER}");
+    let month = client.get(&path).send().await.json();
+    let total = |name: &str| d(&month[name].to_string()).normalize();
+    (total("income"), total("expense"))
 }
 
 pub async fn session_of(
