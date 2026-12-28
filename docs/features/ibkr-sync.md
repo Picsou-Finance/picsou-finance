@@ -189,14 +189,13 @@ sync, and sold lines stay visible.
   the trades already stored, and again once the import stored the new ones, which then values
   today's point again (a MANUAL point stays, and so does the one of the day before when the import
   ends after midnight).
-  - The statement's cost stays when the query has no Trades section (even if it had one before),
-    when the quantities differ (shares transferred in, a split, a trade not imported yet), when a
-    purchase has no rate or price, when more was sold than bought since the line last held nothing,
-    and when the statement has no `toDate`. After a
-    purchase whose import fails, the whole line takes the statement's cost until an import succeeds;
-    without a new trade, a failed import changes nothing. Shares sold and bought back in the
-    same number leave the quantity as it was: the line keeps its former cost until their trades
-    are imported.
+  - The statement's cost stays when no import can follow (no Trades section, or no `dateOpened`
+    after a reconnection), when the quantities differ (shares transferred in, a split, a trade not
+    imported yet), when a purchase has no rate or price, when more was sold than bought since the
+    line last held nothing, and when the statement has no `toDate`. After a purchase whose import
+    fails, the whole line takes the statement's cost until an import succeeds; without a new trade,
+    a failed import changes nothing. Shares sold and bought back in the same number leave the
+    quantity as it was: the line keeps its former cost until their trades are imported.
   - The cost is only as good as the stored trades, as on the past days: a commission that is not
     exported, or charged in a third currency, and transaction taxes are left out of it. A Trades
     section with neither `Currency` nor `FX Rate To Base` stores every price as euros: the setup

@@ -273,13 +273,13 @@ async fn do_sync(
     let mut written = Vec::new();
     let mut every_account_known = !statement.is_empty();
     for (data, tickers) in statement.iter().zip(resolved) {
-        let foreign = foreign_tickers(data, &tickers);
+        let mut foreign = foreign_lines(data, &tickers);
         let response = upsert_account(
             state,
             &mut tx.as_handle(),
             data,
             tickers,
-            &foreign,
+            &mut foreign,
             member_id,
             now,
             today,
@@ -357,8 +357,17 @@ struct Written {
 struct WrittenAccount {
     ibkr_id: String,
     revision: HoldingsRevision,
-    /// See [`foreign_tickers`].
-    foreign: BTreeSet<String>,
+    foreign: ForeignLines,
+}
+
+/// The lines in another currency than the euro by ticker, as the statement gives them.
+type ForeignLines = BTreeMap<String, StatementLine>;
+
+/// Quantity and average cost, rounded as the holding stores them.
+#[derive(Debug, Clone, Default)]
+struct StatementLine {
+    quantity: Decimal,
+    average: Option<Decimal>,
 }
 
 /// An account's holdings as quantity per ticker: what the replay compares the trades with.
@@ -730,9 +739,10 @@ async fn empty_numberless_account(
     Ok(())
 }
 
-/// The tickers of the positions held in another currency than the euro: only their cost depends on
-/// the rate of a day. A row without its currency is foreign when it carries another rate than 1.
-fn foreign_tickers(data: &IbkrAccountData, tickers: &[Option<Resolved>]) -> BTreeSet<String> {
+/// The positions held in another currency than the euro: only their cost depends on the rate of a
+/// day. A row without its currency is foreign when it carries another rate than 1. upsert_account
+/// fills in their figures.
+fn foreign_lines(data: &IbkrAccountData, tickers: &[Option<Resolved>]) -> ForeignLines {
     data.positions
         .iter()
         .zip(tickers)
@@ -743,18 +753,20 @@ fn foreign_tickers(data: &IbkrAccountData, tickers: &[Option<Resolved>]) -> BTre
                 .is_some_and(|rate| rate != Decimal::ONE),
         })
         .filter_map(|(_, resolved)| resolved.as_ref()?.ticker.clone())
+        .map(|ticker| (ticker, StatementLine::default()))
         .collect()
 }
 
 /// Gives each `foreign` line the cost of its stored purchases, each at the rate of its own day
 /// (#1600), when they add up to exactly the quantity IBKR reports on `through`, the day the
 /// positions describe. Any other line (no trades, shares transferred in, a split, a purchase not
-/// imported yet) keeps the cost of the statement, at the rate of that day. Whether a cost changed.
+/// imported yet) keeps the cost of the statement, at the rate of that day, or gets it back when the
+/// trades just stored no longer explain it. Whether a cost changed.
 async fn cost_from_trades(
     conn: &mut DbHandle<'_>,
     prices: &dyn PriceRead,
     account_id: i64,
-    foreign: &BTreeSet<String>,
+    foreign: &ForeignLines,
     through: Option<NaiveDate>,
     now: DateTime<Utc>,
 ) -> AppResult<bool> {
@@ -776,33 +788,40 @@ async fn cost_from_trades(
         };
     let mut changed = false;
     for holding in holdings::find_by_account(&mut *conn, account_id).await? {
-        let Some(line) = purchased
-            .get(&holding.ticker)
-            .filter(|line| foreign.contains(&holding.ticker) && line.quantity == holding.quantity)
-        else {
+        let Some(statement) = foreign.get(&holding.ticker) else {
             continue;
         };
-        let average = divide(line.cost_eur, line.quantity, 8, HALF_UP);
-        // The same column type as a trade's amounts: a malformed trade never fails the sync.
-        if holding.average_buy_in == Some(average) || !fits_transaction_numeric(average) {
+        let average = purchased
+            .get(&holding.ticker)
+            .filter(|line| line.quantity == holding.quantity)
+            .map(|line| divide(line.cost_eur, line.quantity, 8, HALF_UP))
+            // The same column type as a trade's amounts: a malformed trade never fails the sync.
+            .filter(|average| fits_transaction_numeric(*average));
+        let average = match average {
+            Some(average) => Some(average),
+            None if statement.quantity == holding.quantity => statement.average,
+            // Written by a newer sync: that one's figure stays.
+            None => continue,
+        };
+        if holding.average_buy_in == average {
             continue;
         }
         let mut draft = HoldingDraft::from(&holding);
-        draft.average_buy_in = Some(average);
+        draft.average_buy_in = average;
         holdings::update(&mut *conn, holding.id, &draft, now).await?;
         changed = true;
     }
     Ok(changed)
 }
 
-/// `tickers` is resolve_tickers' answer for `data`, `foreign` its foreign_tickers.
+/// `tickers` is resolve_tickers' answer for `data`, `foreign` its foreign_lines, whose figures it fills in.
 #[allow(clippy::too_many_arguments)]
 async fn upsert_account(
     state: &AppState,
     conn: &mut DbHandle<'_>,
     data: &IbkrAccountData,
     tickers: Vec<Option<Resolved>>,
-    foreign: &BTreeSet<String>,
+    foreign: &mut ForeignLines,
     member_id: i64,
     now: DateTime<Utc>,
     today: NaiveDate,
@@ -927,6 +946,12 @@ async fn upsert_account(
             // Opposite legs can net to exactly zero: a flat position, not a holding.
             continue;
         }
+        if let Some(line) = foreign.get_mut(&ticker) {
+            line.quantity = aggregate.quantity.round_dp_with_strategy(8, HALF_UP);
+            line.average = aggregate
+                .average_buy_in
+                .map(|average| average.round_dp_with_strategy(8, HALF_UP));
+        }
         let isin = isin_by_ticker
             .iter()
             .find(|(t, _)| *t == ticker)
@@ -952,9 +977,14 @@ async fn upsert_account(
     }
 
     let prices = &*state.ledger.prices;
-    // Without the Trades section no import follows: the trades stored before would explain the
-    // lines for good, whatever was sold and bought back since.
-    let through = data.statement_date.filter(|_| data.reports_trades);
+    // When no import can follow (see fetch_trade_history), the trades stored before would explain
+    // the lines for good, whatever was sold and bought back since.
+    let imports = data.reports_trades
+        && (data.date_opened.is_some()
+            || connection::trade_progress(&mut *conn, account.id)
+                .await?
+                .is_some());
+    let through = data.statement_date.filter(|_| imports);
     cost_from_trades(&mut *conn, prices, account.id, foreign, through, now).await?;
     // With nothing held the live path would fall back to the stored, now stale balance; a
     // holdings-driven account with no holding is worth its cash (zero without a Cash Report).
@@ -993,8 +1023,7 @@ struct Covered {
     picsou_id: i64,
     /// The holdings the positions sync wrote: those the trades are for.
     revision: HoldingsRevision,
-    /// Its lines in another currency than the euro.
-    foreign: BTreeSet<String>,
+    foreign: ForeignLines,
     /// The day its positions describe.
     statement_day: NaiveDate,
     /// Its opening (AccountInformation's dateOpened), when exported.

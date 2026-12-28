@@ -3174,7 +3174,7 @@ async fn a_position_without_its_currency_is_foreign_when_its_rate_is_not_one() {
 }
 
 #[tokio::test]
-async fn a_query_that_lost_its_trades_section_gives_the_cost_of_the_statement() {
+async fn stored_trades_give_no_cost_once_no_import_can_follow() {
     let f = Fixture::new().await;
     f.connect().await;
     f.price("US0378331005", "95").await;
@@ -3182,9 +3182,49 @@ async fn a_query_that_lost_its_trades_section_gives_the_cost_of_the_statement() 
     let id = f.synced().await;
     assert_eq!(f.holdings(id).await[0].2, Some(dec("85.85")));
 
+    // The section is gone from the query.
+    let positions = statement_with_trades(AAPL_20);
     f.server.reset().await;
-    let without = statement_with_trades(AAPL_20).replace("<Trades/>", "");
-    f.flex(&[&without]).await;
+    f.flex(&[&positions.replace("<Trades/>", "")]).await;
     f.synced().await;
     assert_eq!(f.holdings(id).await[0].2, Some(dec("95.95")));
+
+    // Reconnected with a query that does not export the opening date.
+    f.connect().await;
+    f.server.reset().await;
+    f.flex(&[&positions.replace(" dateOpened=\"20241201\"", "")])
+        .await;
+    f.synced().await;
+    assert_eq!(f.holdings(id).await[0].2, Some(dec("95.95")));
+}
+
+#[tokio::test]
+async fn trades_that_stop_explaining_a_line_give_it_back_the_cost_of_the_statement() {
+    let f = Fixture::new().await;
+    f.connect().await;
+    f.price("US0378331005", "95").await;
+    f.answers(AAPL_20, "20260113", TWO_RATES).await;
+    let id = f.synced().await;
+
+    // 20 shares split into 40, then 20 sold: the sync still finds 20 bought and 20 held, until the
+    // import brings the sale.
+    let sale = aapl_trade(
+        "2003",
+        "20260112",
+        "SELL",
+        "-20",
+        "50",
+        "fxRateToBase=\"0.9\"",
+    );
+    f.answers(
+        &AAPL_20.replace("costBasisPrice=\"101\"", "costBasisPrice=\"50\""),
+        "20260113",
+        &TWO_RATES.replace("</Trades>", &format!("{sale}</Trades>")),
+    )
+    .await;
+    f.synced().await;
+    assert_eq!(f.trades(id).await.len(), 3);
+    // 50 x 0.95.
+    assert_eq!(f.holdings(id).await[0].2, Some(dec("47.5")));
+    assert_eq!(f.invested_today(id).await, dec("950"));
 }
