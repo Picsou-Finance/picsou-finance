@@ -1072,7 +1072,7 @@ async fn a_row_filed_by_hand_while_the_rules_run_keeps_the_members_category() {
         async {
             if sqlite {
                 // One writer: the member's request waits for this one too.
-                tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+                c.app.wait_for_blocked(2).await;
             } else {
                 filed.notified().await;
             }

@@ -900,7 +900,7 @@ async fn a_category_corrected_by_hand_during_a_sync_is_kept() {
         async {
             if sqlite {
                 // One writer: the member's request waits for this one too.
-                tokio::time::sleep(Duration::from_millis(300)).await;
+                app.wait_for_blocked(2).await;
             } else {
                 corrected.notified().await;
             }
