@@ -19,6 +19,7 @@ use crate::error::{AppError, AppResult};
 use crate::ledger::model::{Account, AccountType, CategoryKind, NewTransaction, TransactionType};
 use crate::ledger::sync_values::java_trim;
 use crate::ledger::{accounts, categorize, holdings, transactions};
+use crate::sync::after_import;
 
 const TR_CRYPTO_ISIN_PREFIX: &str = "XF000";
 
@@ -157,6 +158,7 @@ pub async fn import_transactions_csv(
     accounts::get_or_throw(&mut tx, account_id, member_id).await?;
     let result = import_transactions(state, &mut tx.as_handle(), csv, member_id).await?;
     tx.commit().await?;
+    after_import::detect_recurring(state, member_id);
     Ok(result)
 }
 

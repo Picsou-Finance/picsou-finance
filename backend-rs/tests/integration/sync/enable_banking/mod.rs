@@ -6,6 +6,7 @@ mod connect;
 mod connector;
 mod controller;
 mod deferred_cards;
+mod recurring_detection;
 mod resync;
 mod savings;
 mod statement_cards;
