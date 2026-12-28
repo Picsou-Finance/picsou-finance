@@ -165,8 +165,13 @@ with any 4xx or 5xx status; text beside it is never shown.
 
 A sync is queued when a sign-in opens a session, when the member asks (`POST …/sync`) and by
 the scheduled sync, after the built-in sources and in the order of the declaration, for the
-connectors whose manifest says `unattendedSync`. Each connector has a queue of its own: two
-syncs of one connector never overlap, and a slow connector holds nobody else back.
+connectors whose manifest says `unattendedSync`. Each connector has a queue of its own, which
+serves its members one at a time: a slow connector holds back no other connector and no bank.
+
+What follows any import follows a connector's sync: dividends, PayPal copies and the pairing of
+internal transfers, then the [detection of recurring payments](./budget.md), in the background.
+That detection first lets the syncs under way end, for every member, but for 15 minutes at most:
+one sync always fits, several members waiting for a very slow connector may not.
 
 - Picsou calls `POST /sync` with `{"sessionState": "…"}` and nothing else, for `syncSeconds`
   at most (300 by default, 600 at most). The call is never replayed.

@@ -17,7 +17,7 @@ use super::external::{KEY, app, connector, manifest};
 use super::external_connection::{
     SESSION, answers, my_club, ok, received, refusal, sign_in, status, stored,
 };
-use super::support::{d, member, next_daily_sync, settle};
+use super::support::{MONTHLY, d, member, next_daily_sync, series, settle};
 
 const OTHER_KEY: &str = "other-key-0123456789abcdef0123456789ab";
 const RENEWED: &str = "opaque-session-of-ada-0002";
@@ -420,6 +420,25 @@ async fn a_position_no_market_quotes_keeps_the_value_the_connector_gave() {
         .map(|a| a["currentBalanceEur"].as_f64())
         .collect();
     assert_eq!(worth, [Some(3000.0)]);
+}
+
+#[tokio::test]
+async fn the_operations_of_a_connector_reach_the_recurring_series() {
+    let (server, app) = my_club().await;
+    let (alice, _) = member(&app, "alice").await;
+    let _initiate = opens(&server, KEY).await;
+    let monthly = MONTHLY.map(|day| {
+        json!({"externalId": day, "date": day, "description": "SPOTIFY", "amount": "-10.00", "type": "OTHER"})
+    });
+    let wallet = snapshot(json!([{
+        "id": "wallet", "name": "My Club wallet", "type": "CHECKING", "currency": "EUR",
+        "balance": "250.00", "transactions": monthly,
+    }]));
+    let _sync = answers(&server, KEY, "/sync", synced(SESSION, wallet)).await;
+
+    connect(&app, &alice, "my-club").await;
+
+    assert_eq!(series(&app, &alice).await, ["SPOTIFY"]);
 }
 
 #[tokio::test]

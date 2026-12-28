@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 /// Modules that store transactions and call nothing, with the reason.
 const EXEMPT: &[&str] = &[
-    // Its writer is called by the route that commits, `mcp/snapshot_hook.rs`.
+    // Its writer is called by what commits: `mcp/snapshot_hook.rs` and `connectors/external/sync.rs`.
     "src/connectors/snapshot",
     // Its sync does not exist yet: only the writer has landed (#1134).
     "src/connectors/linxea",
@@ -28,7 +28,7 @@ fn source(path: &Path) -> String {
 fn every_module_that_stores_transactions_runs_what_follows_an_import() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let stores = regex::Regex::new(
-        r"\b(transactions::insert\w*|insert_batch|replace_synced|(bank|sidecar)_import::import\w*)\(",
+        r"\b(transactions::insert\w*|insert_batch|replace_synced|(bank|sidecar)_import::import\w*|snapshot::write)\(",
     )
     .unwrap();
     // A sync strategy is run by `SyncTemplate::execute`, which calls it for every bank.

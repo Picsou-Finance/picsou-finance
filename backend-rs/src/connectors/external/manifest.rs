@@ -30,7 +30,7 @@ const INITIATE_CAP: u32 = 180;
 const INITIATE_SECONDS: u32 = 120;
 const COMPLETE_SECONDS: u32 = 120;
 const COMPLETE_CAP: u32 = 300;
-const SYNC_CAP: u32 = 600;
+pub const SYNC_CAP: u32 = 600;
 const SYNC_SECONDS: u32 = 300;
 
 static FIELD_ID: LazyLock<Regex> =
