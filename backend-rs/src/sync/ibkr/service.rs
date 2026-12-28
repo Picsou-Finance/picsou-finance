@@ -296,6 +296,7 @@ async fn do_sync(
                 written.push(WrittenAccount {
                     ibkr_id: data.account_id.clone(),
                     revision: holdings_revision(&mut tx.as_handle(), account.id).await?,
+                    cash: account.cash_balance,
                     foreign,
                 });
             }
@@ -359,6 +360,7 @@ struct Written {
 struct WrittenAccount {
     ibkr_id: String,
     revision: HoldingsRevision,
+    cash: Option<Decimal>,
     /// See [`foreign_tickers`].
     foreign: BTreeSet<String>,
 }
@@ -442,16 +444,19 @@ async fn import_trade_history(
             needs.currency(currency);
         }
     }
-    // The point of the sync is valued again once the trades are stored.
+    state.ledger.prices.prefetch(&needs, today).await;
+    backfill_trade_prices(state, &history, member_id).await;
+    // The point of the sync is valued again once the trades are stored. Asked last: the backfill
+    // can outlast what the quote cache keeps, and the transaction must not wait for a provider.
+    let mut quotes = PriceNeeds::default();
     for covered in &history.accounts {
         let external_id = format!("ibkr_{}", covered.ibkr_id);
-        needs.merge(
+        quotes.merge(
             valuation::needs_of_external(&mut state.db.pool_handle(), member_id, &external_id)
                 .await?,
         );
     }
-    state.ledger.prices.prefetch(&needs, today).await;
-    backfill_trade_prices(state, &history, member_id).await;
+    state.ledger.prices.prefetch(&quotes, today).await;
 
     let now = state.clock.now();
     let mut tx = state.db.begin().await?;
@@ -556,9 +561,9 @@ async fn import_trade_history(
         .await?
         {
             // Today's too: a sync after midnight may have written it while this import ran. The
-            // day before is not valued with other holdings than its own.
+            // day before is not valued with other holdings or cash than its own.
             let mut days = BTreeSet::from([state.clock.today()]);
-            if same_holdings {
+            if same_holdings && account.cash_balance == covered.cash {
                 days.insert(written.day);
             }
             for day in days {
@@ -785,12 +790,13 @@ async fn cost_from_trades(
         else {
             continue;
         };
-        let average = Some(divide(line.cost_eur, line.quantity, 8, HALF_UP));
-        if holding.average_buy_in == average {
+        let average = divide(line.cost_eur, line.quantity, 8, HALF_UP);
+        // The same column type as a trade's amounts: a malformed trade never fails the sync.
+        if holding.average_buy_in == Some(average) || !fits_transaction_numeric(average) {
             continue;
         }
         let mut draft = HoldingDraft::from(&holding);
-        draft.average_buy_in = average;
+        draft.average_buy_in = Some(average);
         holdings::update(&mut *conn, holding.id, &draft, now).await?;
         changed = true;
     }
@@ -1000,6 +1006,8 @@ struct Covered {
     picsou_id: i64,
     /// The holdings the positions sync wrote: those the trades are for.
     revision: HoldingsRevision,
+    /// The cash it stored with them.
+    cash: Option<Decimal>,
     /// Its lines in another currency than the euro.
     foreign: BTreeSet<String>,
     /// The day its positions describe.
@@ -1161,6 +1169,7 @@ async fn fetch_trade_history(
             ibkr_id: data.account_id.clone(),
             picsou_id: account.id,
             revision: positions.revision.clone(),
+            cash: positions.cash,
             foreign: positions.foreign.clone(),
             statement_day,
             opened: data.date_opened,

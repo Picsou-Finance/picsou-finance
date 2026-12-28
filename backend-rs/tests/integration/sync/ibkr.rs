@@ -3157,3 +3157,45 @@ async fn an_import_leaves_an_account_taken_over_by_hand_meanwhile_alone() {
     assert_left_alone(&f.app, "ibkr_U1234567").await;
     assert!(f.trades(id).await.is_empty());
 }
+
+#[tokio::test]
+async fn a_position_without_its_currency_is_foreign_when_its_rate_is_not_one() {
+    for (positions, trades, average) in [
+        (AAPL_20.replace("currency=\"USD\" ", ""), TWO_RATES, "85.85"),
+        (IWDA_5.replace("currency=\"EUR\" ", ""), TRADES, "80"),
+    ] {
+        assert!(!positions.contains("currency"));
+        let f = Fixture::new().await;
+        f.connect().await;
+        f.answers(&positions, "20260113", trades).await;
+        let id = f.synced().await;
+        assert_eq!(f.holdings(id).await[0].2, Some(dec(average)));
+    }
+}
+
+#[tokio::test]
+async fn a_point_of_the_day_before_is_not_valued_with_the_cash_of_the_next() {
+    let mut f = Fixture::new().await;
+    f.connect().await;
+    f.price("US0378331005", "95").await;
+    let cash = "<CashReport><CashReportCurrency accountId=\"U1234567\" \
+                currency=\"BASE_SUMMARY\" toDate=\"20260113\" endingCash=\"1000\"/></CashReport>";
+    let before = statement_with_trades(AAPL_20);
+    let after = before.replace("<OpenPositions>", &format!("{cash}<OpenPositions>"));
+    f.flex(&[&before, &after]).await;
+    f.delayed_history(TWO_RATES).await;
+    let response = f.admin.post("/api/ibkr/sync").send().await;
+    assert_eq!(response.status, StatusCode::OK);
+    let id = response.json()[0]["id"].as_i64().unwrap();
+    f.next_day().await;
+    let response = f.admin.post("/api/ibkr/sync").send().await;
+    assert_eq!(response.status, StatusCode::OK);
+    let connection_id = f.connection_id().await;
+    assert!(ibkr::trade_history_running(&f.app.state, connection_id));
+    f.wait_for_history(connection_id).await;
+
+    assert_eq!(f.balance_on(id, "2026-01-15").await, Some(dec("1900")));
+    assert_eq!(f.balance_on(id, "2026-01-16").await, Some(dec("2900")));
+    // The new day has the corrected cost and its cash.
+    assert_eq!(f.invested_today(id).await, dec("2717"));
+}
