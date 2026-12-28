@@ -952,15 +952,10 @@ async fn upsert_account(
     }
 
     let prices = &*state.ledger.prices;
-    cost_from_trades(
-        &mut *conn,
-        prices,
-        account.id,
-        foreign,
-        data.statement_date,
-        now,
-    )
-    .await?;
+    // Without the Trades section no import follows: the trades stored before would explain the
+    // lines for good, whatever was sold and bought back since.
+    let through = data.statement_date.filter(|_| data.reports_trades);
+    cost_from_trades(&mut *conn, prices, account.id, foreign, through, now).await?;
     // With nothing held the live path would fall back to the stored, now stale balance; a
     // holdings-driven account with no holding is worth its cash (zero without a Cash Report).
     // The valuation adds the cash to the holdings otherwise.

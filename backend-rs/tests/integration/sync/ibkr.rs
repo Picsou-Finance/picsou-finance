@@ -3172,3 +3172,19 @@ async fn a_position_without_its_currency_is_foreign_when_its_rate_is_not_one() {
         assert_eq!(f.holdings(id).await[0].2, Some(dec(average)));
     }
 }
+
+#[tokio::test]
+async fn a_query_that_lost_its_trades_section_gives_the_cost_of_the_statement() {
+    let f = Fixture::new().await;
+    f.connect().await;
+    f.price("US0378331005", "95").await;
+    f.answers(AAPL_20, "20260113", TWO_RATES).await;
+    let id = f.synced().await;
+    assert_eq!(f.holdings(id).await[0].2, Some(dec("85.85")));
+
+    f.server.reset().await;
+    let without = statement_with_trades(AAPL_20).replace("<Trades/>", "");
+    f.flex(&[&without]).await;
+    f.synced().await;
+    assert_eq!(f.holdings(id).await[0].2, Some(dec("95.95")));
+}

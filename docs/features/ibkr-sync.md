@@ -189,9 +189,10 @@ sync, and sold lines stay visible.
   the trades already stored, and again once the import stored the new ones, which then values
   today's point again (a MANUAL point stays, and so does the one of the day before when the import
   ends after midnight).
-  - The statement's cost stays when the quantities differ (no Trades section, shares transferred
-    in, a split, a trade not imported yet), when a purchase has no rate or price, when more was sold
-    than bought since the line last held nothing, and when the statement has no `toDate`. After a
+  - The statement's cost stays when the query has no Trades section (even if it had one before),
+    when the quantities differ (shares transferred in, a split, a trade not imported yet), when a
+    purchase has no rate or price, when more was sold than bought since the line last held nothing,
+    and when the statement has no `toDate`. After a
     purchase whose import fails, the whole line takes the statement's cost until an import succeeds;
     without a new trade, a failed import changes nothing. Shares sold and bought back in the
     same number leave the quantity as it was: the line keeps its former cost until their trades
@@ -205,7 +206,9 @@ sync, and sold lines stay visible.
     can differ from the average cost of the past days after a partial sale.
   - Points already recorded are not corrected.
   - A spin-off leaves the quantity of the parent line as it was: its trades still explain it, so it
-    keeps its whole cost while IBKR moves a part to the new line.
+    keeps its whole cost while IBKR moves a part to the new line: that part counts twice.
+  - Trades of one day are replayed in the order they were stored, as on the past days: a line whose
+    sale comes before the purchase it needs keeps the statement's cost until it is sold out.
 - **Date format.** Keep the Flex Query's default `yyyyMMdd` (or `yyyy-MM-dd`); the day-first
   and month-first formats are ambiguous and the trade is skipped.
 - **Validated against a live account (2026-12-03),** on a copy of a real database: three and a
