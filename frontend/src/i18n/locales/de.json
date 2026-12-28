@@ -536,7 +536,15 @@
       "noData": "Hier ist noch kein Wertpapier eingeordnet.",
       "showMore_one": "{{count}} weitere anzeigen",
       "showMore_other": "{{count}} weitere anzeigen",
-      "showLess": "Weniger anzeigen"
+      "showLess": "Weniger anzeigen",
+      "breakdownTitle": "Aufteilung",
+      "viewLabel": "Ansicht",
+      "views": {
+        "bar": "Liste",
+        "donut": "Ring",
+        "treemap": "Kacheln"
+      },
+      "scoreHelp": "Zur Bewertung: {{dimension}}"
     },
     "projection": {
       "years": "{{count}} Jahre",
@@ -565,6 +573,7 @@
       "series": {
         "reference": "Referenz",
         "range": "Je nach Marktlage",
+        "gains": "Gewinne",
         "custom": "Deine Rendite"
       },
       "rangeValue": "{{low}} bis {{high}}",
@@ -944,7 +953,7 @@
     "jouissanceDate": "Datum der Nutzungsberechtigung",
     "annualDistribution": "Jährliche Ausschüttung je Anteil (€)",
     "annualDistributionHint": "Betrag und Rhythmus gehören zusammen: beides oder keins. Schätzt die kommenden Zahlungen. Reinvestierte Beträge bleiben außerhalb des Budgets.",
-    "distributionFrequency": "Ausschüttungsrhythmus",
+    "distributionFrequency": "Ausschüttungs\u00adrhythmus",
     "frequencyMonthly": "Monatlich",
     "frequencyQuarterly": "Vierteljährlich",
     "frequencyNone": "Nicht angegeben",
@@ -2627,6 +2636,7 @@
         "sessionExpired": "Die Sitzung ist abgelaufen. Melde Dich erneut an.",
         "formatChanged": "Die Website der Bank sieht nicht mehr wie erwartet aus. Es wurde nichts importiert.",
         "invalidSessionState": "Die gespeicherte Sitzung ist unbrauchbar. Melde Dich erneut an.",
+        "unreachable": "Picsou konnte nicht mit der Bank kommunizieren. Prüfe Deine Verbindung oder versuche es später erneut.",
         "serverError": "Etwas ist schiefgelaufen. Versuche es später erneut."
       },
       "keypad": {
@@ -2858,7 +2868,7 @@
       "netPayHint": "Beide Angaben stehen auf deiner Gehaltsabrechnung.",
       "monthlyNetBeforeTax": "Monatliches Netto vor Steuern (€)",
       "withholdingTaxRate": "Quellensteuersatz (%)",
-      "netIncomeDerived": "Monatliches Netto:",
+      "netIncomeDerived": "Monatliches Netto",
       "savingsCapacity": "Monatliche Sparfähigkeit (€)",
       "riskProfile": "Risikoprofil",
       "risk": {
@@ -4547,6 +4557,7 @@
       "expensesPerMonth": "Ausgaben pro Monat",
       "incomePerMonth": "Einnahmen pro Monat",
       "lateSince": "Überfällig seit {{date}}",
+      "awaitedSince": "Erwartet seit {{date}}",
       "staleSince": "Seit {{date}} nicht mehr gesehen",
       "aboutSeries": "Zu {{name}}",
       "upcomingTotal": "Summe bis {{date}}",

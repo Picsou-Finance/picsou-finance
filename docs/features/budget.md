@@ -141,9 +141,8 @@ left at end = left so far + Σ signed recurring dues from today to the cycle's l
 ```
 
 `left so far` is the flow diagram's unspent (or shortfall) node, so the figure and the diagram below
-it never disagree. The parts are cells (`FactTable`) beside the figure from a 48rem card, under it
-below, each with its sign under its label; a part that is zero (nothing saved, nothing sent out) is
-left out.
+it never disagree. The parts are tiles (`FactTable`) under the figure, each with its sign under its
+label; a part that is zero (nothing saved, nothing sent out) is left out.
 Under the figure, only its date (« Au 31 décembre 2026 »): how it is reached is behind its info
 icon. A past cycle has no dues ahead: it shows what was left
 on its last day, and the envelopes and dues cards make way for a note. The home page's This month
@@ -393,10 +392,10 @@ left untouched.
   two lines beside what is left, which keeps to one line. A spending-breakdown row lets its
   transaction count drop under the name, and a card's title row puts its link or period choice
   under the title when both do not fit (`CardTitleRow`), rather than break the title. Grids take their columns from the tab's width, not
-  the screen's, since the sidebar takes 300px of it: the parts of the amount left are a receipt (one
-  line each between dividers, amount at the end) at every width, beside the figure from a 48rem
-  card. They were blocks side by side until 2026-12-17: five different figures on one line read as
-  one run. A part is a label and an amount, nothing more: the dues card beside lists the dues. The
+  the screen's, since the sidebar takes 300px of it: the parts of the amount left are
+  tiles under it, two a line on a phone and up to five on a wide card, never bare figures side by
+  side, which read as one run. A part is a label and an amount, nothing more: the dues card lists
+  the dues. The
   envelopes and dues cards sit side by side from 48rem, and a to-categorize row puts its controls beside
   the title only from a 54rem list.
   `e2e/narrow-cards.spec.ts` checks these at 360, 768 and 1024px, with a check that no text in the
@@ -565,7 +564,34 @@ silently**, with a safety net so silent ≠ unexplained.
   `analyse(transactions)` then scores a `Candidate`:
   `confidence = 0.45·regularity + 0.35·amountStability + 0.20·volume`. Amounts are classified
   `FIXED` (≤ 0.15 spread) / `VARIABLE` (≤ 0.40) / `UNSTABLE` (rejected). A series **auto-confirms**
-  only with **≥ 3 occurrences, regular intervals, FIXED amount, and confidence ≥ 0.80**. `assign`
+  only with **≥ 3 occurrences, regular intervals, FIXED amount, and confidence ≥ 0.80**. An income
+  must also have been steady over the whole lookback, not just over its last four payments.
+  What is not regular that way gets a second look, with a `Latitude`:
+  - **Income** (every payment comes in, none is an internal transfer or pays back a loan or a card, or
+    the member follows the series): regular by its dates alone, whatever its amounts. A wage follows
+    the hours worked. It is `VARIABLE`, so it waits for the member's word, and its moving median makes
+    no price step.
+  - **Followed** (an expense of a `CONFIRMED` series): one odd amount among the last four does not
+    end it. Other expenses keep the 40% limit, or the weekly shopping would look like a subscription.
+  - Both may miss one payment, and have a few extra ones (`without_extras`: one in five at most),
+    such as a bonus the employer pays apart. An extra payment is not linked to the series, nor is
+    what a followed payee pays back, however often: the payments already linked tell the direction.
+  - An income the member does not follow yet has only its dates to speak for it, so they must agree
+    better (`dates_agree`): one payment in five at most may be extra, missing or over ten days off.
+    Otherwise the repayments of a friend, at any date, would often look like one.
+  - An odd amount before the usual day, even the day before, is left undecided (`without_undecided`):
+    expenses paid back by the employer do not stand for the wage, which is still due. Once that day has
+    passed without another payment, it was the payment of that period, and stays linked if the wage
+    comes later still.
+  - A payee whose references start to change while its amounts vary is still one series, when its
+    payments go on after those regular alone.
+
+  This second look adds series and removes none. Money of a fixed amount received on a loan or a card, or
+  moved between two accounts of the member, was already listed, and still is.
+
+  These come after the others, so they never take the name of a series regular on its own, and are
+  never confirmed silently.
+  `assign`
   gives each group its existing series: the one its payments are already linked to, else the one
   with its label and direction, case-insensitively (`recurring::by_label` /
   `(member_id, lower(label))`), or the one with its label in the other direction, when it was typed
@@ -585,8 +611,22 @@ silently**, with a safety net so silent ≠ unexplained.
   `upsert` **never resurrects an `IGNORED` series**, auto-confirms only what is still `SUGGESTED`,
   and on a price step stamps `previous_amount` + `price_changed_at`, while linking every grouped row
   via `transaction.recurring_series_id`.
-- **Price-change detection** — `isPriceChange(prev, curr)` fires only on a step that is **both**
-  ≥ 0.01 absolute **and** > 5% relative, so cent-level drift on a "fixed" subscription stays quiet.
+- **Due date and margin** — `next_due` asks each of the last five payments where the next one falls if
+  it keeps its day, and takes the latest day that two of them share, give or take 2. A wage paid early
+  before a holiday so leaves the next one on its usual day, while a new day counts from its second
+  payment on. A payment on the last day of a month may stand for any later day: 28 February does not
+  turn the 31st into the 28th. Without a shared day, it is one period after the last payment. When the
+  payments count the days instead (every 28 days, or twice a month), it is that many days after it. A
+  day the member typed stands until a payment comes, and after it when it came on that day. Typed for a
+  new series less than 30% of a period after the last payment, it was the day of that one. The margin
+  (`due_margin_days`, V185, SQLite V32) is how late those payments came, up to 30% of the period; coming
+  early gives no more time, and nothing is set by country, employer or day of the month. It is `NULL`,
+  which counts as 0, around a date the member typed. Until it has passed, the series is not `LATE`, the
+  row reads "Expected since …" from the second day on, and the calendar counts the payment today instead
+  of one period later.
+- **Calendar** — Not every sync runs the detection, so `recurring::upcoming` reads the payments as the
+  detection would, without writing (`detection::followed_today`): a payment that came is no longer due.
+  The row itself moves on at the next detection.
 - **Runtime status is computed, never stored** — `recurring_status` is a native PG enum
   (append-only), so `LATE` / `DUE_SOON` / `SCHEDULED` / **`STALE`** are derived in
   `RecurringSeriesResponse.from(s, today)` from `nextDueDate` (DUE_SOON window = 7 days). **`STALE`**
@@ -607,7 +647,8 @@ silently**, with a safety net so silent ≠ unexplained.
   detect/confirm/ignore/CRUD.
 - **Frontend**: the web page no longer shows the activity feed; what it said is on the rows
   themselves (`RecurringRow`). Since the 2026-12-17 design pass a row says one thing under its
-  name, when it is next due: a date, "In 3 days", "Late since …" or "Inactive since …". Its amounts
+  name, when it is next due: a date, "In 3 days", "Expected since …", "Late since …" or "Not seen
+  since …". Its amounts
   sit in one column at the end, the cadence under the amount only when it is not monthly; the range
   of a variable amount and the bank's leftover wording are behind an info icon beside it, and a
   price step is an arrow beside the amount whose tooltip reads "Went from 10.99 € to 13.49 € on
@@ -822,7 +863,8 @@ Enable Banking sync ─▶ SyncService.fetchTransactions ─▶ dedup ─▶ per
   view. Summing `currentBalance` directly mixed currencies, coin quantities and stale holding
   totals.
 - The cycle is **not** the calendar month; `cycleStartDay` 28 clamps to a short month's last day.
-- Recurring detection needs **≥3 regular occurrences** with a stable amount; auto-confirm
+- Recurring detection needs **≥3 regular occurrences** with a stable amount, or an income of any
+  amount; auto-confirm
   additionally requires a **FIXED** amount class and **confidence ≥ 0.80**. Identity resolves
   `merchant_label` → `counterparty` → `merchants::normalize(None, Some(&tx.description))`, then
   joins the identities of one payee that differ only by their references. Series are deduped

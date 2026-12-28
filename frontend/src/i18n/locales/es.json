@@ -536,7 +536,15 @@
       "noData": "Aún no hay ningún título clasificado aquí.",
       "showMore_one": "Ver {{count}} más",
       "showMore_other": "Ver {{count}} más",
-      "showLess": "Ver menos"
+      "showLess": "Ver menos",
+      "breakdownTitle": "Reparto",
+      "viewLabel": "Vista",
+      "views": {
+        "bar": "Lista",
+        "donut": "Anillo",
+        "treemap": "Mosaico"
+      },
+      "scoreHelp": "Sobre la nota: {{dimension}}"
     },
     "projection": {
       "years": "{{count}} años",
@@ -565,6 +573,7 @@
       "series": {
         "reference": "Referencia",
         "range": "Según los mercados",
+        "gains": "Ganancias",
         "custom": "Tu rentabilidad"
       },
       "rangeValue": "{{low}} a {{high}}",
@@ -2627,6 +2636,7 @@
         "sessionExpired": "La sesión caducó. Inicia sesión de nuevo.",
         "formatChanged": "El sitio del banco ya no tiene el aspecto esperado. No se importó nada.",
         "invalidSessionState": "La sesión guardada no se puede usar. Inicia sesión de nuevo.",
+        "unreachable": "Picsou no pudo comunicarse con el banco. Comprueba tu conexión o inténtalo más tarde.",
         "serverError": "Algo salió mal. Inténtalo más tarde."
       },
       "keypad": {
@@ -2858,7 +2868,7 @@
       "netPayHint": "Ambas cifras están en tu nómina.",
       "monthlyNetBeforeTax": "Neto mensual antes de impuestos (€)",
       "withholdingTaxRate": "Tipo de retención (%)",
-      "netIncomeDerived": "Neto mensual percibido:",
+      "netIncomeDerived": "Neto mensual percibido",
       "savingsCapacity": "Capacidad de ahorro mensual (€)",
       "riskProfile": "Perfil de riesgo",
       "risk": {
@@ -4547,6 +4557,7 @@
       "expensesPerMonth": "Gastos al mes",
       "incomePerMonth": "Ingresos al mes",
       "lateSince": "Con retraso desde el {{date}}",
+      "awaitedSince": "Se espera desde el {{date}}",
       "staleSince": "Sin verse desde el {{date}}",
       "aboutSeries": "Sobre {{name}}",
       "upcomingTotal": "Total hasta el {{date}}",

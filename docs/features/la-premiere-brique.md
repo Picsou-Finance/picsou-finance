@@ -378,6 +378,17 @@ runs a headful Camoufox (Firefox, `humanize` on) under the shared Xvfb entrypoin
    whose export form (`POST /fr/mon-compte/portefeuille/exports`) yields every wallet operation since
    the account opened. A redirect back to the sign-in page is `SESSION_EXPIRED`.
 
+   LPB can push a `status` in place of the URL. `empty` means nothing to export: no operation for the
+   wallet, and no loan for the portfolio, but the latter only when the wallet's successful operations add up to
+   the balance and none is a repayment. Otherwise the read is `PORTFOLIO_INCOMPLETE`, since importing
+   no loan would take every line out of the account. The backend refuses it too for a member who
+   already has loans, which the sidecar cannot know. A wallet without any operation is returned as a
+   failed wallet export (`pendingSubscriptions` null): a new member has nothing to lose by it, and an
+   answer that is wrong takes no subscription out. Any other status is an error and fails that export
+   at once (`UPSTREAM_UNAVAILABLE`), not after the 90 s wait; a status pushed before the export was
+   asked for is ignored. Both were read in LPB's public script; neither has been seen on a live
+   account.
+
 The export has three sheets, each a note line, a header line, then rows; columns are found by header:
 
 - **Mes prêts - Opération** and **Mes prêts - Locatif**: one row per loan. A loan's balance is the
@@ -395,7 +406,7 @@ its capital, interest, bonus and penalty parts; LPB's schedule is per project, s
 its project and rank, not a loan), the wallet balance and every wallet operation. The portfolio is
 read and checked first; if the wallet export then fails, `walletOperations`, `walletOperationsTotalEur`
 and `walletReconciled` are null and the rest is still returned (an expired session still fails the
-read). An operation keeps LPB's own `status` next to `succeeded` (only "Réussi"), and `executedAt`
+read, and so does an `empty` portfolio export, which the wallet must confirm). An operation keeps LPB's own `status` next to `succeeded` (only "Réussi"), and `executedAt`
 carries the Paris offset LPB's wall-clock time leaves implicit. Each
 operation has a kind read from its label: `SUBSCRIPTION`, `SUBSCRIPTION_CANCELLED`, `REPAYMENT` (with
 its project and instalment number), `CSG_CRDS`, `INCOME_TAX`, `TOP_UP`, `WALLET_INTEREST`, `GIFT_CODE`,
@@ -538,7 +549,8 @@ session's cookies alone.
 - `backend-rs/tests/integration/connectors/premiere_brique.rs` — sign-in, the loans account and its
   lines and their cost, removal of the accounts per loan, a new subscription to a funded
   project, subscription becoming a loan,
-  cancelled and unknown subscriptions, totals, expired session, refused reCAPTCHA,
+  cancelled and unknown subscriptions, a read listing no loan refused once the member has some,
+  totals, expired session, refused reCAPTCHA,
   wallet transactions written gross and once, withholdings as taxes, every loan and its schedule
   stored and read through its account (another member gets 404), a loan a later read omits keeping only its
   paid instalments, unreadable details holding up nothing, the loans' and the wallet's history
@@ -575,6 +587,6 @@ session's cookies alone.
 
 - `services/premiere-brique-auth/test_export_parser.py` — balances, late loans, schedule check, ids,
   `.xlsx` limits, wallet text, on synthetic workbooks (`xlsx_fixture.py`)
-- `services/premiere-brique-auth/test_main.py` — allowed hosts, request guard, export frame, endpoint
-  status mapping
+- `services/premiere-brique-auth/test_main.py` — allowed hosts, request guard, export frame, `empty` and
+  error answers, endpoint status mapping
 - `services/premiere-brique-auth/test_sidecar_auth.py` — shared sidecar-key contract

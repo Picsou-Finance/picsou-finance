@@ -546,7 +546,15 @@
       "noData": "No holding is classified here yet.",
       "showMore_one": "Show {{count}} more",
       "showMore_other": "Show {{count}} more",
-      "showLess": "Show less"
+      "showLess": "Show less",
+      "breakdownTitle": "Breakdown",
+      "viewLabel": "Display",
+      "views": {
+        "bar": "List",
+        "donut": "Donut",
+        "treemap": "Treemap"
+      },
+      "scoreHelp": "About the score: {{dimension}}"
     },
     "projection": {
       "years": "{{count}} years",
@@ -575,6 +583,7 @@
       "series": {
         "reference": "Reference",
         "range": "Depending on the markets",
+        "gains": "Gains",
         "custom": "Your return"
       },
       "rangeValue": "{{low}} to {{high}}",
@@ -1544,6 +1553,7 @@
       "expensesPerMonth": "Expenses per month",
       "incomePerMonth": "Income per month",
       "lateSince": "Late since {{date}}",
+      "awaitedSince": "Expected since {{date}}",
       "staleSince": "Not seen since {{date}}",
       "aboutSeries": "About {{name}}",
       "upcomingTotal": "Total by {{date}}",
@@ -3012,6 +3022,7 @@
         "sessionExpired": "The session expired. Sign in again.",
         "formatChanged": "The bank's site no longer looks as expected. Nothing was imported.",
         "invalidSessionState": "The stored session is unusable. Sign in again.",
+        "unreachable": "Picsou could not communicate with the bank. Check your connection or try again later.",
         "serverError": "Something went wrong. Try again later."
       },
       "keypad": {
@@ -3243,7 +3254,7 @@
       "netPayHint": "Both figures are on your payslip.",
       "monthlyNetBeforeTax": "Monthly net before tax (€)",
       "withholdingTaxRate": "Withholding tax rate (%)",
-      "netIncomeDerived": "Monthly net received:",
+      "netIncomeDerived": "Monthly net received",
       "savingsCapacity": "Monthly savings capacity (€)",
       "riskProfile": "Risk profile",
       "risk": {

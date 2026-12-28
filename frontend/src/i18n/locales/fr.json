@@ -546,7 +546,15 @@
       "noData": "Aucun titre n'est encore classé ici.",
       "showMore_one": "Voir {{count}} autre",
       "showMore_other": "Voir les {{count}} autres",
-      "showLess": "Voir moins"
+      "showLess": "Voir moins",
+      "breakdownTitle": "Répartition",
+      "viewLabel": "Affichage",
+      "views": {
+        "bar": "Liste",
+        "donut": "Anneau",
+        "treemap": "Compartiments"
+      },
+      "scoreHelp": "À propos de la note : {{dimension}}"
     },
     "projection": {
       "years": "{{count}} ans",
@@ -575,6 +583,7 @@
       "series": {
         "reference": "Référence",
         "range": "Selon les marchés",
+        "gains": "Gains",
         "custom": "Votre rendement"
       },
       "rangeValue": "{{low}} à {{high}}",
@@ -1544,6 +1553,7 @@
       "expensesPerMonth": "Dépenses par mois",
       "incomePerMonth": "Revenus par mois",
       "lateSince": "En retard depuis le {{date}}",
+      "awaitedSince": "Attendu depuis le {{date}}",
       "staleSince": "Plus vu depuis le {{date}}",
       "aboutSeries": "À propos de {{name}}",
       "upcomingTotal": "Total d'ici le {{date}}",
@@ -3012,6 +3022,7 @@
         "sessionExpired": "La session a expiré. Reconnectez-vous.",
         "formatChanged": "Le site de la banque ne ressemble plus à ce qui est attendu. Rien n'a été importé.",
         "invalidSessionState": "La session stockée est inutilisable. Reconnectez-vous.",
+        "unreachable": "Picsou n'a pas pu communiquer avec la banque. Vérifiez votre connexion ou réessayez plus tard.",
         "serverError": "Un problème est survenu. Réessayez plus tard."
       },
       "keypad": {
@@ -3243,7 +3254,7 @@
       "netPayHint": "Les deux chiffres figurent sur votre fiche de paie.",
       "monthlyNetBeforeTax": "Net mensuel avant impôt (€)",
       "withholdingTaxRate": "Taux de prélèvement à la source (%)",
-      "netIncomeDerived": "Net mensuel perçu :",
+      "netIncomeDerived": "Net mensuel perçu",
       "savingsCapacity": "Capacité d'épargne mensuelle (€)",
       "riskProfile": "Profil de risque",
       "risk": {
