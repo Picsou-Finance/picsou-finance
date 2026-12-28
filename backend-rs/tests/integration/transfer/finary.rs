@@ -10,6 +10,7 @@ use rust_xlsxwriter::Workbook;
 use serde_json::{Value, json};
 
 use super::support::{admin_member, file, now};
+use crate::connectors::support::{OLD_TRANSFER, d, old_month, store_old_credit};
 
 enum C {
     S(&'static str),
@@ -1379,4 +1380,34 @@ async fn a_pea_that_only_rose_never_falls_on_its_curve() {
     let history = snapshots(&app, pea).await;
     let fell = history.windows(2).any(|days| days[0].1 < days[1].1);
     assert!(!fell, "{history:?}");
+}
+
+#[tokio::test]
+async fn a_file_pairs_a_transfer_with_the_side_the_member_already_had() {
+    let app = TestApp::with_admin().await;
+    let client = app.login_admin().await;
+    store_old_credit(&app, admin_member(&app).await).await;
+    let bytes = xlsx(&[
+        (
+            "Checkings",
+            vec![header(), account_row("Courant", 1000.0, "EUR")],
+        ),
+        (
+            "Transactions",
+            vec![
+                vec![C::S("Category")],
+                tx_row(OLD_TRANSFER.to_owned(), "Vir livret", -500.0, "Courant"),
+            ],
+        ),
+    ]);
+    let body = preview(&client, &bytes).await.json();
+    let mut create = mapping(&body["accounts"][0], "CREATE_NEW");
+    create["newAccount"] = json!({"name": "Courant", "type": "CHECKING", "currency": "EUR"});
+
+    let request = json!({"fileToken": body["fileToken"], "mappings": [create]});
+    let imported = import(&client, request).await;
+
+    assert_eq!(imported.status, 200, "{}", imported.text());
+    assert_eq!(imported.json()["transactionsImported"], 1);
+    assert_eq!(old_month(&client).await, (d("0"), d("0")));
 }

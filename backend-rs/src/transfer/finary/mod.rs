@@ -468,6 +468,7 @@ async fn execute(
     parsed: &ParsedData,
     req: &ImportRequest,
 ) -> AppResult<ImportResultResponse> {
+    let started = state.clock.now();
     members::find_by_id(&state.db, member_id)
         .await?
         .ok_or_else(|| AppError::NotFound("Family member not found".into()))?;
@@ -593,7 +594,7 @@ async fn execute(
         });
     }
     tx.commit().await?;
-    after_import::detect_recurring(state, member_id);
+    after_import::run(state, member_id, started).await;
     Ok(result)
 }
 

@@ -1,6 +1,6 @@
 //! What follows a sync or an import once its transactions are committed, whichever connector or
-//! file they came from. Every path that stores imported transactions ends in `run` or in
-//! `detect_recurring`: `tests/integration/foundation/after_import.rs` finds one that does not.
+//! file they came from. Every path that stores imported transactions ends in `run`:
+//! `tests/integration/foundation/after_import.rs` finds a module that does not.
 
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -32,16 +32,24 @@ type Detected = Mutex<HashMap<i64, (NaiveDate, u64)>>;
 /// Dividends, PayPal copies and transfer pairing, then recurring detection, which leaves the paired
 /// transfers out. `started` is read before the first row is written. Never fails the import.
 pub async fn run(state: &AppState, member_id: i64, started: DateTime<Utc>) {
-    transfers::after_import(
-        &state.db,
-        &*state.ledger.dividends,
-        member_id,
-        started,
-        state.clock.today(),
-        state.clock.now(),
-    )
-    .await;
-    detect_recurring(state, member_id);
+    let state = state.clone();
+    // A task of its own: the server drops a request whose client is gone, and once dropped here, no
+    // later sync would pair the old transfers of a file.
+    let follow_up = tokio::spawn(async move {
+        transfers::after_import(
+            &state.db,
+            &*state.ledger.dividends,
+            member_id,
+            started,
+            state.clock.today(),
+            state.clock.now(),
+        )
+        .await;
+        detect_recurring(&state, member_id);
+    });
+    if let Err(e) = follow_up.await {
+        tracing::error!("What follows an import stopped for member {member_id}: {e}");
+    }
 }
 
 /// Held by a sync that its caller awaits, from before it asks the bank until its rows are stored. No
@@ -52,7 +60,8 @@ pub fn under_way(state: &AppState) -> Running {
 
 /// Queues a detection of the member's recurring payments and returns at once: the caller neither
 /// waits for it nor learns that it failed. The job does nothing when the payments are those of the
-/// last one of the day, so a sync may call this whatever it stored.
+/// last one of the day, so a sync may end here whatever it stored. An import calls `run`: this alone
+/// would leave its transfers among the payments. Public for the tests of the detection.
 pub fn detect_recurring(state: &AppState, member_id: i64) {
     let deadline = tokio::time::Instant::now() + OTHER_SYNCS;
     let job = {

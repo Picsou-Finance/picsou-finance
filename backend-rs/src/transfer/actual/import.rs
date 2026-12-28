@@ -827,7 +827,7 @@ pub(super) async fn execute(
     match outcome {
         Ok(result) => {
             store.complete(token, entry);
-            after_import::detect_recurring(state, member_id);
+            after_import::run(state, member_id, now).await;
             Ok(result)
         }
         Err(e) => {
