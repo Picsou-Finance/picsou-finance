@@ -186,13 +186,17 @@ sync, and sold lines stay visible.
   the day its positions describe, its `averageBuyIn` is what those trades cost: the average cost,
   fees included, each purchase at its own `fxRateToBase`, replayed by the function that draws the
   past days (`ledger/reconstruct/cost.rs`). It is worked out when the positions are written, from
-  the trades already stored, and again once the import stored the new ones, which then corrects the
-  invested amount of the point that sync wrote (its balance stays, and so does a MANUAL point).
+  the trades already stored, and again once the import stored the new ones, which then values
+  the point that sync wrote again (a MANUAL point stays).
   - The statement's cost stays when the quantities differ (no Trades section, shares transferred
     in, a split, a trade not imported yet), when a purchase has no rate or price, when more was sold
     than bought since the line last held nothing, and when the statement has no `toDate`. After a
     purchase whose import fails, the whole line takes the statement's cost until an import succeeds;
     without a new trade, a failed import changes nothing.
+  - The cost is only as good as the stored trades, as on the past days: a commission that is not
+    exported, or charged in a third currency, and transaction taxes are left out of it. A Trades
+    section with neither `Currency` nor `FX Rate To Base` stores every price as euros: the setup
+    guide asks for both.
   - A line in euros keeps IBKR's cost, which follows the account's own method (FIFO by default): it
     can differ from the average cost of the past days after a partial sale.
   - Points already recorded are not corrected.

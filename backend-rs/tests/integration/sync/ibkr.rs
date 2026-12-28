@@ -3072,3 +3072,19 @@ async fn a_line_in_euros_keeps_the_cost_of_the_statement() {
         vec![("IWDA".to_owned(), dec("5"), Some(dec("80")))]
     );
 }
+
+#[tokio::test]
+async fn a_foreign_line_gets_its_cost_even_when_its_history_waits() {
+    let f = Fixture::new().await;
+    f.connect().await;
+    f.price("US0378331005", "95").await;
+    // Positions of a Saturday: the trades are fetched through the Friday, and nothing is drawn.
+    f.answers(AAPL_20, "20260110", TWO_RATES).await;
+    let id = f.synced().await;
+    assert_eq!(
+        f.trades_fetched_through().await,
+        chrono::NaiveDate::from_ymd_opt(2026, 1, 9)
+    );
+    assert_eq!(f.holdings(id).await[0].2, Some(dec("85.85")));
+    assert_eq!(f.invested_today(id).await, dec("1717"));
+}

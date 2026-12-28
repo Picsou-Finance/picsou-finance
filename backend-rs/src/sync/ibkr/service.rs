@@ -22,14 +22,13 @@ use crate::ledger::decimal::{HALF_UP, divide, jmul};
 use crate::ledger::holding_dedup::{HoldingAgg, vwap_merge};
 use crate::ledger::instrument::{TickerResult, is_isin};
 use crate::ledger::model::{
-    Account, AccountType, HoldingDraft, NewTransaction, SnapshotSource, TransactionType,
-    normalize_isin,
+    Account, AccountType, HoldingDraft, NewTransaction, TransactionType, normalize_isin,
 };
 use crate::ledger::prices::{PriceNeeds, PriceRead};
 use crate::ledger::sidecar::{SourceSyncResult, SyncStatus};
 use crate::ledger::sync_values::{java_is_blank, java_trim};
 use crate::ledger::valuation::{self, SnapshotContext};
-use crate::ledger::{holdings, members, reconstruct, snapshots, transactions};
+use crate::ledger::{holdings, members, reconstruct, transactions};
 
 /// account_holding.ticker is VARCHAR(30), name VARCHAR(100).
 const MAX_TICKER_LEN: usize = 30;
@@ -443,7 +442,7 @@ async fn import_trade_history(
             needs.currency(currency);
         }
     }
-    // The invested amount of the sync's point is worked out again once the trades are stored.
+    // The point of the sync is valued again once the trades are stored.
     for covered in &history.accounts {
         let external_id = format!("ibkr_{}", covered.ibkr_id);
         needs.merge(
@@ -550,18 +549,9 @@ async fn import_trade_history(
             );
             continue;
         }
-        // Its positions describe a later day than the trades reach (another account's statement
-        // ends earlier): a sale in between would read as shares gone without a trade.
-        if covered.statement_day > history.fetched_through {
-            tracing::info!(
-                "IBKR: account {} describes a day after the trades fetched; its history is drawn \
-                 at the next import",
-                masked_account(&covered.ibkr_id)
-            );
-            continue;
-        }
-        // The positions were written before these trades were stored: their cost, and the
-        // invested amount of the point that sync wrote, follow now.
+        // The positions were written before these trades were stored: their cost, and the point
+        // that sync wrote, follow now. Even when the history below waits: the quantities say
+        // whether the trades are all there.
         let prices = &*state.ledger.prices;
         if cost_from_trades(
             &mut tx.as_handle(),
@@ -573,7 +563,18 @@ async fn import_trade_history(
         )
         .await?
         {
-            correct_invested(&mut tx.as_handle(), prices, &account, written.day).await?;
+            valuation::refresh_today_point(&mut tx.as_handle(), prices, &account, written.day)
+                .await?;
+        }
+        // Its positions describe a later day than the trades reach (another account's statement
+        // ends earlier): a sale in between would read as shares gone without a trade.
+        if covered.statement_day > history.fetched_through {
+            tracing::info!(
+                "IBKR: account {} describes a day after the trades fetched; its history is drawn \
+                 at the next import",
+                masked_account(&covered.ibkr_id)
+            );
+            continue;
         }
         // A sync writes one point dated today; the trades establish the days before. Asked on
         // every import, not only when the ledger changed, so a rebuild that failed (or a price
@@ -783,22 +784,6 @@ async fn cost_from_trades(
         changed = true;
     }
     Ok(changed)
-}
-
-/// Brings the invested amount of the point the positions sync wrote on `day` to the cost its lines
-/// now have. Its balance stays, and so does a point the member typed.
-async fn correct_invested(
-    conn: &mut DbHandle<'_>,
-    prices: &dyn PriceRead,
-    account: &Account,
-    day: NaiveDate,
-) -> AppResult<()> {
-    let point = snapshots::find_by_account_and_date(&mut *conn, account.id, day).await?;
-    if let Some(point) = point.filter(|point| point.source == SnapshotSource::Derived) {
-        let invested = valuation::invested_amount(&mut *conn, prices, account, day).await?;
-        snapshots::update_amounts(&mut *conn, point.id, point.balance, invested).await?;
-    }
-    Ok(())
 }
 
 /// `tickers` is resolve_tickers' answer for `data`, `foreign` its foreign_tickers.
