@@ -511,13 +511,14 @@ async fn imports_life_insurance_with_euro_fund_and_preserves_holdings_on_fallbac
     assert_eq!(life_row.2, d("1500.00"));
     assert_eq!(life_row.3, Some(d("1380.00")));
 
-    let holdings: Vec<(
+    type HoldingRow = (
         String,
         Option<String>,
         Decimal,
         Option<Decimal>,
         Option<Decimal>,
-    )> = picsou::db::query_as(
+    );
+    let holdings: Vec<HoldingRow> = picsou::db::query_as(
         "SELECT ticker, isin, quantity, current_price, provider_value_eur \
              FROM account_holding WHERE account_id = $1 ORDER BY ticker",
     )
