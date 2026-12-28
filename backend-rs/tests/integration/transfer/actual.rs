@@ -10,6 +10,7 @@ use rust_decimal::Decimal;
 use serde_json::{Value, json};
 
 use super::support::{admin_member, file};
+use crate::connectors::support::{old_month, store_old_credit};
 
 const SCHEMA: &[&str] = &[
     "CREATE TABLE accounts (id TEXT PRIMARY KEY, account_id TEXT, name TEXT, balance_current INTEGER, type TEXT, \
@@ -1545,4 +1546,30 @@ async fn a_complete_budget_does_not_count_the_rows_of_the_day_the_balance_was_ty
     assert_eq!(row.status, 201, "{}", row.text());
 
     assert_eq!(balance(&ctx, id).await, Decimal::from(990));
+}
+
+/// Actual knows nothing of the savings account, so its budget links no transfer.
+#[tokio::test]
+async fn an_import_pairs_a_transfer_with_the_side_the_member_already_had() {
+    let ctx = setup().await;
+    store_old_credit(&ctx.app, ctx.member).await;
+    let budget = Fixture::empty()
+        .sql("INSERT INTO preferences VALUES ('defaultCurrencyCode', 'EUR')")
+        .sql("INSERT INTO accounts (id, name) VALUES ('acc-checking', 'Everyday')")
+        .tx(
+            "t-out",
+            "acc-checking",
+            -50000,
+            20250610,
+            None,
+            None,
+            Some("To savings"),
+            None,
+        );
+    let preview = preview(&ctx, &budget).await;
+
+    let done = imported(&ctx, &create_everything(&preview)).await;
+
+    assert_eq!(done["transactionsImported"], 1);
+    assert_eq!(old_month(&ctx.client).await, (dec("0"), dec("0")));
 }
