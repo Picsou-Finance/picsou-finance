@@ -13,7 +13,7 @@ use wiremock::matchers::{method, path};
 use wiremock::{Mock, ResponseTemplate};
 
 use super::support::{Bank, bank, empty_catalog, requisition, session};
-use crate::connectors::support::series;
+use crate::connectors::support::{awaited_sync, series};
 
 const INSTITUTION: &str = "Banque::FR::personal";
 const MONTHLY: [&str; 3] = ["2025-11-05", "2025-12-05", "2026-01-05"];
@@ -51,13 +51,11 @@ async fn complete(b: &Bank, exchanged: ResponseTemplate) {
         .respond_with(exchanged)
         .mount(&b.server)
         .await;
-    let response = b
-        .admin
-        .post("/api/sync/complete")
-        .json(&json!({"code": "code-1", "state": "nonce-1"}))
-        .send()
-        .await;
+    let request = b.admin.post("/api/sync/complete");
+    let request = request.json(&json!({"code": "code-1", "state": "nonce-1"}));
+    let (response, waited_for) = awaited_sync(&b.app, request.send()).await;
     assert_eq!(response.status, 200, "{}", response.text());
+    assert!(waited_for);
 }
 
 #[tokio::test]
@@ -86,8 +84,10 @@ async fn a_manual_retry_finds_the_series() {
     pays_monthly(&b, "-10.00", ["SPOTIFY"; 3]).await;
     let failed = RequisitionStatus::Failed;
     let id = requisition(&b.app, b.member_id, "sess-1", INSTITUTION, failed, None).await;
-    let retried = b.admin.post(&format!("/api/sync/{id}/retry")).send().await;
+    let retry = b.admin.post(&format!("/api/sync/{id}/retry"));
+    let (retried, waited_for) = awaited_sync(&b.app, retry.send()).await;
     assert_eq!(retried.status, 200, "{}", retried.text());
+    assert!(waited_for);
     assert_eq!(series(&b.app, &b.admin).await, ["SPOTIFY"]);
 }
 

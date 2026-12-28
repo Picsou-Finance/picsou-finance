@@ -124,6 +124,7 @@ pub async fn complete_connection(
 ) -> Result<Vec<serde_json::Value>, EbError> {
     let requisition = resolve_callback(state, oauth_state, auth).await?;
     let target = requisition.member_id;
+    let _under_way = after_import::under_way(state);
     connector::with_member_scope(target, complete_connection_inner(state, code, requisition)).await
 }
 
@@ -261,6 +262,7 @@ pub async fn retry_sync(
     id: i64,
     member_id: i64,
 ) -> Result<Vec<serde_json::Value>, EbError> {
+    let _under_way = after_import::under_way(state);
     let accounts = retry_one(state, id, member_id).await?;
     after_import::detect_recurring(state, member_id);
     Ok(accounts)

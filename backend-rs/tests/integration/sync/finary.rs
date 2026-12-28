@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use wiremock::matchers::{body_string_contains, header, method, path, path_regex, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use crate::connectors::support::{MONTHLY, series};
+use crate::connectors::support::{MONTHLY, awaited_sync, series};
 use crate::native_sidecars_a::euro_info_login::capture_logs;
 
 type TxRow = (String, String, Decimal, Option<String>, Option<String>);
@@ -1335,9 +1335,11 @@ async fn execute_finds_the_recurring_payments() {
     let token = f.preview().await["fileToken"].as_str().unwrap().to_owned();
     let account = create_new("chk-1", "checkings", "Courant", "CHECKING", "EUR");
 
-    let (status, result) = f.execute(&token, json!([account])).await;
+    let import = f.execute(&token, json!([account]));
+    let ((status, result), waited_for) = awaited_sync(&f.app, import).await;
     assert_eq!(status, 200, "{result}");
 
+    assert!(waited_for);
     assert_eq!(series(&f.app, &f.admin).await, ["SPOTIFY"]);
 }
 
@@ -1349,8 +1351,9 @@ async fn auto_sync_finds_the_recurring_payments() {
     })
     .await;
 
-    f.sync_later().await;
+    let ((), waited_for) = awaited_sync(&f.app, f.sync_later()).await;
 
+    assert!(waited_for);
     assert_eq!(series(&f.app, &f.admin).await, ["SPOTIFY"]);
 }
 

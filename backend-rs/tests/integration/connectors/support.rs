@@ -1,6 +1,9 @@
 //! Fixtures shared by the connector tests: an app whose sidecar URL points at a wiremock server,
 //! the members, and reads of the session row a sync leaves behind.
 
+use std::time::Duration;
+
+use futures::FutureExt;
 use picsou::connectors::sidecar::session::{self, SidecarSession};
 use picsou::ledger::sidecar::SidecarBank;
 use picsou::testing::{ADMIN_USERNAME, Client, TestApp};
@@ -40,6 +43,26 @@ pub async fn member(app: &TestApp, username: &str) -> (Client, i64) {
 /// Waits until every queued sync job has run.
 pub async fn settle(app: &TestApp) {
     app.state.connectors.jobs.wait_idle().await;
+}
+
+/// The answer of `request`, a sync its caller awaits, and whether a recurring detection queued
+/// meanwhile would have waited for it.
+pub async fn awaited_sync<T>(app: &TestApp, request: impl Future<Output = T>) -> (T, bool) {
+    let mut request = std::pin::pin!(request);
+    let jobs = &app.state.connectors.jobs;
+    let seen = async {
+        while jobs
+            .wait_for_others("recurring-detection")
+            .now_or_never()
+            .is_some()
+        {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    };
+    tokio::select! {
+        answer = &mut request => (answer, false),
+        () = seen => (request.await, true),
+    }
 }
 
 /// Days of a monthly payment that recurring detection finds at the TestApp epoch.

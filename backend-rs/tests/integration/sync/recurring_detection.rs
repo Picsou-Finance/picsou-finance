@@ -391,9 +391,9 @@ async fn the_member_sync_finds_the_series_once_its_sources_have_run() {
     assert_eq!(series(&app, &client).await, ["SPOTIFY"]);
 }
 
-/// Boursorama ends while SimpleFIN, which has the other side of its transfers, is still answering.
-#[tokio::test]
-async fn a_bank_that_ends_first_in_the_member_sync_does_not_take_its_transfers_for_payments() {
+/// Boursorama ends while SimpleFIN, which has the other side of its transfers, is still answering:
+/// in the scheduled sync, or when "Sync all" calls the route of each bank.
+async fn a_bank_that_ends_first_does_not_take_its_transfers_for_payments(scheduled: bool) {
     let bridge = MockServer::start().await;
     let (app, client, member_id, sidecar) = bourso().await;
     let labels = ["A0B", "A1B", "A2B", "A3B"].map(|r| format!("VIR SEPA JANE DOE REF {r}"));
@@ -405,22 +405,43 @@ async fn a_bank_that_ends_first_in_the_member_sync_does_not_take_its_transfers_f
     let late = Duration::from_secs(1);
     connect_simplefin(&app, &client, &bridge, credits, late).await;
 
-    let only = HashSet::from(["bourso".to_owned(), "simplefin".to_owned()]);
-    let results = member_sync::resync_for_user(&app.state, member_id, Some(&only)).await;
-    assert_eq!(results.len(), 2, "{results:?}");
+    if scheduled {
+        let only = HashSet::from(["bourso".to_owned(), "simplefin".to_owned()]);
+        let results = member_sync::resync_for_user(&app.state, member_id, Some(&only)).await;
+        assert_eq!(results.len(), 2, "{results:?}");
+    } else {
+        let simplefin = client.post("/api/simplefin/sync").send();
+        let (simplefin, ()) = tokio::join!(simplefin, sync_bourso_alone(&client));
+        assert_eq!(simplefin.status, 200, "{}", simplefin.text());
+    }
 
     assert!(series(&app, &client).await.is_empty());
 }
 
-/// A detection in the background, stopped while it links the payments of its first series: it goes
-/// on once the answer is rolled back.
-async fn stopped_detection(app: &TestApp, member_id: i64) -> DbTx<'_> {
-    store_payments(app, member_id, "SPOTIFY", "EUR").await;
+#[tokio::test]
+async fn the_member_sync_does_not_take_transfers_for_payments() {
+    a_bank_that_ends_first_does_not_take_its_transfers_for_payments(true).await;
+}
+
+#[tokio::test]
+async fn syncing_every_bank_from_the_page_does_not_take_transfers_for_payments() {
+    a_bank_that_ends_first_does_not_take_its_transfers_for_payments(false).await;
+}
+
+/// A detection in the background, stopped while it links the payments of `labels[0]`: it goes on once
+/// the answer is rolled back.
+async fn stopped_detection<'a>(app: &'a TestApp, member_id: i64, labels: &[&str]) -> DbTx<'a> {
+    for label in labels {
+        store_payments(app, member_id, label, "EUR").await;
+    }
     let mut pause = app.state.db.begin().await.unwrap();
-    picsou::db::query("SELECT id FROM \"transaction\" WHERE date = '2026-01-05' FOR UPDATE")
-        .execute(&mut pause)
-        .await
-        .unwrap();
+    picsou::db::query(
+        "SELECT id FROM \"transaction\" WHERE date = '2026-01-05' AND description = $1 FOR UPDATE",
+    )
+    .bind(labels[0])
+    .execute(&mut pause)
+    .await
+    .unwrap();
     after_import::detect_recurring(&app.state, member_id);
     app.wait_for_blocked(1).await;
     pause
@@ -430,7 +451,7 @@ async fn stopped_detection(app: &TestApp, member_id: i64) -> DbTx<'_> {
 async fn a_detection_the_member_asks_for_can_overlap_one_in_the_background() {
     let app = TestApp::with_admin().await;
     let (client, member_id) = admin(&app).await;
-    let pause = stopped_detection(&app, member_id).await;
+    let pause = stopped_detection(&app, member_id, &["SPOTIFY"]).await;
 
     let release = async {
         app.wait_for_blocked(2).await;
@@ -451,7 +472,7 @@ async fn a_detection_does_not_hold_up_a_series_the_member_types() {
         return; // One writer at a time.
     }
     let (client, member_id) = admin(&app).await;
-    let pause = stopped_detection(&app, member_id).await;
+    let pause = stopped_detection(&app, member_id, &["SPOTIFY"]).await;
 
     let rent = json!({"label": "RENT", "expectedAmount": -800, "cadence": "MONTHLY"});
     let typed = client.post("/api/recurring").json(&rent).send();
@@ -462,4 +483,94 @@ async fn a_detection_does_not_hold_up_a_series_the_member_types() {
 
     pause.rollback().await.unwrap();
     assert_eq!(series(&app, &client).await, ["RENT", "SPOTIFY"]);
+}
+
+#[tokio::test]
+async fn a_payment_stored_during_a_detection_is_new_to_the_next_one() {
+    let app = TestApp::with_admin().await;
+    if app.state.db.is_sqlite() {
+        return; // One writer at a time.
+    }
+    let (client, member_id) = admin(&app).await;
+    let pause = stopped_detection(&app, member_id, &["SPOTIFY"]).await;
+    store_payments(&app, member_id, "GYM CLUB", "EUR").await;
+    pause.rollback().await.unwrap();
+    assert_eq!(series(&app, &client).await, ["SPOTIFY"]);
+
+    after_import::detect_recurring(&app.state, member_id);
+
+    assert_eq!(series(&app, &client).await, ["GYM CLUB", "SPOTIFY"]);
+}
+
+/// The rules take the newest payment first, and the detection one series after the other: on
+/// PostgreSQL, each would hold a row the other wants.
+async fn rules_beside_a_detection(learned_from_a_payment: bool) {
+    let app = TestApp::with_admin().await;
+    let (client, member_id) = admin(&app).await;
+    let categories = client.get("/api/categories").send().await.json();
+    let mut categories = categories.as_array().unwrap().iter();
+    let category = &categories.find(|c| c["kind"] == "EXPENSE").unwrap()["id"];
+    if !learned_from_a_payment {
+        let rule = json!({"matchType": "KEYWORD", "pattern": "CLUB", "categoryId": category});
+        let created = client.post("/api/categorization-rules").json(&rule);
+        assert_eq!(created.send().await.status, 201);
+    }
+    let pause = stopped_detection(&app, member_id, &["ALPHA CLUB", "BETA CLUB"]).await;
+
+    let request = if learned_from_a_payment {
+        let newest: i64 = picsou::db::query_scalar("SELECT MAX(id) FROM \"transaction\"")
+            .fetch_one(&app.state.db)
+            .await
+            .unwrap();
+        let path = format!("/api/transactions/{newest}/category");
+        client.put(&path).json(&json!({
+            "categoryId": category, "createRule": true, "rulePattern": "CLUB",
+            "ruleMatchType": "KEYWORD",
+        }))
+    } else {
+        client.post("/api/categorization-rules/recategorize")
+    };
+    let release = async {
+        app.wait_for_blocked(2).await;
+        pause.rollback().await.unwrap();
+    };
+    let (answer, ()) = tokio::join!(request.send(), release);
+
+    assert!(answer.status.is_success(), "{}", answer.text());
+    assert_eq!(series(&app, &client).await, ["ALPHA CLUB", "BETA CLUB"]);
+}
+
+#[tokio::test]
+async fn the_rules_can_be_applied_again_during_a_detection() {
+    rules_beside_a_detection(false).await;
+}
+
+#[tokio::test]
+async fn a_rule_can_be_learned_from_a_payment_during_a_detection() {
+    rules_beside_a_detection(true).await;
+}
+
+/// La Banque Postale writes back every row it knows, as it read them.
+#[tokio::test]
+async fn a_row_a_sync_writes_back_keeps_the_series_linked_since_it_was_read() {
+    let app = TestApp::with_admin().await;
+    let (client, member_id) = admin(&app).await;
+    store_payments(&app, member_id, "SPOTIFY", "EUR").await;
+    let db = &app.state.db;
+    let account: i64 = picsou::db::query_scalar("SELECT MAX(id) FROM account")
+        .fetch_one(db)
+        .await
+        .unwrap();
+    let read = transactions::find_synced_by_account(db, account, None)
+        .await
+        .unwrap();
+    after_import::detect_recurring(&app.state, member_id);
+    assert_eq!(series(&app, &client).await, ["SPOTIFY"]);
+
+    for row in &read {
+        let written = transactions::update_synced(db, row, row.category_id)
+            .await
+            .unwrap();
+        assert!(written.recurring_series_id.is_some());
+    }
 }

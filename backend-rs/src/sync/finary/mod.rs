@@ -210,6 +210,7 @@ async fn execute(
     auth: Auth,
     Body(request): Body<ExecuteRequest>,
 ) -> AppResult<axum::Json<ImportResultResponse>> {
+    let _under_way = after_import::under_way(&state);
     let started = state.clock.now();
     let result = service::execute(
         &state,
@@ -228,6 +229,7 @@ async fn auto(
     State(state): State<AppState>,
     auth: Auth,
 ) -> AppResult<axum::Json<FinaryAutoSyncResponse>> {
+    let _under_way = after_import::under_way(&state);
     let started = state.clock.now();
     let result = service::auto_sync(&state, auth.member_id).await?;
     if result.status == AutoSyncStatus::Ok {

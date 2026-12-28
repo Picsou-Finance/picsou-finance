@@ -11,7 +11,7 @@ use chrono::{DateTime, Days, NaiveDate, Utc};
 
 use crate::AppState;
 use crate::budget::{detection, repo};
-use crate::connectors::sidecar::jobs::Pool;
+use crate::connectors::sidecar::jobs::{Pool, Running};
 use crate::error::AppResult;
 use crate::ledger::transfers;
 
@@ -45,6 +45,12 @@ pub async fn run(state: &AppState, member_id: i64, started: DateTime<Utc>) {
     detect_recurring(state, member_id);
 }
 
+/// Held by a sync that its caller awaits, from before it asks the bank until its rows are stored. No
+/// executor counts such a sync: the detections, which wait for the others, would not see it.
+pub fn under_way(state: &AppState) -> Running {
+    state.connectors.jobs.under_way("awaited-sync")
+}
+
 /// Queues a detection of the member's recurring payments and returns at once: the caller neither
 /// waits for it nor learns that it failed. The job does nothing when the payments are those of the
 /// last one of the day, so a sync may call this whatever it stored.
@@ -53,10 +59,10 @@ pub fn detect_recurring(state: &AppState, member_id: i64) {
     let job = {
         let state = state.clone();
         async move {
-            // Detected in the middle of a member sync, the transfers whose other side is still to
-            // come would pass for payments. And a bank that does not lock the member rewrites its
-            // rows in the order of its statement, while a detection links them series by series: on
-            // PostgreSQL each could wait for the other, and the sync could be the one that fails.
+            // The transfers whose other side another bank is still to bring would pass for payments.
+            // And a bank that does not lock the member rewrites its rows in the order of its
+            // statement, while a detection links them series by series: on PostgreSQL each could
+            // wait for the other, and the sync could be the one that fails.
             let others = state.connectors.jobs.wait_for_others(EXECUTOR);
             let _ = tokio::time::timeout_at(deadline, others).await;
             if let Err(e) = detect_changed(&state, member_id).await {

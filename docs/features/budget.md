@@ -618,12 +618,14 @@ silently**, with a safety net so silent ≠ unexplained.
   pairing and `detect_recurring`; a path that does not pair calls `detect_recurring` alone. That one
   only queues the detection on a single background worker: the sync neither waits for it nor fails
   with it. The detection first lets the member syncs and the bank syncs under way end (10 minutes at
-  most): one of them could still bring the other side of a transfer, or rewrite the rows it links. It
-  stops there when the member's payments are those of the last detection of the day (a hash kept in
-  memory, which a new payment, one the bank corrects or an exchange rate that comes back changes).
-  Its writes, like those of a sync, lock the member (`members::lock_no_key`), so that neither fails
-  the other and two detections at once do not start the same series twice. A row entered by hand, or
-  sent alone over MCP, waits for the next of these runs or for `POST /api/recurring/detect`.
+  most): one of them could still bring the other side of a transfer, or rewrite the rows it links. A
+  sync that its request awaits, on no executor, holds `after_import::under_way` to be one of them. The
+  detection stops there when the member's payments are those of the last detection of the day (a hash
+  kept in memory, which a new payment, one the bank corrects or an exchange rate that comes back
+  changes). Its writes, like those of a sync or of the rules a member applies, lock the member
+  (`members::lock_no_key`), so that neither fails the other and two detections at once do not start
+  the same series twice. A row entered by hand, or sent alone over MCP, waits for the next of these
+  runs or for `POST /api/recurring/detect`.
   `tests/integration/foundation/after_import.rs` fails for a module that stores transactions without
   ending there.
 - **Due date and margin** — `next_due` asks each of the last five payments where the next one falls if
