@@ -1,8 +1,13 @@
-//! Société Générale (SG) sign-in and account import (current accounts, Livret A, LDDS).
+//! Société Générale (SG) sign-in and account import (current accounts, Livret A, LDDS, and life
+//! insurance).
 //!
 //! Credentials go once to `sg-auth` and are never stored. Payment accounts already synced via
 //! Enable Banking in SG's provider family are adopted in place by IBAN or by the 11-character
 //! account number inside a 27-character French IBAN (positions 15..=25), preserving their logo.
+//! Life-insurance supports are stored with the euro fund in 1 EUR units (as CORUM Life does) and
+//! no ISIN, so market quotes never replace the insurer's valuation. When Sogecap valuation
+//! details are temporarily unavailable, the contract still syncs its balance while preserving
+//! existing holdings and cost basis so the other accounts keep syncing.
 
 use std::collections::HashSet;
 use std::sync::LazyLock;
@@ -25,12 +30,14 @@ use crate::connectors::sidecar::{
 use crate::db::{AsDbHandle, DbHandle};
 use crate::error::{AppError, AppResult};
 use crate::ledger::accounts::{self, NewAccount};
-use crate::ledger::model::{Account, AccountType, SG_EXTERNAL_ID_PREFIX};
+use crate::ledger::decimal::{HALF_UP, divide};
+use crate::ledger::model::{Account, AccountType, HoldingDraft, SG_EXTERNAL_ID_PREFIX};
 use crate::ledger::prices::PriceNeeds;
-use crate::ledger::providers::SOCIETE_GENERALE as PROVIDER;
+use crate::ledger::providers::{SG_LIFE_FUND_CODE_PREFIX, SOCIETE_GENERALE as PROVIDER};
 use crate::ledger::sidecar::{SidecarBank, SidecarErrorCode, SourceSyncResult};
-use crate::ledger::valuation::SnapshotContext;
-use crate::ledger::{members, snapshots};
+use crate::ledger::sync_values::{lines_close, sum_complete, weighted_average};
+use crate::ledger::valuation::{self, SnapshotContext};
+use crate::ledger::{holdings, members, snapshots};
 
 const BANK: SidecarBank = SidecarBank::SocieteGenerale;
 const EXTERNAL_ID_PREFIX: &str = SG_EXTERNAL_ID_PREFIX;
@@ -46,6 +53,7 @@ const PROVIDER_FAMILY: &[&str] = &[
     "Societe Generale Particuliers",
 ];
 const MAX_EXTERNAL_ID_LENGTH: usize = 100;
+const MAX_TICKER_LENGTH: usize = 30;
 const MAX_UNSUPPORTED: usize = 100;
 const ATTEMPT_SECONDS: i64 = 600;
 const INITIATE_TIMEOUT: Duration = Duration::from_secs(120);
@@ -78,6 +86,19 @@ struct InitiateResult {
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
+struct PositionData {
+    code: Option<String>,
+    label: Option<String>,
+    quantity: Option<Decimal>,
+    unit_price: Option<Decimal>,
+    value: Option<Decimal>,
+    pnl: Option<Decimal>,
+    #[serde(default)]
+    euro_fund: Option<bool>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct AccountData {
     external_id: Option<String>,
     kind: Option<String>,
@@ -85,6 +106,8 @@ struct AccountData {
     balance: Option<Decimal>,
     currency: Option<String>,
     iban: Option<String>,
+    gain: Option<Decimal>,
+    positions: Option<Vec<PositionData>>,
     snapshot_complete: Option<bool>,
 }
 
@@ -322,11 +345,25 @@ pub struct Prepared {
     unsupported: Vec<String>,
 }
 
+struct PreparedPosition {
+    ticker: String,
+    name: String,
+    quantity: Decimal,
+    unit_price: Option<Decimal>,
+    average_buy_in_eur: Option<Decimal>,
+    value_eur: Decimal,
+    pnl_eur: Option<Decimal>,
+}
+
 struct PreparedAccount {
     external_id: String,
     name: String,
     account_type: AccountType,
     balance_eur: Decimal,
+    invested_eur: Option<Decimal>,
+    contract_cost_eur: Option<Decimal>,
+    positions_complete: bool,
+    positions: Vec<PreparedPosition>,
     iban: Option<String>,
     fr_account_number: Option<String>,
 }
@@ -478,7 +515,7 @@ fn prepare(snapshot: AccountsSnapshot) -> Result<Prepared, SyncError> {
     let mut seen = HashSet::new();
     let mut accounts = Vec::with_capacity(raw.len());
     for account in raw {
-        if account.snapshot_complete != Some(true) {
+        if account.snapshot_complete.is_none() {
             return Err(error(
                 SidecarErrorCode::PortfolioIncomplete,
                 "Société Générale returned an incomplete snapshot",
@@ -511,6 +548,7 @@ fn prepare_account(account: AccountData) -> Result<PreparedAccount, SyncError> {
         Some("CHECKING") => AccountType::Checking,
         Some("LIVRET_A") => AccountType::LivretA,
         Some("LDDS") => AccountType::Ldds,
+        Some("ASSURANCE_VIE") => AccountType::AssuranceVie,
         // Never guess: an unknown kind means the format moved under us.
         _ => {
             return Err(error(
@@ -542,6 +580,50 @@ fn prepare_account(account: AccountData) -> Result<PreparedAccount, SyncError> {
             "Société Générale returned a negative balance on a savings product",
         ));
     }
+    let life = account_type == AccountType::AssuranceVie;
+    let positions_complete = account.snapshot_complete == Some(true);
+    if !life && !positions_complete {
+        return Err(error(
+            SidecarErrorCode::PortfolioIncomplete,
+            "Société Générale returned an incomplete snapshot",
+        ));
+    }
+    let raw_positions = match (life, positions_complete, account.positions) {
+        (true, true, Some(positions)) => positions,
+        (true, false, None) | (false, true, None) => Vec::new(),
+        _ => {
+            return Err(invalid(
+                "Société Générale reported positions that do not match the account type",
+            ));
+        }
+    };
+    let positions = if life && positions_complete {
+        prepare_life_positions(raw_positions, balance)?
+    } else {
+        Vec::new()
+    };
+    let contract_cost_eur = account
+        .gain
+        .filter(|_| life && positions_complete)
+        .map(|gain| balance - gain);
+    let from_lines = || {
+        positions
+            .iter()
+            .map(|p| p.pnl_eur)
+            .try_fold(Decimal::ZERO, |sum, pnl| pnl.map(|p| sum + p))
+    };
+    let invested_eur = if !life {
+        Some(balance)
+    } else if positions_complete {
+        contract_cost_eur.or_else(|| {
+            (!positions.is_empty())
+                .then(from_lines)
+                .flatten()
+                .map(|gain| balance - gain)
+        })
+    } else {
+        None
+    };
     let iban = verified_iban(account.iban.as_deref());
     let fr_number = (account_type == AccountType::Checking)
         .then(|| fr_account_number(&number))
@@ -551,9 +633,121 @@ fn prepare_account(account: AccountData) -> Result<PreparedAccount, SyncError> {
         name: limit(account.name.as_deref(), 100, "Société Générale account"),
         account_type,
         balance_eur: balance,
+        invested_eur,
+        contract_cost_eur,
+        positions_complete,
+        positions,
         iban,
         fr_account_number: fr_number,
     })
+}
+
+/// Life-insurance supports are the insurer's own: no ISIN is stored for them so market quotes
+/// never replace the insurer's valuation. Euro funds must be expressed in 1 EUR units.
+fn prepare_life_positions(
+    raw: Vec<PositionData>,
+    balance: Decimal,
+) -> Result<Vec<PreparedPosition>, SyncError> {
+    let mut positions: Vec<PreparedPosition> = Vec::new();
+    for position in raw {
+        let (Some(quantity), Some(value)) = (position.quantity, position.value) else {
+            return Err(invalid("Société Générale returned an incomplete support"));
+        };
+        if quantity < Decimal::ZERO || value < Decimal::ZERO {
+            return Err(invalid(
+                "Société Générale returned a negative support value",
+            ));
+        }
+        if let Some(price) = position.unit_price
+            && price < Decimal::ZERO
+        {
+            return Err(invalid("Société Générale returned a negative unit price"));
+        }
+        if quantity.is_zero() {
+            if !value.is_zero() {
+                return Err(invalid(
+                    "Société Générale returned a non-zero support with zero units",
+                ));
+            }
+            continue;
+        }
+        let euro_fund = position.euro_fund.unwrap_or(false);
+        if euro_fund && (quantity != value || position.unit_price != Some(Decimal::ONE)) {
+            return Err(invalid(
+                "Société Générale returned a euro fund not in 1 EUR units",
+            ));
+        }
+        if !euro_fund {
+            let valid_price = position
+                .unit_price
+                .is_some_and(|p| p > Decimal::ZERO || value.is_zero());
+            if !valid_price {
+                return Err(invalid(
+                    "Société Générale returned a support without a valid unit price",
+                ));
+            }
+        }
+        let code = clean(position.code.as_deref())
+            .ok_or_else(|| invalid("Société Générale returned an unnamed support"))?;
+        let ticker: String = format!("{SG_LIFE_FUND_CODE_PREFIX}{code}")
+            .chars()
+            .take(MAX_TICKER_LENGTH)
+            .collect();
+        let line = PreparedPosition {
+            name: limit(position.label.as_deref(), 100, &ticker),
+            ticker: ticker.clone(),
+            quantity,
+            unit_price: position
+                .unit_price
+                .or_else(|| Some(divide(value, quantity, 8, HALF_UP))),
+            average_buy_in_eur: position
+                .pnl
+                .map(|pnl| divide(value - pnl, quantity, 8, HALF_UP)),
+            value_eur: value,
+            pnl_eur: position.pnl,
+        };
+        match positions.iter_mut().find(|p| p.ticker == ticker) {
+            Some(existing) => *existing = merge_position(existing, &line),
+            None => positions.push(line),
+        }
+    }
+    if balance > Decimal::ZERO && positions.is_empty() {
+        return Err(error(
+            SidecarErrorCode::PortfolioIncomplete,
+            "Société Générale returned no support for a non-zero life-insurance contract",
+        ));
+    }
+    if !positions.is_empty() {
+        let lines_total: Decimal = positions.iter().map(|p| p.value_eur).sum();
+        let line_count = i32::try_from(positions.len()).unwrap_or(i32::MAX);
+        if !lines_close(lines_total, balance, line_count) {
+            return Err(error(
+                SidecarErrorCode::PortfolioIncomplete,
+                "Société Générale returned an incomplete portfolio",
+            ));
+        }
+    }
+    Ok(positions)
+}
+
+fn merge_position(left: &PreparedPosition, right: &PreparedPosition) -> PreparedPosition {
+    let quantity = left.quantity + right.quantity;
+    let value_eur = left.value_eur + right.value_eur;
+    PreparedPosition {
+        ticker: left.ticker.clone(),
+        name: left.name.clone(),
+        quantity,
+        unit_price: Some(divide(value_eur, quantity, 8, HALF_UP)),
+        average_buy_in_eur: weighted_average(
+            left.average_buy_in_eur,
+            left.quantity,
+            right.average_buy_in_eur,
+            right.quantity,
+            quantity,
+        ),
+        value_eur,
+        pnl_eur: sum_complete(left.pnl_eur, right.pnl_eur),
+    }
 }
 
 fn snapshot_context(state: &AppState) -> SnapshotContext<'_> {
@@ -703,19 +897,65 @@ async fn upsert_account(
     account.is_manual = false;
     account.current_balance = data.balance_eur;
     account.cash_balance = None;
+    if data.account_type == AccountType::AssuranceVie && data.positions_complete {
+        account.provider_invested_eur = data.contract_cost_eur;
+    }
     account.last_synced_at = Some(synced_at);
     // Keep any existing logo_url (for example, adopted from Enable Banking).
     let saved = accounts::update(&mut *conn, &account, state.clock.now()).await?;
     let ctx: SnapshotContext<'_> = snapshot_context(state);
-    snapshots::upsert(
-        &mut *conn,
-        saved.id,
-        data.balance_eur,
-        data.balance_eur,
-        ctx.today,
-        ctx.now,
-    )
-    .await?;
+    if data.account_type == AccountType::AssuranceVie && data.positions_complete {
+        let drafts: Vec<HoldingDraft> = data
+            .positions
+            .iter()
+            .map(|p| HoldingDraft {
+                ticker: p.ticker.clone(),
+                isin: None,
+                name: Some(p.name.clone()),
+                quantity: p.quantity,
+                average_buy_in: p.average_buy_in_eur,
+                current_price: p.unit_price,
+                quote_currency: Some("EUR".to_owned()),
+                provider_value_eur: Some(p.value_eur),
+                provider_pnl_eur: p.pnl_eur,
+                last_synced_at: Some(synced_at),
+                ..HoldingDraft::default()
+            })
+            .collect();
+        holdings::replace_all(&mut *conn, saved.id, &drafts, ctx.now).await?;
+    }
+    let invested = if let Some(invested) = data.invested_eur {
+        Some(invested)
+    } else if !data.positions_complete
+        && !holdings::find_by_account(&mut *conn, saved.id)
+            .await?
+            .is_empty()
+    {
+        snapshots::find_by_account(&mut *conn, saved.id)
+            .await?
+            .last()
+            .map(|s| s.invested_amount)
+            .or(saved.provider_invested_eur)
+    } else {
+        None
+    };
+    match invested {
+        Some(invested) => {
+            snapshots::upsert(
+                &mut *conn,
+                saved.id,
+                data.balance_eur,
+                invested,
+                ctx.today,
+                ctx.now,
+            )
+            .await?;
+        }
+        None => {
+            valuation::upsert_snapshot(&mut *conn, &ctx, &saved, data.balance_eur, ctx.today)
+                .await?;
+        }
+    }
     Ok(Some(saved.id))
 }
 
@@ -754,8 +994,12 @@ async fn close_unlisted_accounts(
         }
         account.current_balance = Decimal::ZERO;
         account.cash_balance = None;
+        account.provider_invested_eur = None;
         account.last_synced_at = Some(synced_at);
         let saved = accounts::update(&mut *conn, &account, state.clock.now()).await?;
+        if saved.account_type == AccountType::AssuranceVie {
+            holdings::replace_all(&mut *conn, saved.id, &[], ctx.now).await?;
+        }
         snapshots::upsert(
             &mut *conn,
             saved.id,
@@ -776,6 +1020,7 @@ async fn close_unlisted_accounts(
 fn color_for(account_type: AccountType) -> &'static str {
     match account_type {
         AccountType::Checking => "#0284c7",
+        AccountType::AssuranceVie => "#8b5cf6",
         _ => "#16a34a",
     }
 }

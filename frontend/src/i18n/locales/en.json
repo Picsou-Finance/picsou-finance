@@ -1750,7 +1750,7 @@
       "banquePopulaire": "Current account, Livret A, Livret Jeune, LDDS, Compte sur Livret, PEL, LEP, term deposit, cooperative shares, PER, and personal and home loans at Banque Populaire",
       "lbp": "Current account, Livret A and LEP at La Banque Postale",
       "bnp": "Current accounts, savings, securities and life insurance at BNP Paribas or Hello bank!",
-      "sg": "Current accounts, Livret A and LDDS at Société Générale"
+      "sg": "Current accounts, Livret A, LDDS and life insurance at Société Générale"
     },
     "manualSource": "Manual entry",
     "otherWays": "Other ways to add",
@@ -3077,7 +3077,7 @@
       "clearSession": "Disconnect",
       "noSession": "No active session",
       "sessionActive": "Session active",
-      "scope": "Syncs your Société Générale current accounts, Livret A and LDDS (read-only). Your client number and secret code are used once and never stored.",
+      "scope": "Syncs your Société Générale current accounts, Livret A, LDDS and life insurance (read-only). Your client number and secret code are used once and never stored.",
       "errors": {
         "tooManyAttempts": "Too many attempts. Wait before retrying.",
         "invalidSessionState": "The stored Société Générale session is unusable. Please reconnect.",

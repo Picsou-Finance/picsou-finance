@@ -87,6 +87,8 @@ pub const NATIXIS_FUND_CODE_PREFIX: &str = "NATIXIS-";
 pub const CMES_FUND_CODE_PREFIX: &str = "CMES-";
 /// The ticker of a Linxea support without an ISIN (the euro fund).
 pub const LINXEA_FUND_CODE_PREFIX: &str = "LINXEA-";
+/// The ticker prefix of Société Générale (Sogecap) life-insurance supports.
+pub const SG_LIFE_FUND_CODE_PREFIX: &str = "SG-LIFE-";
 /// The prefix of La Première Brique's loan and subscription lines.
 pub const PREMIERE_BRIQUE_LINE_PREFIX: &str = "LPB-";
 
@@ -94,14 +96,15 @@ pub const PREMIERE_BRIQUE_LINE_PREFIX: &str = "LPB-";
 /// an ISIN nor a ticker is stored under it (the snapshot contract of #1264).
 pub const UNLISTED_LINE_PREFIX: &str = "UNLISTED-";
 
-/// A Natixis, CMES or Linxea fund code, a La Première Brique loan or an unlisted line: no market
-/// quotes it, so neither Yahoo (prices, history, dividends) nor Nasdaq is asked for one.
+/// A Natixis, CMES, Linxea or SG life fund code, a La Première Brique loan or an unlisted line:
+/// no market quotes it, so neither Yahoo (prices, history, dividends) nor Nasdaq is asked for one.
 pub fn is_fund_code(ticker: &str) -> bool {
     let upper = ticker.trim().to_uppercase();
     [
         NATIXIS_FUND_CODE_PREFIX,
         CMES_FUND_CODE_PREFIX,
         LINXEA_FUND_CODE_PREFIX,
+        SG_LIFE_FUND_CODE_PREFIX,
         PREMIERE_BRIQUE_LINE_PREFIX,
         UNLISTED_LINE_PREFIX,
     ]
@@ -110,14 +113,19 @@ pub fn is_fund_code(ticker: &str) -> bool {
 }
 
 /// Whether a provider can be asked for a line's security profile (sector, country, composition).
-/// Not for a La Première Brique loan, nor for an unlisted line, whose profile is what its source
-/// says (`connectors::snapshot::classification`): the weekly sweep would only spend its batch on
-/// them, ahead of the member's real instruments, since a ticker never fetched goes first.
+/// Not for a La Première Brique loan, an SG life support or an unlisted line, whose profile is
+/// what its source says (`connectors::snapshot::classification`): the weekly sweep would only
+/// spend its batch on them, ahead of the member's real instruments, since a ticker never fetched
+/// goes first.
 pub fn has_security_profile(ticker: &str) -> bool {
     let upper = ticker.trim().to_uppercase();
-    ![PREMIERE_BRIQUE_LINE_PREFIX, UNLISTED_LINE_PREFIX]
-        .iter()
-        .any(|prefix| upper.starts_with(prefix))
+    ![
+        PREMIERE_BRIQUE_LINE_PREFIX,
+        SG_LIFE_FUND_CODE_PREFIX,
+        UNLISTED_LINE_PREFIX,
+    ]
+    .iter()
+    .any(|prefix| upper.starts_with(prefix))
 }
 
 /// The names built-in code knows accounts by: what the connectors write as `account.provider`,
@@ -176,12 +184,13 @@ pub fn is_built_in_name(name: &str) -> bool {
         || BUILT_IN_NAMES.iter().any(|n| n.to_lowercase() == name)
 }
 
-/// AccountService.isProviderValued: a synced CORUM Life, Yomoni or Linxea contract, or a
+/// AccountService.isProviderValued: a synced CORUM Life, Yomoni, Linxea or SG life contract, or a
 /// provider-valued provider.
 pub fn is_provider_valued(account: &Account) -> bool {
     account.is_synced_corum_life()
         || account.is_synced_yomoni_life()
         || account.is_synced_linxea()
+        || account.is_synced_sg_life()
         || account
             .provider
             .as_deref()
@@ -202,6 +211,7 @@ pub fn is_pushed(account: &Account) -> bool {
 
 pub fn is_never_market_priced(account: &Account) -> bool {
     account.is_synced_linxea()
+        || account.is_synced_sg_life()
         || account
             .provider
             .as_deref()
@@ -505,6 +515,42 @@ mod tests {
             assert!(is_never_market_priced(&renamed));
             assert!(renamed.is_synced_insurer_contract_with_cost_basis());
         }
+    }
+
+    #[test]
+    fn synced_sg_life_contracts_are_provider_valued_and_never_market_priced() {
+        let manual = account(
+            AccountType::AssuranceVie,
+            true,
+            None,
+            Some(SOCIETE_GENERALE),
+        );
+        assert!(!is_provider_valued(&manual));
+        assert!(!is_never_market_priced(&manual));
+        assert!(!manual.is_synced_insurer_contract_with_cost_basis());
+
+        let synced_life = account(
+            AccountType::AssuranceVie,
+            false,
+            Some("sg_1"),
+            Some(SOCIETE_GENERALE),
+        );
+        assert!(is_provider_valued(&synced_life));
+        assert!(is_never_market_priced(&synced_life));
+        assert!(synced_life.is_synced_insurer_contract_with_cost_basis());
+
+        // Checking accounts synced from SG are unaffected.
+        let synced_checking = account(
+            AccountType::Checking,
+            false,
+            Some("sg_2"),
+            Some(SOCIETE_GENERALE),
+        );
+        assert!(!is_provider_valued(&synced_checking));
+        assert!(!is_never_market_priced(&synced_checking));
+
+        assert!(is_fund_code("SG-LIFE-EU00001"));
+        assert!(!has_security_profile("SG-LIFE-EU00001"));
     }
 
     #[test]

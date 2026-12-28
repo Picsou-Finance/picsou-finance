@@ -380,10 +380,24 @@ impl Account {
                 .is_some_and(|id| id.starts_with(LINXEA_EXTERNAL_ID_PREFIX))
     }
 
+    /// A non-manual life-insurance contract the Société Générale sync writes, recognised by its
+    /// external id and account type.
+    pub fn is_synced_sg_life(&self) -> bool {
+        !self.is_manual
+            && self.account_type == AccountType::AssuranceVie
+            && self
+                .external_account_id
+                .as_deref()
+                .is_some_and(|id| id.starts_with(SG_EXTERNAL_ID_PREFIX))
+    }
+
     /// A synced insurance contract whose provider states its own cost basis
-    /// (`provider_invested_eur`), lines or not: CORUM Life, Yomoni and Linxea.
+    /// (`provider_invested_eur`), lines or not: CORUM Life, Yomoni, Linxea and SG life.
     pub fn is_synced_insurer_contract_with_cost_basis(&self) -> bool {
-        self.is_synced_corum_life() || self.is_synced_yomoni_life() || self.is_synced_linxea()
+        self.is_synced_corum_life()
+            || self.is_synced_yomoni_life()
+            || self.is_synced_linxea()
+            || self.is_synced_sg_life()
     }
 
     /// An account the member converted to a type no bank connector feeds, an SCPI or a peer loan
