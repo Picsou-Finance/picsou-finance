@@ -546,7 +546,15 @@
       "noData": "No holding is classified here yet.",
       "showMore_one": "Show {{count}} more",
       "showMore_other": "Show {{count}} more",
-      "showLess": "Show less"
+      "showLess": "Show less",
+      "breakdownTitle": "Breakdown",
+      "viewLabel": "Display",
+      "views": {
+        "bar": "List",
+        "donut": "Donut",
+        "treemap": "Treemap"
+      },
+      "scoreHelp": "About the score: {{dimension}}"
     },
     "projection": {
       "years": "{{count}} years",
@@ -575,6 +583,7 @@
       "series": {
         "reference": "Reference",
         "range": "Depending on the markets",
+        "gains": "Gains",
         "custom": "Your return"
       },
       "rangeValue": "{{low}} to {{high}}",
@@ -2822,7 +2831,7 @@
         "captchaBlocked": "La Première Brique's anti-robot check blocked access (sign-in or portfolio read). Try again later.",
         "appValidationTimeout": "The sign-in was not confirmed in time. Start again.",
         "sessionExpired": "The La Première Brique session expired. Please reconnect.",
-        "portfolioIncomplete": "La Première Brique's loans and schedule disagree. Your existing data was kept.",
+        "portfolioIncomplete": "La Première Brique returned an incomplete portfolio. Your existing data was kept.",
         "formatChanged": "The La Première Brique website format changed. Your existing data was kept.",
         "invalidData": "La Première Brique returned inconsistent data. Your existing data was kept.",
         "serverError": "Could not reach La Première Brique. Please try again."
@@ -3006,6 +3015,7 @@
         "sessionExpired": "The session expired. Sign in again.",
         "formatChanged": "The bank's site no longer looks as expected. Nothing was imported.",
         "invalidSessionState": "The stored session is unusable. Sign in again.",
+        "unreachable": "Picsou could not communicate with the bank. Check your connection or try again later.",
         "serverError": "Something went wrong. Try again later."
       },
       "keypad": {
@@ -3237,7 +3247,7 @@
       "netPayHint": "Both figures are on your payslip.",
       "monthlyNetBeforeTax": "Monthly net before tax (€)",
       "withholdingTaxRate": "Withholding tax rate (%)",
-      "netIncomeDerived": "Monthly net received:",
+      "netIncomeDerived": "Monthly net received",
       "savingsCapacity": "Monthly savings capacity (€)",
       "riskProfile": "Risk profile",
       "risk": {

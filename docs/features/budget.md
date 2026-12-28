@@ -141,9 +141,8 @@ left at end = left so far + Σ signed recurring dues from today to the cycle's l
 ```
 
 `left so far` is the flow diagram's unspent (or shortfall) node, so the figure and the diagram below
-it never disagree. The parts are cells (`FactTable`) beside the figure from a 48rem card, under it
-below, each with its sign under its label; a part that is zero (nothing saved, nothing sent out) is
-left out.
+it never disagree. The parts are tiles (`FactTable`) under the figure, each with its sign under its
+label; a part that is zero (nothing saved, nothing sent out) is left out.
 Under the figure, only its date (« Au 31 décembre 2026 »): how it is reached is behind its info
 icon. A past cycle has no dues ahead: it shows what was left
 on its last day, and the envelopes and dues cards make way for a note. The home page's This month
@@ -393,10 +392,10 @@ left untouched.
   two lines beside what is left, which keeps to one line. A spending-breakdown row lets its
   transaction count drop under the name, and a card's title row puts its link or period choice
   under the title when both do not fit (`CardTitleRow`), rather than break the title. Grids take their columns from the tab's width, not
-  the screen's, since the sidebar takes 300px of it: the parts of the amount left are a receipt (one
-  line each between dividers, amount at the end) at every width, beside the figure from a 48rem
-  card. They were blocks side by side until 2026-12-17: five different figures on one line read as
-  one run. A part is a label and an amount, nothing more: the dues card beside lists the dues. The
+  the screen's, since the sidebar takes 300px of it: the parts of the amount left are
+  tiles under it, two a line on a phone and up to five on a wide card, never bare figures side by
+  side, which read as one run. A part is a label and an amount, nothing more: the dues card lists
+  the dues. The
   envelopes and dues cards sit side by side from 48rem, and a to-categorize row puts its controls beside
   the title only from a 54rem list.
   `e2e/narrow-cards.spec.ts` checks these at 360, 768 and 1024px, with a check that no text in the
@@ -592,6 +591,18 @@ silently**, with a safety net so silent ≠ unexplained.
 
   These come after the others, so they never take the name of a series regular on its own, and are
   never confirmed silently.
+
+  A payment made **once a year** would need two years to show three times, so `yearly` looks 800 days
+  back at what belongs to no series of the last 400. Two payments are enough when the payee has no
+  other, the second comes within 14 days of the date of the first, both amounts are `FIXED`, and the
+  last one is not over a year old (`is_once_a_year`). From the third one on, the amounts may vary as
+  above. Internal transfers and money that pays a card or a loan back are left out. The series is only
+  ever suggested, and expects the last amount rather than a median, which would follow a new price years
+  later. Once the member follows it, `year_after_year` takes from each payment the one closest to its
+  date a year later and leaves out what the payee is paid in between. It may come up to 30% of the
+  period from that date, but past 14 days only with an amount within 40% of the last one, or a fee would
+  stand for it. A followed series of another cadence never becomes yearly. A yearly payment to a payee
+  also paid at other times is not recognised.
   `assign`
   gives each group its existing series: the one its payments are already linked to, else the one
   with its label and direction, case-insensitively (`recurring::by_label` /

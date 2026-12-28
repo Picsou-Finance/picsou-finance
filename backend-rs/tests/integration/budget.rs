@@ -4733,3 +4733,262 @@ async fn the_payment_of_one_contract_does_not_settle_the_other() {
     let dues: Vec<&str> = dues.iter().map(|(_, date)| date.as_str()).collect();
     assert_eq!(dues, ["2026-01-18"]);
 }
+
+/// Two payments a year apart are enough: a third takes another year to come. The amount to expect is the
+/// last one, since a median would follow a new price years later, unless they are too far apart.
+#[tokio::test]
+async fn a_payment_made_once_a_year_is_suggested() {
+    for (name, payments, amount, next_due) in [
+        (
+            "an insurance that goes up",
+            vec![("2024-03-10", "-500"), ("2025-03-10", "-540")],
+            "-540.00",
+            "2026-03-10",
+        ),
+        (
+            "a tax, some days later than the year before",
+            vec![("2024-10-15", "-900"), ("2025-10-24", "-910")],
+            "-910.00",
+            "2026-10-24",
+        ),
+        (
+            "a bonus, whatever its amounts from the third one on",
+            vec![
+                ("2023-12-20", "1000"),
+                ("2024-12-20", "1500"),
+                ("2025-12-19", "2500"),
+            ],
+            "1500.00",
+            "2026-12-20",
+        ),
+        (
+            "a fee due on 29 February",
+            vec![("2024-02-29", "-30"), ("2025-02-28", "-30")],
+            "-30.00",
+            "2026-02-28",
+        ),
+        (
+            "a due last month, a few days late",
+            vec![("2024-01-08", "-60"), ("2025-01-08", "-60")],
+            "-60.00",
+            "2026-01-08",
+        ),
+    ] {
+        let c = ctx().await;
+        let checking = c.account("Checking", AccountType::Checking).await;
+        c.paid(&checking, "EXAMPLE PAYEE", &payments).await;
+        for _ in 0..2 {
+            let found = c.one_detected().await;
+            assert_eq!(found["cadence"], "YEARLY", "{name}");
+            assert_eq!(found["status"], "SUGGESTED", "{name}");
+            assert_eq!(num(&found["expectedAmount"]), amount, "{name}");
+            assert_eq!(found["nextDueDate"], next_due, "{name}");
+        }
+    }
+}
+
+/// The reference that a bank adds to each direct debit does not hide the payee.
+#[tokio::test]
+async fn a_yearly_payment_is_seen_through_a_reference_that_changes() {
+    let c = ctx().await;
+    let checking = c.account("Checking", AccountType::Checking).await;
+    let dates = ["2024-06-02", "2025-06-02"];
+    c.changing(&checking, "-120", "EXAMPLE CLUB", &dates).await;
+    let club = c.one_detected().await;
+    assert_eq!(club["label"], "Example Club");
+    assert_eq!(club["cadence"], "YEARLY");
+}
+
+/// Two payments say little, so anything that contradicts a yearly rhythm is enough to leave them out.
+#[tokio::test]
+async fn two_payments_a_year_apart_are_not_always_yearly() {
+    for (name, payments) in [
+        (
+            "amounts too far apart",
+            vec![("2024-07-10", "-40"), ("2025-07-10", "-90")],
+        ),
+        (
+            "an income too, while there are two of them",
+            vec![("2024-07-10", "1000"), ("2025-07-10", "2500")],
+        ),
+        (
+            "three weeks from the day of the year before",
+            vec![("2024-07-10", "-40"), ("2025-07-31", "-40")],
+        ),
+        (
+            "a payee paid at another time too",
+            vec![
+                ("2024-07-10", "-40"),
+                ("2024-11-02", "-40"),
+                ("2025-07-10", "-40"),
+            ],
+        ),
+        (
+            "a refund",
+            vec![("2024-07-10", "-40"), ("2025-07-10", "40")],
+        ),
+        (
+            "not paid again this year",
+            vec![("2023-12-20", "-40"), ("2024-12-20", "-40")],
+        ),
+        ("only once", vec![("2025-07-10", "-40")]),
+    ] {
+        let c = ctx().await;
+        let checking = c.account("Checking", AccountType::Checking).await;
+        c.paid(&checking, "EXAMPLE SHOP", &payments).await;
+        assert_eq!(c.detected().await, [], "{name}");
+    }
+
+    let c = ctx().await;
+    let checking = c.account("Checking", AccountType::Checking).await;
+    let savings = c.account("Savings", AccountType::Savings).await;
+    let card = c.account("Card", AccountType::CreditCard).await;
+    for date in ["2024-07-10", "2025-07-10"] {
+        c.tx(&checking, date, "-300", "To savings", None).await;
+        c.tx(&savings, date, "300", "From checking", None).await;
+        c.tx(&card, date, "80", "Payment received", None).await;
+    }
+    assert_eq!(c.detected().await, []);
+}
+
+/// Once followed, it stays so when the price changes, or when one year is out of line with the others.
+#[tokio::test]
+async fn a_followed_yearly_payment_follows_its_price() {
+    for (amount, expected, before) in [("-120", "-120.00", Some(-100.0)), ("-300", "-100.00", None)]
+    {
+        let c = ctx().await;
+        let checking = c.account("Checking", AccountType::Checking).await;
+        let paid = [("2024-02-10", "-100"), ("2025-02-10", "-100")];
+        c.paid(&checking, "EXAMPLE INSURANCE", &paid).await;
+        let insurance = c.one_detected().await;
+        c.follow(insurance["id"].as_i64().unwrap()).await;
+        let due = ("EXAMPLE INSURANCE".to_owned(), "2026-02-10".to_owned());
+        assert_eq!(c.dues_within(30).await, [due]);
+
+        let c = c.later(28).await;
+        c.paid(&checking, "EXAMPLE INSURANCE", &[("2026-02-10", amount)])
+            .await;
+        let insurance = c.one_detected().await;
+        assert_eq!(insurance["status"], "CONFIRMED", "{amount}");
+        assert_eq!(insurance["nextDueDate"], "2027-02-10", "{amount}");
+        assert_eq!(num(&insurance["expectedAmount"]), expected, "{amount}");
+        assert_eq!(insurance["previousAmount"].as_f64(), before, "{amount}");
+    }
+}
+
+/// Once followed, it may come weeks from its date, and the payee may ask for something else in between.
+/// Neither keeps the payment of the year from being counted, and what is asked in between is not it.
+#[tokio::test]
+async fn a_followed_yearly_payment_may_come_late_or_beside_a_fee() {
+    for (name, fee, paid, next_due) in [
+        ("three weeks late", None, "2026-03-05", "2027-02-10"),
+        ("two months early", None, "2025-12-12", "2027-02-10"),
+        ("a fee", Some("2025-07-01"), "2026-02-10", "2027-02-10"),
+        (
+            "a fee soon before",
+            Some("2026-01-10"),
+            "2026-02-10",
+            "2027-02-10",
+        ),
+    ] {
+        let c = ctx().await;
+        let checking = c.account("Checking", AccountType::Checking).await;
+        let before = [("2024-02-10", "-100"), ("2025-02-10", "-100")];
+        c.paid(&checking, "EXAMPLE INSURANCE", &before).await;
+        let id = c.one_detected().await["id"].as_i64().unwrap();
+        c.follow(id).await;
+        if let Some(date) = fee {
+            let fee = c
+                .tx(&checking, date, "-20", "EXAMPLE INSURANCE", None)
+                .await;
+            assert_eq!(
+                c.one_detected().await["nextDueDate"],
+                "2026-02-10",
+                "{name}"
+            );
+            assert_eq!(c.series_of(fee).await, None, "{name}");
+        }
+
+        let c = c.later(55).await;
+        c.paid(&checking, "EXAMPLE INSURANCE", &[(paid, "-100")])
+            .await;
+        let insurance = c.one_detected().await;
+        assert_eq!(insurance["status"], "CONFIRMED", "{name}");
+        assert_eq!(insurance["cadence"], "YEARLY", "{name}");
+        assert_eq!(insurance["nextDueDate"], next_due, "{name}");
+        assert_eq!(num(&insurance["expectedAmount"]), "-100.00", "{name}");
+        assert_eq!(num(&insurance["amountMax"]), "-100.00", "{name}");
+    }
+}
+
+/// A refusal lasts from one year to the next.
+#[tokio::test]
+async fn an_ignored_yearly_payment_stays_ignored() {
+    let c = ctx().await;
+    let checking = c.account("Checking", AccountType::Checking).await;
+    let paid = [("2024-02-10", "-100"), ("2025-02-10", "-100")];
+    c.paid(&checking, "EXAMPLE HOTEL", &paid).await;
+    let id = c.one_detected().await["id"].as_i64().unwrap();
+    let path = format!("/api/recurring/{id}/ignore");
+    assert_eq!(c.client.post(&path).send().await.status, 200);
+    let c = c.later(28).await;
+    c.paid(&checking, "EXAMPLE HOTEL", &[("2026-02-10", "-100")])
+        .await;
+    assert_eq!(c.one_detected().await["status"], "IGNORED");
+}
+
+/// The member typed a monthly payment to a payee they also pay once a year: two payments do not say that
+/// they are wrong.
+#[tokio::test]
+async fn a_yearly_payment_does_not_change_a_followed_monthly_one() {
+    let c = ctx().await;
+    let checking = c.account("Checking", AccountType::Checking).await;
+    c.typed("EXAMPLE GYM", None, -30, "2026-02-01").await;
+    let paid = [("2024-09-01", "-45"), ("2025-09-01", "-45")];
+    c.paid(&checking, "EXAMPLE GYM", &paid).await;
+    let gym = c.one_detected().await;
+    assert_eq!(gym["cadence"], "MONTHLY");
+    assert_eq!(gym["status"], "CONFIRMED");
+    assert_eq!(num(&gym["expectedAmount"]), "-30.00");
+}
+
+/// Nor do two payments left of a monthly series that the member follows under another name.
+#[tokio::test]
+async fn what_is_left_of_a_followed_monthly_series_does_not_make_it_yearly() {
+    let c = ctx().await;
+    let checking = c.account("Checking", AccountType::Checking).await;
+    c.typed("Sport", None, -45, "2026-02-01").await;
+    let id = c.one_detected().await["id"].as_i64().unwrap();
+    let paid = [("2024-09-01", "-45"), ("2025-09-01", "-45")];
+    c.paid(&checking, "EXAMPLE GYM", &paid).await;
+    picsou::db::query("UPDATE \"transaction\" SET recurring_series_id = $1")
+        .bind(id)
+        .execute(&c.app.state.db)
+        .await
+        .unwrap();
+    let sport = c.one_detected().await;
+    assert_eq!(sport["cadence"], "MONTHLY");
+    assert_eq!(sport["nextDueDate"], "2026-02-01");
+}
+
+/// The recent payments are read first, as before: what is older neither hides nor changes their series.
+#[tokio::test]
+async fn older_payments_do_not_change_a_series_of_the_last_year() {
+    let c = ctx().await;
+    let checking = c.account("Checking", AccountType::Checking).await;
+    // Another rhythm until the end of 2024, then every month.
+    for date in ["2024-02-03", "2024-02-17", "2024-06-20", "2024-10-01"] {
+        c.tx(&checking, date, "-90", "EXAMPLE ENERGY", None).await;
+    }
+    c.paid(
+        &checking,
+        "EXAMPLE ENERGY",
+        &ON_THE_20TH.map(|date| (date, "-50")),
+    )
+    .await;
+    let energy = c.one_detected().await;
+    assert_eq!(energy["cadence"], "MONTHLY");
+    assert_eq!(energy["status"], "CONFIRMED");
+    assert_eq!(energy["nextDueDate"], "2026-01-20");
+    assert_eq!(num(&energy["amountMin"]), "-50.00");
+}
