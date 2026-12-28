@@ -1,6 +1,6 @@
 # Feature: Actual Budget import
 
-> Last updated: 2026-12-16
+> Last updated: 2026-12-28
 
 ## Context
 
@@ -122,7 +122,9 @@ A budget is single-currency. When the file records no currency, the wizard asks 
   slug `actual_group_<id>`; the category's slug is `actual_<id>`), `MAP_EXISTING` (an active
   category of the same income/expense kind), or `UNCATEGORIZED` (left for the categorizer).
 - **Transfers and starting balances** go to the member's default `virement-interne` category,
-  or to an `actual-transfer` category created once.
+  or to an `actual-transfer` category created once. A row Actual neither links nor files is paired
+  with its other side on another account when there is one
+  ([Internal transfer pairing](budget.md#internal-transfer-pairing)).
 
 ### The import on the page
 
