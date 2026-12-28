@@ -2,6 +2,7 @@
 //! ReceivedDividendClassifier ordering and isolation checked in MemberSyncServiceTest.
 
 use std::str::FromStr;
+use std::time::Duration;
 
 use async_trait::async_trait;
 use chrono::{DateTime, Days, NaiveDate, TimeDelta, Utc};
@@ -11,7 +12,7 @@ use picsou::ledger::model::{AccountType, Category, NewTransaction, Transaction, 
 use picsou::ledger::transfers::{
     DividendClassifier, LOOKBACK_DAYS, NoDividendClassifier, after_import, pair_between,
 };
-use picsou::ledger::{accounts, categorize, transactions};
+use picsou::ledger::{accounts, categorize, members, transactions};
 use picsou::testing::{ADMIN_USERNAME, TestApp, epoch};
 use rust_decimal::Decimal;
 
@@ -704,4 +705,50 @@ async fn after_import_pairs_back_to_the_oldest_row_of_the_import() {
     assert_eq!(f.category_of(stored).await, Some(f.virement.id));
     assert_eq!(f.category_of(imported).await, Some(f.virement.id));
     assert_eq!(f.category_of(before).await, None, "older than the import");
+}
+
+/// Pairing gives a row of a file its category; a bank linked again stores the other side anew.
+#[tokio::test]
+async fn a_paired_row_of_a_file_pairs_again_when_its_other_side_is_stored_anew() {
+    let f = Fixture::new().await;
+    let checking = f.account(AccountType::Checking).await;
+    let livret = f.account(AccountType::LivretA).await;
+    let mut out = Fixture::row(checking, "2026-11-02", "-500");
+    out.is_manual = true;
+    let out = f.insert(out).await;
+    let first = f.tx(livret, "2026-11-02", "500").await;
+    assert_eq!(f.pair().await, 2);
+    transactions::delete(f.db(), first).await.unwrap();
+    let anew = f.tx(livret, "2026-11-02", "500").await;
+
+    assert_eq!(f.pair().await, 1);
+
+    assert_eq!(f.category_of(out).await, Some(f.virement.id));
+    assert_eq!(f.category_of(anew).await, Some(f.virement.id));
+}
+
+/// The server drops a request whose client is gone, here while the pairing waits for the member.
+#[tokio::test]
+async fn what_follows_an_import_goes_on_when_its_request_is_dropped() {
+    let f = Fixture::new().await;
+    let checking = f.account(AccountType::Checking).await;
+    let livret = f.account(AccountType::LivretA).await;
+    let out = f.tx(checking, "2026-01-05", "-500").await;
+    f.tx(livret, "2026-01-05", "500").await;
+    let mut busy = f.db().begin().await.unwrap();
+    members::lock(&mut busy, f.member).await.unwrap();
+    tokio::select! {
+        () = picsou::sync::after_import::run(&f.app.state, f.member, epoch()) => panic!("it did not wait"),
+        () = f.app.wait_for_blocked(1) => {}
+    }
+    busy.commit().await.unwrap();
+
+    let paired = async {
+        while f.category_of(out).await != Some(f.virement.id) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(10), paired)
+        .await
+        .expect("the transfer is paired");
 }

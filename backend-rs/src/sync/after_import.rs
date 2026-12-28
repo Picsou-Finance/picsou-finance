@@ -30,16 +30,24 @@ type Detected = Mutex<HashMap<i64, (NaiveDate, u64)>>;
 /// Dividends, PayPal copies and transfer pairing, then recurring detection, which leaves the paired
 /// transfers out. `started` is read before the first row is written. Never fails the import.
 pub async fn run(state: &AppState, member_id: i64, started: DateTime<Utc>) {
-    transfers::after_import(
-        &state.db,
-        &*state.ledger.dividends,
-        member_id,
-        started,
-        state.clock.today(),
-        state.clock.now(),
-    )
-    .await;
-    detect_recurring(state, member_id);
+    let state = state.clone();
+    // A task of its own: the server drops a request whose client is gone, and once dropped here, no
+    // later sync would pair the old transfers of a file.
+    let follow_up = tokio::spawn(async move {
+        transfers::after_import(
+            &state.db,
+            &*state.ledger.dividends,
+            member_id,
+            started,
+            state.clock.today(),
+            state.clock.now(),
+        )
+        .await;
+        detect_recurring(&state, member_id);
+    });
+    if let Err(e) = follow_up.await {
+        tracing::error!("What follows an import stopped for member {member_id}: {e}");
+    }
 }
 
 /// Held by a sync that its caller awaits, from before it asks the bank until its rows are stored. No

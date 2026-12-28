@@ -10,7 +10,7 @@ use rust_decimal::Decimal;
 use serde_json::{Value, json};
 
 use super::support::{admin_member, file};
-use crate::connectors::support::{old_month, store_old_credit};
+use crate::connectors::support::{keyword_rule, old_month, recategorize, store_old_credit};
 
 const SCHEMA: &[&str] = &[
     "CREATE TABLE accounts (id TEXT PRIMARY KEY, account_id TEXT, name TEXT, balance_current INTEGER, type TEXT, \
@@ -1572,4 +1572,40 @@ async fn an_import_pairs_a_transfer_with_the_side_the_member_already_had() {
 
     assert_eq!(done["transactionsImported"], 1);
     assert_eq!(old_month(&ctx.client).await, (dec("0"), dec("0")));
+}
+
+/// The rent leaves two days before an unrelated 500 EUR reaches the savings account.
+#[tokio::test]
+async fn an_import_leaves_the_rows_a_rule_files_to_the_recategorization() {
+    let app = TestApp::with_admin().await;
+    let client = app.login_admin().await;
+    let member = admin_member(&app).await;
+    // `setup` leaves the member without the default categories.
+    let ctx = Ctx {
+        app,
+        client,
+        member,
+    };
+    keyword_rule(&ctx.client, "loyer", "Logement").await;
+    store_old_credit(&ctx.app, ctx.member).await;
+    let budget = Fixture::empty()
+        .sql("INSERT INTO preferences VALUES ('defaultCurrencyCode', 'EUR')")
+        .sql("INSERT INTO accounts (id, name) VALUES ('acc-checking', 'Everyday')")
+        .tx(
+            "t-out",
+            "acc-checking",
+            -50000,
+            20250608,
+            None,
+            None,
+            Some("Loyer juin"),
+            None,
+        );
+    let preview = preview(&ctx, &budget).await;
+    imported(&ctx, &create_everything(&preview)).await;
+    assert_eq!(old_month(&ctx.client).await, (dec("500"), dec("500")));
+
+    recategorize(&ctx.client).await;
+
+    assert_eq!(old_month(&ctx.client).await, (dec("500"), dec("500")));
 }
