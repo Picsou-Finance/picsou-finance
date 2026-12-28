@@ -2,7 +2,7 @@
 //! manual add and edit, delete), the "what changed" activity feed with its undo, and the
 //! upcoming-payments calendar. Detection is in [super::detection].
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -228,15 +228,19 @@ async fn lock_series<'e>(db: impl DbExec<'e>, id: i64, member_id: i64) -> AppRes
     .ok_or_else(series_not_found)
 }
 
-/// The series the member follows.
-pub async fn followed<'e>(db: impl DbExec<'e>, member_id: i64) -> sqlx::Result<HashSet<i64>> {
-    let ids: Vec<i64> = crate::db::query_scalar(
-        "SELECT id FROM recurring_series WHERE member_id = $1 AND status = 'CONFIRMED'",
+/// The series the member follows, and how often each is paid.
+pub async fn followed<'e>(
+    db: impl DbExec<'e>,
+    member_id: i64,
+) -> sqlx::Result<HashMap<i64, RecurringCadence>> {
+    let rows: Vec<(i64, RecurringCadence)> = crate::db::query_as(
+        "SELECT id, cadence::text AS cadence FROM recurring_series \
+         WHERE member_id = $1 AND status = 'CONFIRMED'",
     )
     .bind(member_id)
     .fetch_all(db)
     .await?;
-    Ok(ids.into_iter().collect())
+    Ok(rows.into_iter().collect())
 }
 
 /// Lets the detection bring the series up to date again: a payment came that the member's edit did not

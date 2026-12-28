@@ -35,6 +35,7 @@ use crate::ledger::{
     manual_transactions, transactions, valuation,
 };
 use crate::routes::Routes;
+use crate::sync::after_import;
 use crate::transfer::import_rate_limit;
 use crate::transfer::preview_store::PreviewStore;
 use crate::transfer::upload::{MAX_UPLOAD_BYTES, MultipartForm, Upload};
@@ -253,6 +254,7 @@ async fn execute(
     match import_rows(&state, &account, &entry.payload.content, &req).await {
         Ok(result) => {
             store.complete(&token, &entry);
+            after_import::detect_recurring(&state, auth.member_id);
             Ok((StatusCode::CREATED, axum::Json(result)).into_response())
         }
         Err(e) => {

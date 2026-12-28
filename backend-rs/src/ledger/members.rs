@@ -65,3 +65,14 @@ pub async fn lock<'e>(db: impl DbExec<'e>, member_id: i64) -> sqlx::Result<Optio
     .fetch_optional(db)
     .await
 }
+
+/// [`lock`] for a pass over the rows of a member, but compatible with [`lock_shared`]: a sync and
+/// another such pass wait, while a request that inserts a row that refers to the member goes on. It
+/// may already hold a row the caller wants, and [`lock`] would then leave each waiting for the other.
+pub async fn lock_no_key<'e>(db: impl DbExec<'e>, member_id: i64) -> sqlx::Result<()> {
+    crate::db::query("SELECT id FROM family_member WHERE id = $1 FOR NO KEY UPDATE")
+        .bind(member_id)
+        .execute(db)
+        .await?;
+    Ok(())
+}

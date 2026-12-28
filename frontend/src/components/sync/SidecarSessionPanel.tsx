@@ -48,6 +48,8 @@ export interface SidecarWebviewActions {
   start: () => Promise<{ processId: string; status: string; remoteView?: boolean }>
   getStatus: (processId: string) => Promise<{ status: string; errorCode?: string }>
   cancel: (processId: string) => Promise<{ cancelled: boolean }>
+  /** `unverified` for the window alone, when the form's own sign-in did run on a real account. */
+  unverified?: boolean
 }
 
 /**
@@ -462,7 +464,7 @@ export function SidecarSessionPanel({
         connected={connected}
         activeLabel={t(key("sessionActive"))}
         scope={t(key("scope"))}
-        unverified={unverified}
+        unverified={unverified || (webviewSupported && webview.unverified === true)}
       >
         {connected && rememberCredentials && status.data?.credentialsRemembered === true && (
           <ConnectorNote>{t(key("credentialsRemembered"))}</ConnectorNote>

@@ -18,6 +18,7 @@ use crate::ledger::accounts::{self, NewAccount};
 use crate::ledger::model::{Account, AccountType, Category, CategoryKind, NewTransaction};
 use crate::ledger::sync_values::java_is_blank;
 use crate::ledger::{categorize, manual_ledger, transactions, valuation};
+use crate::sync::after_import;
 use crate::transfer::preview_store::Entry;
 
 /// Keeps each ANY list well under what one statement should carry.
@@ -826,6 +827,7 @@ pub(super) async fn execute(
     match outcome {
         Ok(result) => {
             store.complete(token, entry);
+            after_import::detect_recurring(state, member_id);
             Ok(result)
         }
         Err(e) => {
