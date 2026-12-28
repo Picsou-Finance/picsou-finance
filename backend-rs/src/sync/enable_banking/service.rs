@@ -22,6 +22,7 @@ use crate::ledger::prices::PriceNeeds;
 use crate::ledger::sidecar::{SourceSyncResult, SyncStatus};
 use crate::ledger::valuation::{self, SnapshotContext};
 use crate::ledger::{snapshots, transactions};
+use crate::sync::after_import;
 use chrono::{Days, NaiveDate};
 use rust_decimal::Decimal;
 
@@ -123,6 +124,7 @@ pub async fn complete_connection(
 ) -> Result<Vec<serde_json::Value>, EbError> {
     let requisition = resolve_callback(state, oauth_state, auth).await?;
     let target = requisition.member_id;
+    let _under_way = after_import::under_way(state);
     connector::with_member_scope(target, complete_connection_inner(state, code, requisition)).await
 }
 
@@ -228,7 +230,7 @@ async fn link_session(
     requisition.last_synced_at = Some(now);
     requisitions::save(&mut tx, &requisition, now).await?;
     tx.commit().await?;
-    detect_recurring(state, requisition.member_id).await;
+    after_import::detect_recurring(state, requisition.member_id);
     back_propagate_history(state, requisition.member_id).await;
     tracing::info!(
         "Completed Enable Banking sync for {}: {} accounts linked",
@@ -254,9 +256,21 @@ pub async fn all_requisitions(state: &AppState, member_id: i64) -> AppResult<Vec
     Ok(requisitions::find_all_by_member(&state.db, member_id).await?)
 }
 
+/// [`retry_one`] at the member's request, with the detection that follows an import.
+pub async fn retry_sync(
+    state: &AppState,
+    id: i64,
+    member_id: i64,
+) -> Result<Vec<serde_json::Value>, EbError> {
+    let _under_way = after_import::under_way(state);
+    let accounts = retry_one(state, id, member_id).await?;
+    after_import::detect_recurring(state, member_id);
+    Ok(accounts)
+}
+
 /// Refetches the accounts of a requisition with its stored session id. A SyncException marks it
 /// FAILED, and that status is kept.
-pub async fn retry_sync(
+async fn retry_one(
     state: &AppState,
     id: i64,
     member_id: i64,
@@ -320,7 +334,6 @@ async fn retry_sync_inner(
     req.last_synced_at = Some(now);
     requisitions::save(&mut tx, &req, now).await?;
     tx.commit().await?;
-    detect_recurring(state, member_id).await;
     back_propagate_history(state, member_id).await;
     tracing::info!(
         "Retry sync OK for {}: {} accounts linked",
@@ -394,7 +407,8 @@ pub async fn delete_requisition(state: &AppState, id: i64, member_id: i64) -> Ap
     Ok(())
 }
 
-/// SyncService.retryFailedReporting: retries every retryable FAILED requisition of the member.
+/// SyncService.retryFailedReporting: retries every retryable FAILED requisition of the member. The
+/// member sync detects the recurring payments itself, once it paired the transfers.
 pub async fn retry_failed_reporting(state: &AppState, member_id: i64) -> SourceSyncResult {
     let failed_before = state.clock.now() - RETRY_COOLDOWN;
     let failed =
@@ -413,7 +427,7 @@ pub async fn retry_failed_reporting(state: &AppState, member_id: i64) -> SourceS
     }
     let mut had_failure = false;
     for req in failed {
-        if let Err(e) = retry_sync(state, req.id, member_id).await {
+        if let Err(e) = retry_one(state, req.id, member_id).await {
             tracing::warn!(
                 "Scheduled retry failed for {} (requisition #{}): {}",
                 req.institution_name.as_deref().unwrap_or("null"),
@@ -502,7 +516,6 @@ async fn resync_one_inner(state: &AppState, req: &mut Requisition) -> Result<(),
     req.last_synced_at = Some(now);
     requisitions::save(&mut tx, req, now).await?;
     tx.commit().await?;
-    detect_recurring(state, req.member_id).await;
     tracing::info!(
         "Auto-resync OK for {}: {} accounts",
         req.institution_name.as_deref().unwrap_or("null"),
@@ -624,7 +637,7 @@ async fn resync_latest(
     req.last_synced_at = Some(now);
     requisitions::save(&mut tx, &req, now).await?;
     tx.commit().await?;
-    detect_recurring(state, member_id).await;
+    after_import::detect_recurring(state, member_id);
     back_propagate_history(state, member_id).await;
     tracing::info!(
         "Refreshed {} accounts for {}",
@@ -665,16 +678,6 @@ async fn back_propagate_history(state: &AppState, member_id: i64) {
     if let Err(e) = crate::ledger::reconstruct::reconstruct_member_accounts(state, member_id).await
     {
         tracing::warn!("Enable Banking history reconstruction failed (member={member_id}): {e}");
-    }
-}
-
-async fn detect_recurring(state: &AppState, member_id: i64) {
-    let detection = &state.sync.enable_banking.recurring;
-    if let Err(e) = detection
-        .detect(state, member_id, state.clock.today())
-        .await
-    {
-        tracing::warn!("Recurring detection skipped for member {member_id}: {e}");
     }
 }
 

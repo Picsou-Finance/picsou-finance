@@ -38,7 +38,11 @@ fn tx(id: &str, date: &str, amount: &str, label: &str) -> Value {
     json!({ "externalId": id, "date": date, "amount": amount, "currency": "EUR", "label": label })
 }
 
-async fn store_lbp_session(app: &picsou::testing::TestApp, member_id: i64, plain: &str) -> i64 {
+pub(crate) async fn store_lbp_session(
+    app: &picsou::testing::TestApp,
+    member_id: i64,
+    plain: &str,
+) -> i64 {
     let enc = app.state.crypto.encrypt(plain).unwrap();
     picsou::db::query_scalar(
         "INSERT INTO lbp_session (member_id, session_state, last_validated_at, is_active, sync_status) \

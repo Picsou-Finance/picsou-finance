@@ -239,8 +239,10 @@ Picsou:
    into the encrypted `sessionState`, and the login window closes automatically.
 5. `GET /api/bnp/webview/status/{processId}` persists the encrypted session and queues the standard
    BNP sync (`POST /accounts`), while `POST /api/bnp/webview/cancel/{processId}` (or closing the window)
-   cancels cleanly. Subsequent refreshes reuse stored cookies over HTTP and return `401 SESSION_EXPIRED`
-   once the bank's ~15-24 min idle window expires, prompting a one-click reconnect.
+   cancels cleanly. On macOS, a login page that cannot be loaded ends the attempt with
+   `UPSTREAM_UNAVAILABLE` instead ([how](desktop-app.md#bank-connectors--sidecars-589)). Subsequent
+   refreshes reuse stored cookies over HTTP and return `401 SESSION_EXPIRED` once the bank's
+   ~15-24 min idle window expires, prompting a one-click reconnect.
 
 ## Verification boundary
 
