@@ -296,7 +296,6 @@ async fn do_sync(
                 written.push(WrittenAccount {
                     ibkr_id: data.account_id.clone(),
                     revision: holdings_revision(&mut tx.as_handle(), account.id).await?,
-                    cash: account.cash_balance,
                     foreign,
                 });
             }
@@ -318,7 +317,6 @@ async fn do_sync(
     let written = Written {
         statement,
         accounts: written,
-        day: today,
     };
     start_trade_history(state, connection, (token, query_id), written, member_id);
     Ok(responses)
@@ -350,17 +348,15 @@ impl Drop for HistoryRun {
     }
 }
 
-/// What a positions sync wrote: its statement, the accounts it wrote and the day of their point.
+/// What a positions sync wrote: its statement and the accounts it wrote.
 struct Written {
     statement: Vec<IbkrAccountData>,
     accounts: Vec<WrittenAccount>,
-    day: NaiveDate,
 }
 
 struct WrittenAccount {
     ibkr_id: String,
     revision: HoldingsRevision,
-    cash: Option<Decimal>,
     /// See [`foreign_tickers`].
     foreign: BTreeSet<String>,
 }
@@ -456,7 +452,8 @@ async fn import_trade_history(
                 .await?,
         );
     }
-    state.ledger.prices.prefetch(&quotes, today).await;
+    let quoted_on = state.clock.today();
+    state.ledger.prices.prefetch(&quotes, quoted_on).await;
 
     let now = state.clock.now();
     let mut tx = state.db.begin().await?;
@@ -548,8 +545,6 @@ async fn import_trade_history(
         // that sync wrote, follow now. Even when the history below waits: each line's quantity
         // says whether its trades are all there.
         let prices = &*state.ledger.prices;
-        let same_holdings =
-            holdings_revision(&mut tx.as_handle(), account.id).await? == covered.revision;
         if cost_from_trades(
             &mut tx.as_handle(),
             prices,
@@ -560,22 +555,17 @@ async fn import_trade_history(
         )
         .await?
         {
-            // Today's too: a sync after midnight may have written it while this import ran. The
-            // day before is not valued with other holdings or cash than its own.
-            let mut days = BTreeSet::from([state.clock.today()]);
-            if same_holdings && account.cash_balance == covered.cash {
-                days.insert(written.day);
-            }
-            for day in days {
-                valuation::refresh_today_point(&mut tx.as_handle(), prices, &account, day).await?;
-            }
+            // Only today's: after midnight, the quotes and the cash at hand are not those of the
+            // day before, whose point stays.
+            let today = state.clock.today();
+            valuation::refresh_today_point(&mut tx.as_handle(), prices, &account, today).await?;
         }
         // The replay compares the trades with the stored holdings: they must be the ones the
         // statement the trades were fetched for wrote. If a sync changed them meanwhile, a sale
         // after `fetched_through` would read as shares gone without a trade; the next import,
         // fetched for the newer statement, draws the history instead. Compared by content, so a
         // sync that wrote the same holdings changes nothing.
-        if !same_holdings {
+        if holdings_revision(&mut tx.as_handle(), account.id).await? != covered.revision {
             tracing::info!(
                 "IBKR: positions synced again during the trade history import; the history is \
                  drawn at the next import"
@@ -774,13 +764,15 @@ async fn cost_from_trades(
     let purchased =
         match reconstruct::cost::purchased_through(&mut *conn, prices, account_id, through).await {
             Ok(purchased) => purchased,
-            Err(e) => {
+            // An amount past what a decimal holds; a database error fails the write as any other.
+            Err(e @ AppError::Status { .. }) => {
                 tracing::warn!(
                     "IBKR: the trades of account {account_id} give no cost; its foreign lines keep \
                      the statement's: {e}"
                 );
                 return Ok(false);
             }
+            Err(e) => return Err(e),
         };
     let mut changed = false;
     for holding in holdings::find_by_account(&mut *conn, account_id).await? {
@@ -1006,8 +998,6 @@ struct Covered {
     picsou_id: i64,
     /// The holdings the positions sync wrote: those the trades are for.
     revision: HoldingsRevision,
-    /// The cash it stored with them.
-    cash: Option<Decimal>,
     /// Its lines in another currency than the euro.
     foreign: BTreeSet<String>,
     /// The day its positions describe.
@@ -1169,7 +1159,6 @@ async fn fetch_trade_history(
             ibkr_id: data.account_id.clone(),
             picsou_id: account.id,
             revision: positions.revision.clone(),
-            cash: positions.cash,
             foreign: positions.foreign.clone(),
             statement_day,
             opened: data.date_opened,

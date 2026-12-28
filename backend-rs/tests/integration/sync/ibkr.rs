@@ -3123,7 +3123,7 @@ async fn a_foreign_line_gets_its_cost_when_another_line_changed_during_the_impor
 }
 
 #[tokio::test]
-async fn an_import_ending_after_midnight_corrects_the_points_of_both_days() {
+async fn an_import_ending_after_midnight_corrects_the_point_of_the_new_day_only() {
     let mut f = Fixture::new().await;
     let (id, connection_id) = importing_two_rates(&f, &format!("{AAPL_20}{IWDA_5}")).await;
     let first_day = f.app.state.clock.today();
@@ -3142,8 +3142,8 @@ async fn an_import_ending_after_midnight_corrects_the_points_of_both_days() {
     .fetch_all(&f.app.state.db)
     .await
     .unwrap();
-    // 1717 + 5 x 80, on each day.
-    assert_eq!(invested, vec![dec("2117"), dec("2117")]);
+    // 1919 + 5 x 80 as the first sync wrote it, then 1717 + 5 x 80.
+    assert_eq!(invested, vec![dec("2319"), dec("2117")]);
 }
 
 #[tokio::test]
@@ -3171,31 +3171,4 @@ async fn a_position_without_its_currency_is_foreign_when_its_rate_is_not_one() {
         let id = f.synced().await;
         assert_eq!(f.holdings(id).await[0].2, Some(dec(average)));
     }
-}
-
-#[tokio::test]
-async fn a_point_of_the_day_before_is_not_valued_with_the_cash_of_the_next() {
-    let mut f = Fixture::new().await;
-    f.connect().await;
-    f.price("US0378331005", "95").await;
-    let cash = "<CashReport><CashReportCurrency accountId=\"U1234567\" \
-                currency=\"BASE_SUMMARY\" toDate=\"20260113\" endingCash=\"1000\"/></CashReport>";
-    let before = statement_with_trades(AAPL_20);
-    let after = before.replace("<OpenPositions>", &format!("{cash}<OpenPositions>"));
-    f.flex(&[&before, &after]).await;
-    f.delayed_history(TWO_RATES).await;
-    let response = f.admin.post("/api/ibkr/sync").send().await;
-    assert_eq!(response.status, StatusCode::OK);
-    let id = response.json()[0]["id"].as_i64().unwrap();
-    f.next_day().await;
-    let response = f.admin.post("/api/ibkr/sync").send().await;
-    assert_eq!(response.status, StatusCode::OK);
-    let connection_id = f.connection_id().await;
-    assert!(ibkr::trade_history_running(&f.app.state, connection_id));
-    f.wait_for_history(connection_id).await;
-
-    assert_eq!(f.balance_on(id, "2026-01-15").await, Some(dec("1900")));
-    assert_eq!(f.balance_on(id, "2026-01-16").await, Some(dec("2900")));
-    // The new day has the corrected cost and its cash.
-    assert_eq!(f.invested_today(id).await, dec("2717"));
 }

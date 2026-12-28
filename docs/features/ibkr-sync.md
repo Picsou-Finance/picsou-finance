@@ -187,7 +187,8 @@ sync, and sold lines stay visible.
   fees included, each purchase at its own `fxRateToBase`, replayed by the function that draws the
   past days (`ledger/reconstruct/cost.rs`). It is worked out when the positions are written, from
   the trades already stored, and again once the import stored the new ones, which then values
-  the point that sync wrote again (a MANUAL point stays).
+  today's point again (a MANUAL point stays, and so does the one of the day before when the import
+  ends after midnight).
   - The statement's cost stays when the quantities differ (no Trades section, shares transferred
     in, a split, a trade not imported yet), when a purchase has no rate or price, when more was sold
     than bought since the line last held nothing, and when the statement has no `toDate`. After a
@@ -198,7 +199,8 @@ sync, and sold lines stay visible.
   - The cost is only as good as the stored trades, as on the past days: a commission that is not
     exported, or charged in a third currency, and transaction taxes are left out of it. A Trades
     section with neither `Currency` nor `FX Rate To Base` stores every price as euros: the setup
-    guide asks for both.
+    guide asks for both. Trades and holdings meet by ticker: while one of them fell back to the
+    IBKR symbol (an OpenFIGI outage), the line keeps the statement's cost.
   - A line in euros keeps IBKR's cost, which follows the account's own method (FIFO by default): it
     can differ from the average cost of the past days after a partial sale.
   - Points already recorded are not corrected.
