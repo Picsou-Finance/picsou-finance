@@ -1,5 +1,5 @@
-//! Every module that stores synced or imported transactions ends in `sync::after_import`, so that
-//! a new connector cannot leave recurring detection out unnoticed.
+//! Every module that stores synced or imported transactions ends in `sync::after_import::run`, so
+//! that a new connector cannot leave transfer pairing or recurring detection out unnoticed.
 
 use std::path::{Path, PathBuf};
 
@@ -9,7 +9,7 @@ const EXEMPT: &[&str] = &[
     "src/connectors/snapshot",
     // Its sync does not exist yet: only the writer has landed (#1134).
     "src/connectors/linxea",
-    // It stores trades only, all budget-neutral: detection never reads them.
+    // It stores trades only, all budget-neutral: neither pairing nor detection reads them.
     "src/sync/ibkr",
 ];
 
@@ -32,9 +32,7 @@ fn every_module_that_stores_transactions_runs_what_follows_an_import() {
     )
     .unwrap();
     // A sync strategy is run by `SyncTemplate::execute`, which calls it for every bank.
-    let follows =
-        regex::Regex::new(r"\bafter_import::(run|detect_recurring)\(|\bimpl SyncStrategy for ")
-            .unwrap();
+    let follows = regex::Regex::new(r"\bafter_import::run\(|\bimpl SyncStrategy for ").unwrap();
     let modules: Vec<PathBuf> = ["src/connectors", "src/sync", "src/transfer"]
         .iter()
         .flat_map(|dir| std::fs::read_dir(root.join(dir)).unwrap())
@@ -56,7 +54,7 @@ fn every_module_that_stores_transactions_runs_what_follows_an_import() {
     exempt.sort_unstable();
     assert_eq!(
         silent, exempt,
-        "left: the modules that store transactions without calling sync::after_import; \
+        "left: the modules that store transactions without calling sync::after_import::run; \
          right: the exceptions"
     );
 }

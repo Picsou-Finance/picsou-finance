@@ -1,6 +1,6 @@
 //! What follows a sync or an import once its transactions are committed, whichever connector or
-//! file they came from. Every path that stores imported transactions ends in `run` or in
-//! `detect_recurring`: `tests/integration/foundation/after_import.rs` finds one that does not.
+//! file they came from. Every path that stores imported transactions ends in `run`:
+//! `tests/integration/foundation/after_import.rs` finds a module that does not.
 
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -50,7 +50,8 @@ pub fn under_way(state: &AppState) -> Running {
 
 /// Queues a detection of the member's recurring payments and returns at once: the caller neither
 /// waits for it nor learns that it failed. The job does nothing when the payments are those of the
-/// last one of the day, so a sync may call this whatever it stored.
+/// last one of the day, so a sync may end here whatever it stored. An import calls `run`: this alone
+/// would leave its transfers among the payments. Public for the tests of the detection.
 pub fn detect_recurring(state: &AppState, member_id: i64) {
     let deadline = tokio::time::Instant::now() + OTHER_SYNCS;
     let job = {
