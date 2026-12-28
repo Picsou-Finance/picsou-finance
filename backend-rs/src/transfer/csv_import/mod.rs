@@ -251,10 +251,11 @@ async fn execute(
     if !store.consume(&token, &entry) {
         return Err(AppError::BadRequest(PREVIEW_EXPIRED.into()));
     }
+    let started = state.clock.now();
     match import_rows(&state, &account, &entry.payload.content, &req).await {
         Ok(result) => {
             store.complete(&token, &entry);
-            after_import::detect_recurring(&state, auth.member_id);
+            after_import::run(&state, auth.member_id, started).await;
             Ok((StatusCode::CREATED, axum::Json(result)).into_response())
         }
         Err(e) => {
