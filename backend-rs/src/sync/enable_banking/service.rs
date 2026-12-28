@@ -267,11 +267,16 @@ pub async fn retry_sync(
     let started = state.clock.now();
     let accounts = retry_one(state, id, member_id).await?;
     after_import::run(state, member_id, started).await;
+    if !accounts.is_empty() {
+        back_propagate_history(state, member_id).await;
+    }
     Ok(accounts)
 }
 
 /// Refetches the accounts of a requisition with its stored session id. A SyncException marks it
-/// FAILED, and that status is kept.
+/// FAILED, and that status is kept. The caller back-propagates the history of what it returns, after
+/// `after_import::run` if it calls it: nothing may await between the commit and `run`, which a client
+/// that disconnects would then drop.
 async fn retry_one(
     state: &AppState,
     id: i64,
@@ -336,7 +341,6 @@ async fn retry_sync_inner(
     req.last_synced_at = Some(now);
     requisitions::save(&mut tx, &req, now).await?;
     tx.commit().await?;
-    back_propagate_history(state, member_id).await;
     tracing::info!(
         "Retry sync OK for {}: {} accounts linked",
         req.institution_name.as_deref().unwrap_or("null"),
@@ -429,14 +433,18 @@ pub async fn retry_failed_reporting(state: &AppState, member_id: i64) -> SourceS
     }
     let mut had_failure = false;
     for req in failed {
-        if let Err(e) = retry_one(state, req.id, member_id).await {
-            tracing::warn!(
-                "Scheduled retry failed for {} (requisition #{}): {}",
-                req.institution_name.as_deref().unwrap_or("null"),
-                req.id,
-                e.message()
-            );
-            had_failure = true;
+        match retry_one(state, req.id, member_id).await {
+            Ok(accounts) if accounts.is_empty() => {}
+            Ok(_) => back_propagate_history(state, member_id).await,
+            Err(e) => {
+                tracing::warn!(
+                    "Scheduled retry failed for {} (requisition #{}): {}",
+                    req.institution_name.as_deref().unwrap_or("null"),
+                    req.id,
+                    e.message()
+                );
+                had_failure = true;
+            }
         }
     }
     if had_failure {

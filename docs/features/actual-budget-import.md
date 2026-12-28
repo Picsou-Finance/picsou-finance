@@ -123,9 +123,10 @@ A budget is single-currency. When the file records no currency, the wizard asks 
   category of the same income/expense kind), or `UNCATEGORIZED` (left for the categorizer).
 - **Transfers and starting balances** go to the member's default `virement-interne` category,
   or to an `actual-transfer` category created once. A row Actual neither links nor files,
-  and that no rule or brand would file, is paired with its other side on another account when there
-  is one ([Internal transfer pairing](budget.md#internal-transfer-pairing)). The other side of a
-  transfer Actual links to a skipped account is not: it is left for the member to categorise.
+  and that no rule or brand would file as income or spending, is paired with its other side on
+  another account when there is one ([Internal transfer pairing](budget.md#internal-transfer-pairing)).
+  The other side of a transfer Actual links to a skipped account is not: it is left for the member to
+  categorise.
 
 ### The import on the page
 

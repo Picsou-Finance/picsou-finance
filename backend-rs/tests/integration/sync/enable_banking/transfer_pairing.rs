@@ -1,5 +1,8 @@
 //! Transfer pairing after each Enable Banking path that stores transactions outside the member sync.
 
+use std::time::Duration;
+
+use picsou::ledger::members;
 use picsou::sync::enable_banking::requisitions::RequisitionStatus;
 use serde_json::json;
 use wiremock::matchers::{method, path};
@@ -55,4 +58,51 @@ async fn a_manual_retry_pairs_its_transfers() {
     let retried = b.admin.post(&format!("/api/sync/{id}/retry")).send().await;
     assert_eq!(retried.status, 200, "{}", retried.text());
     assert_eq!(old_month(&b.admin).await, (d("0"), d("0")));
+}
+
+/// The client leaves once the rows are committed, while what comes next waits for the member.
+#[tokio::test]
+async fn a_manual_retry_pairs_its_transfers_when_its_client_is_gone() {
+    let b = bank_with_the_debit().await;
+    let db = &b.app.state.db;
+    let failed = RequisitionStatus::Failed;
+    let id = requisition(&b.app, b.member_id, "sess-1", INSTITUTION, failed, None).await;
+    // Holds the last write of the retry, then the member as soon as the retry has committed.
+    let mut last_write = db.begin().await.unwrap();
+    picsou::db::query("SELECT id FROM requisition WHERE id = $1 FOR UPDATE")
+        .bind(id)
+        .execute(&mut last_write)
+        .await
+        .unwrap();
+    let mut request = Box::pin(b.admin.post(&format!("/api/sync/{id}/retry")).send());
+    tokio::select! {
+        r = &mut request => panic!("it did not wait: {}", r.text()),
+        () = b.app.wait_for_blocked(1) => {}
+    }
+    let (busy, ()) = tokio::join!(
+        async {
+            let mut busy = db.begin().await.unwrap();
+            members::lock(&mut busy, b.member_id).await.unwrap();
+            busy
+        },
+        async {
+            b.app.wait_for_blocked(2).await;
+            last_write.commit().await.unwrap();
+        }
+    );
+    b.app.wait_for_blocked(1).await;
+    assert_eq!(old_month(&b.admin).await, (d("500"), d("500")), "committed");
+    drop(request);
+    // The time the server takes to drop the request.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    busy.commit().await.unwrap();
+
+    let paired = async {
+        while old_month(&b.admin).await != (d("0"), d("0")) {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(10), paired)
+        .await
+        .expect("the transfer is paired");
 }

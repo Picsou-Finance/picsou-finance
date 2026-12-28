@@ -136,7 +136,10 @@ async fn pair_on(
     let categories: Vec<i64> = by_rule.values().copied().collect();
     transfer.extend(transfer_category_ids(&mut *tx, &categories).await?);
     let is_filed = |i: usize| legs[i].category_id.is_some_and(|id| transfer.contains(&id));
-    let is_left_to_a_rule = |i: usize| by_rule.get(&i).is_some_and(|id| !transfer.contains(id));
+    let filed_by_rule = |i: usize| by_rule.get(&i).copied().filter(|id| transfer.contains(id));
+    // The next recategorization files it, and the pairing that follows takes no such row of a file.
+    let is_left_to_a_rule =
+        |i: usize| legs[i].is_manual && by_rule.contains_key(&i) && filed_by_rule(i).is_none();
     let pairs: Vec<(usize, usize)> = pairs
         .into_iter()
         .filter(|&(debit, credit)| !is_left_to_a_rule(debit) && !is_left_to_a_rule(credit))
@@ -165,7 +168,7 @@ async fn pair_on(
         let Some(mut leg) = automatic.remove(&legs[i].id) else {
             continue;
         };
-        leg.category_id = Some(by_rule.get(&i).copied().unwrap_or(target.id));
+        leg.category_id = Some(filed_by_rule(i).unwrap_or(target.id));
         leg.ai_suggested_category_id = None;
         leg.ai_confidence = None;
         transactions::update(&mut *tx, &leg).await?;
@@ -174,9 +177,9 @@ async fn pair_on(
     Ok(changed)
 }
 
-/// The category a rule or a brand gives each leg of `pairs` that a file left without any. HomeBank and
-/// Actual Budget leave their rows to the next recategorization, which reads none that has a category:
-/// whatever the pairing does to such a row first is for good.
+/// The category a rule or a brand gives each leg of `pairs` that has none. Some files and banks leave
+/// their rows to the next recategorization, which reads none that has a category: whatever the pairing
+/// does to such a row first is for good.
 async fn categories_by_rule(
     tx: &mut DbTx<'_>,
     member_id: i64,
@@ -187,7 +190,7 @@ async fn categories_by_rule(
     let unfiled: Vec<usize> = pairs
         .iter()
         .flat_map(|&(debit, credit)| [debit, credit])
-        .filter(|&i| legs[i].is_manual && legs[i].category_id.is_none())
+        .filter(|&i| legs[i].category_id.is_none())
         .collect();
     if unfiled.is_empty() {
         return Ok(HashMap::new());

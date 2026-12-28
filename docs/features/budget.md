@@ -428,11 +428,14 @@ them go through `sync::after_import::run`, which goes on when the request that a
 - **Manual wins**: a leg with `category_manual = true`, or a hand-entered row saved with a
   category, never takes part, so its partner is not paired either. The rows of a CSV, HomeBank or
   Actual Budget file are stored as hand-entered: one the file, a rule or the brand base files as
-  income or spending keeps its category, and one left without any pairs like a synced row. HomeBank
-  and Actual Budget rows only meet the rules at the next recategorize: until then, one that a rule or
-  the brand base would file as income or spending is not paired, and one that it would file as a
-  transfer (`epargne`, for instance) is paired under that category. A row that pairing or a rule filed
-  as a transfer still pairs with another side, which a bank linked again stores anew.
+  income or spending keeps its category, and one left without any pairs like a synced row. A row that
+  pairing or a rule filed as a transfer still pairs with another side, which a bank linked again
+  stores anew.
+- **Rules first**: the rows of HomeBank, Actual Budget, Finary, Trade Republic and La Banque Postale
+  only meet the rules at the next recategorize, which leaves alone those already paired. So pairing
+  asks the rules and the brand base about each uncategorised leg: one they would file as a transfer
+  (`epargne`, for instance) is paired under that category, and one of a HomeBank or Actual Budget file
+  they would file as income or spending is not paired.
 - **Ambiguity**: a pair is taken only when each leg is the other's single candidate. Two debits
   for one credit, or two credits for one debit, leave every leg of that group alone. A manual,
   typed or same-account leg counts as a candidate too (a refund on the same account, the real
@@ -443,13 +446,17 @@ them go through `sync::after_import::run`, which goes on when the request that a
 - **Known limits**: it pairs within one member's owned accounts only, never across family members or
   on co-owned accounts read through sharing. A row typed by hand, or sent alone over MCP, is paired
   by the next sync or import when it is less than 90 days old; an older one waits for a
-  recategorize. So does an old row of a file booked on a day whose balance the member had typed: it
-  is stored as of that moment, so it does not count as new. A transfer that a HomeBank or Actual
+  recategorize. So do an old row of a file booked on a day whose balance the member had typed (stored
+  as of that moment, it does not count as new) and the old rows of an import whose pairing failed (it
+  is only logged: SQLite kept busy for 30 seconds, for instance). A transfer that a HomeBank or Actual
   Budget file links itself is filed as a manual choice: when the member skips one of its two accounts
   because their bank already syncs it, the bank's side stays income or spending until they categorise
-  it. Nothing is paired for a member without `virement-interne`: one who archived it, or whose first
-  category came from a HomeBank or Actual Budget file, since the defaults are only given to a member
-  who has none. A transfer whose legs differ (fees, currency conversion) is not detected.
+  it. Deleting an account leaves the other side of its transfers filed as one, for the member to
+  recategorise. A dividend more than 90 days old and the interest Trade Republic pays are stored as
+  plain credits: a debit of the very same amount within 3 days pairs with them. Nothing is paired for
+  a member without `virement-interne`: one who archived it, or whose first category came from a
+  HomeBank or Actual Budget file, since the defaults are only given to a member who has none. A
+  transfer whose legs differ (fees, currency conversion) is not detected.
   Deferred-debit card settlements (#363) are out of scope.
 
 ### Period navigation

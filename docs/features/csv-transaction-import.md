@@ -102,8 +102,8 @@ is kept. The result reports them as `duplicates`, separate from the `skipped` er
 
 ### Transfers
 
-Once saved, a line that no rule or brand filed is paired with its other side on another account of
-the member, whatever its age, so the transfer leaves income and spending
+Once saved, a line that no rule or brand filed as income or spending is paired with its other side on
+another account of the member, whatever its age, so the transfer leaves income and spending
 ([Internal transfer pairing](budget.md#internal-transfer-pairing)).
 
 ### Balance

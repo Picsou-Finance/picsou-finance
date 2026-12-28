@@ -16,6 +16,8 @@ use picsou::ledger::{accounts, categorize, members, transactions};
 use picsou::testing::{ADMIN_USERNAME, TestApp, epoch};
 use rust_decimal::Decimal;
 
+use crate::connectors::support::keyword_rule;
+
 fn today() -> NaiveDate {
     NaiveDate::from_ymd_opt(2026, 11, 14).unwrap()
 }
@@ -725,6 +727,31 @@ async fn a_paired_row_of_a_file_pairs_again_when_its_other_side_is_stored_anew()
 
     assert_eq!(f.category_of(out).await, Some(f.virement.id));
     assert_eq!(f.category_of(anew).await, Some(f.virement.id));
+}
+
+/// Finary, Trade Republic and La Banque Postale store their rows without asking the rules.
+#[tokio::test]
+async fn a_synced_row_no_rule_met_yet_is_paired_under_the_transfer_category_its_rule_gives() {
+    let f = Fixture::new().await;
+    let client = f.app.login_admin().await;
+    keyword_rule(&client, "livret", "Épargne").await;
+    keyword_rule(&client, "loyer", "Logement").await;
+    let checking = f.account(AccountType::Checking).await;
+    let livret = f.account(AccountType::LivretA).await;
+    let mut saved = Fixture::row(checking, "2026-11-02", "-500");
+    saved.description = "Vers livret".to_owned();
+    let saved = f.insert(saved).await;
+    f.tx(livret, "2026-11-02", "500").await;
+    // As if the rule had filed it on arrival: pairing replaces the spending category of such a row.
+    let mut rent = Fixture::row(checking, "2026-11-09", "-700");
+    rent.description = "Loyer".to_owned();
+    let rent = f.insert(rent).await;
+    f.tx(livret, "2026-11-09", "700").await;
+
+    assert_eq!(f.pair().await, 4);
+
+    assert_eq!(f.category_of(saved).await, Some(f.epargne.id));
+    assert_eq!(f.category_of(rent).await, Some(f.virement.id));
 }
 
 /// The server drops a request whose client is gone, here while the pairing waits for the member.
