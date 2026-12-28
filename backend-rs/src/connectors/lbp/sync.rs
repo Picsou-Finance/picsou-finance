@@ -682,6 +682,7 @@ fn kind(error: &JobError) -> &'static str {
 }
 
 async fn execute(state: &AppState, job: SyncJob) {
+    let started = state.clock.now();
     let member_id = job.member_id;
     match mark_running(state, &job).await {
         Ok(true) => {}
@@ -704,7 +705,7 @@ async fn execute(state: &AppState, job: SyncJob) {
     .await;
     match outcome {
         Ok(Some(accounts)) => {
-            after_import::detect_recurring(state, member_id);
+            after_import::run(state, member_id, started).await;
             tracing::info!(
                 "La Banque Postale sync completed (member={member_id}; accounts={accounts})"
             );
