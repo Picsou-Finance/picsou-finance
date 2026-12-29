@@ -333,6 +333,34 @@ async fn a_rival_an_import_stores_while_the_pairing_waits_makes_its_group_ambigu
     assert_eq!(f.category_of(out).await, None);
 }
 
+/// An import that has rewritten a leg creates an account while the pairing waits for that leg: the new
+/// row refers to the member the pairing holds.
+#[tokio::test]
+async fn a_pairing_does_not_hold_up_an_account_that_an_import_creates() {
+    let f = Fixture::new().await;
+    let checking = f.account(AccountType::Checking).await;
+    let livret = f.account(AccountType::LivretA).await;
+    let out = f.tx(checking, "2026-11-02", "-500").await;
+    f.tx(livret, "2026-11-02", "500").await;
+
+    let mut import = f.db().begin().await.unwrap();
+    picsou::db::query("UPDATE \"transaction\" SET description = 'VIR LIVRET' WHERE id = $1")
+        .bind(out)
+        .execute(&mut import)
+        .await
+        .unwrap();
+    let (paired, ()) = tokio::join!(f.pair(), async {
+        f.app.wait_for_blocked(1).await;
+        let account = accounts::NewAccount::new(f.member, "New", AccountType::Checking);
+        accounts::insert(&mut import, &account, epoch())
+            .await
+            .unwrap();
+        import.commit().await.unwrap();
+    });
+
+    assert_eq!(paired, 2);
+}
+
 #[tokio::test]
 async fn legs_outside_the_window_only_make_a_group_ambiguous() {
     let f = Fixture::new().await;

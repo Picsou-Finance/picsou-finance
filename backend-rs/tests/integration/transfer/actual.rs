@@ -10,7 +10,9 @@ use rust_decimal::Decimal;
 use serde_json::{Value, json};
 
 use super::support::{admin_member, file};
-use crate::connectors::support::{keyword_rule, old_month, recategorize, store_old_credit};
+use crate::connectors::support::{
+    during_a_pairing, keyword_rule, old_month, recategorize, store_old_credit,
+};
 
 const SCHEMA: &[&str] = &[
     "CREATE TABLE accounts (id TEXT PRIMARY KEY, account_id TEXT, name TEXT, balance_current INTEGER, type TEXT, \
@@ -951,6 +953,20 @@ async fn a_row_deleted_in_actual_is_deleted_from_the_created_account() {
     );
     assert_eq!(row_account(&ctx, "actual_t-groceries").await, None);
     assert_eq!(balance(&ctx, checking).await, dec("2928.00"));
+}
+
+#[tokio::test]
+async fn an_import_that_deletes_a_row_can_overlap_a_pairing() {
+    let ctx = setup().await;
+    first_import(&ctx).await;
+    let checking = account_by_external(&ctx, "actual_acc-checking").await.0;
+    let budget =
+        Fixture::household().sql("UPDATE transactions SET tombstone = 1 WHERE id = 't-groceries'");
+    let request = map_checking_onto(checking, &preview(&ctx, &budget).await);
+
+    during_a_pairing(&ctx.app, ctx.member, imported(&ctx, &request)).await;
+
+    assert_eq!(row_account(&ctx, "actual_t-groceries").await, None);
 }
 
 #[tokio::test]

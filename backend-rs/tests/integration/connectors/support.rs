@@ -6,10 +6,11 @@ use std::time::Duration;
 use chrono::Days;
 use futures::FutureExt;
 use picsou::connectors::sidecar::session::{self, SidecarSession};
+use picsou::db::DbExec;
 use picsou::ledger::accounts::{self, NewAccount};
 use picsou::ledger::model::{AccountType, NewTransaction};
 use picsou::ledger::sidecar::SidecarBank;
-use picsou::ledger::transactions;
+use picsou::ledger::{members, transactions};
 use picsou::testing::{ADMIN_USERNAME, Client, TestApp};
 use rust_decimal::Decimal;
 use wiremock::MockServer;
@@ -67,6 +68,43 @@ pub async fn awaited_sync<T>(app: &TestApp, request: impl Future<Output = T>) ->
         answer = &mut request => (answer, false),
         () = seen => (request.await, true),
     }
+}
+
+/// The answer of `write`, a sync, an import or a pass started while a pairing of the member's transfers
+/// is under way. It must wait for the member before its first row: the two lock the rows in different
+/// orders, and on PostgreSQL each could hold a row the other wants.
+pub async fn during_a_pairing<T>(
+    app: &TestApp,
+    member_id: i64,
+    write: impl Future<Output = T>,
+) -> T {
+    settle(app).await;
+    let before = row_versions(app, &app.state.db, "").await;
+    let mut pairing = app.state.db.begin().await.expect("pairing");
+    members::lock_no_key(&mut pairing, member_id)
+        .await
+        .expect("member");
+    let end_the_pairing = async {
+        app.wait_for_blocked(1).await;
+        // The pairing that follows an import waits for the member too, once its rows are stored.
+        let now = row_versions(app, &mut pairing, "FOR UPDATE NOWAIT").await;
+        assert_eq!(now, before, "it wrote rows before it waited");
+        pairing.commit().await.expect("commit");
+    };
+    tokio::join!(write, end_the_pairing).0
+}
+
+/// The id of each stored transaction, with the PostgreSQL transaction that wrote it last. Empty on
+/// SQLite, which has a single writer.
+async fn row_versions<'e>(app: &TestApp, db: impl DbExec<'e>, lock: &str) -> Vec<(i64, String)> {
+    if app.state.db.is_sqlite() {
+        return Vec::new();
+    }
+    let sql = format!("SELECT id, xmin::text FROM \"transaction\" ORDER BY id {lock}");
+    picsou::db::query_as(&sql)
+        .fetch_all(db)
+        .await
+        .expect("no row is locked")
 }
 
 /// Days of a monthly payment that recurring detection finds at the TestApp epoch.

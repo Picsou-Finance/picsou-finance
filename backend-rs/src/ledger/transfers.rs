@@ -94,7 +94,7 @@ async fn pair_on(
     may_pair: impl Fn(&Transaction, &Transaction) -> bool,
     now: DateTime<Utc>,
 ) -> sqlx::Result<usize> {
-    // Locks the member, which an import does before it writes rows. The accounts and the legs are
+    // Locks the member, which every import does before it writes rows. The accounts and the legs are
     // read after it: they include every rival such an import stored.
     let Some(target) = categorize::categories_by_slug_on(&mut tx.as_handle(), member_id, now)
         .await?

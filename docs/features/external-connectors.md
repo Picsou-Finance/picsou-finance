@@ -473,7 +473,8 @@ The codes of the last sync (`lastSyncError`) are the same ones, `CONNECTOR_UNAVA
   connector feeds it and no other account does; deleting the last account of a connector
   removes its connection and asks the connector to sign out; a script's accounts have no
   connection to remove; the hook refuses the id of a declared connector; an assistant reads
-  the state of the connectors the member uses.
+  the state of the connectors the member uses; a push that corrects a row can overlap a pairing
+  of transfers.
 - `services/example-auth/test_contract.py`: the reference connector keeps the contract from
   the sidecar's side ([the kit](./external-connector-kit.md)).
 

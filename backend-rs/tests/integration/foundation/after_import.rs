@@ -1,5 +1,6 @@
-//! Every module that stores synced or imported transactions ends in `sync::after_import::run`, so
-//! that a new connector cannot leave transfer pairing or recurring detection out unnoticed.
+//! Every module that stores synced or imported transactions locks the member before them and ends in
+//! `sync::after_import::run`, so that a new connector can neither deadlock with transfer pairing nor
+//! leave it, or recurring detection, out unnoticed.
 
 use std::path::{Path, PathBuf};
 
@@ -24,15 +25,14 @@ fn source(path: &Path) -> String {
     String::new()
 }
 
-#[test]
-fn every_module_that_stores_transactions_runs_what_follows_an_import() {
+/// The modules that store transactions without a match of `wanted`.
+fn storing_without(wanted: &str) -> Vec<String> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let stores = regex::Regex::new(
         r"\b(transactions::insert\w*|insert_batch|replace_synced|(bank|sidecar)_import::import\w*|snapshot::write)\(",
     )
     .unwrap();
-    // A sync strategy is run by `SyncTemplate::execute`, which calls it for every bank.
-    let follows = regex::Regex::new(r"\bafter_import::run\(|\bimpl SyncStrategy for ").unwrap();
+    let wanted = regex::Regex::new(wanted).unwrap();
     let modules: Vec<PathBuf> = ["src/connectors", "src/sync", "src/transfer"]
         .iter()
         .flat_map(|dir| std::fs::read_dir(root.join(dir)).unwrap())
@@ -42,7 +42,7 @@ fn every_module_that_stores_transactions_runs_what_follows_an_import() {
         .iter()
         .filter(|path| {
             let text = source(path);
-            stores.is_match(&text) && !follows.is_match(&text)
+            stores.is_match(&text) && !wanted.is_match(&text)
         })
         .map(|path| {
             let relative = path.strip_prefix(root).unwrap();
@@ -50,6 +50,13 @@ fn every_module_that_stores_transactions_runs_what_follows_an_import() {
         })
         .collect();
     silent.sort();
+    silent
+}
+
+#[test]
+fn every_module_that_stores_transactions_runs_what_follows_an_import() {
+    // A sync strategy is run by `SyncTemplate::execute`, which calls it for every bank.
+    let silent = storing_without(r"\bafter_import::run\(|\bimpl SyncStrategy for ");
     let mut exempt = EXEMPT.to_vec();
     exempt.sort_unstable();
     assert_eq!(
@@ -57,4 +64,15 @@ fn every_module_that_stores_transactions_runs_what_follows_an_import() {
         "left: the modules that store transactions without calling sync::after_import::run; \
          right: the exceptions"
     );
+}
+
+#[test]
+fn every_module_that_stores_transactions_locks_the_member() {
+    // `SyncTemplate::commit` locks it for every strategy, and loading the categories in the
+    // transaction of the sync does too.
+    let silent = storing_without(
+        r"\bmembers::lock(_or_throw|_no_key)?\(|\bimpl SyncStrategy for |\bcategorize::(load_context_on|categories_by_slug_on)\(",
+    );
+    // Its sync does not exist yet: only the writer has landed (#1134).
+    assert_eq!(silent, ["src/connectors/linxea"]);
 }
