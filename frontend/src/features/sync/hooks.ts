@@ -214,16 +214,19 @@ const TR_LOST_CONFIRMATION_WAIT_MS = 150_000
  * which stays active until the new one replaces it: an older session does not count.
  */
 export function useLostTrConfirmation(waiting: boolean) {
-  const watch = useLostConfirmation(waiting)
-  return (startedAt: string, handlers: LostConfirmationHandlers) => watch({
-    readStatus: async (timeoutMs) => {
-      const { isActive, connectedAt } = await trApi.getSessionStatusWithin(timeoutMs)
-      return { isActive: isActive && !!connectedAt && Date.parse(connectedAt) >= Date.parse(startedAt) }
-    },
-    waitMs: TR_LOST_CONFIRMATION_WAIT_MS,
-    refreshes: [syncKeys.tr(), ...ACCOUNT_VIEWS],
-    ...handlers,
-  })
+  const { follow, following } = useLostConfirmation(waiting)
+  return {
+    following,
+    follow: (startedAt: string, handlers: LostConfirmationHandlers) => follow({
+      readStatus: async (timeoutMs) => {
+        const { isActive, connectedAt } = await trApi.getSessionStatusWithin(timeoutMs)
+        return { isActive: isActive && !!connectedAt && Date.parse(connectedAt) >= Date.parse(startedAt) }
+      },
+      waitMs: TR_LOST_CONFIRMATION_WAIT_MS,
+      refreshes: [syncKeys.tr(), ...ACCOUNT_VIEWS],
+      ...handlers,
+    }),
+  }
 }
 
 export function useSyncTradeRepublic() {
