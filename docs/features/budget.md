@@ -652,7 +652,7 @@ silently**, with a safety net so silent ≠ unexplained.
   pairing and `detect_recurring`, which only queues the detection on a single background worker: the
   sync neither waits for it nor fails with it. The detection first lets the member syncs and the bank
   syncs under way end (15 minutes at most): one of them could still bring the other side of a
-  transfer, or rewrite the rows it links. A sync that its request awaits, on no executor, holds
+  transfer. A sync that its request awaits, on no executor, holds
   `after_import::under_way` to be one of them. The detection stops there when the member's payments
   are those of the last detection of the day (a hash kept in memory, which a new payment, one the bank
   corrects or an exchange rate that comes back changes). Its writes, like those of a sync or of the
@@ -874,7 +874,7 @@ Enable Banking sync ─▶ SyncService.fetchTransactions ─▶ dedup ─▶ per
   it. Transfer pairing and the dividend pass take `transactions::lock_not_filed_by_hand` and leave
   out a row filed meanwhile. They write whole rows, so they also leave out one a sync corrected
   meanwhile (pairing still takes it when only its label changed, say, and keeps that label);
-  pairing locks the member first, as every import that locks it does. A row a sync replaces by
+  pairing locks the member first, as every sync and import does. A row a sync replaces by
   another (an Amex pending charge once posted) hands over the category it read.
 - **Lazy seeding writes from a read path — the read method must be writable.**
   `CategoryService.findAll`/`ensureSeeded` and `BudgetSettingsService.get` create default rows on
