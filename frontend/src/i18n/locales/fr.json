@@ -2961,6 +2961,16 @@
       "noSession": "Aucune session active",
       "sessionActive": "Session active",
       "scope": "Synchronise les positions, le PRU, le cours, la valorisation et les liquidités de vos PEA, comptes-titres et comptes courants, ainsi que les transactions récentes.",
+      "remember": "Se souvenir de mes identifiants (chiffrés)",
+      "credentialsRemembered": "Identifiants mémorisés (chiffrés) : pour vous reconnecter, seul le code à usage unique est demandé. Déconnectez pour les oublier.",
+      "reconnect": "Reconnecter",
+      "reconnectHint": "Vos identifiants sont mémorisés. Fortuneo vous enverra un code à usage unique.",
+      "useOtherCredentials": "Utiliser d'autres identifiants",
+      "useRememberedCredentials": "Utiliser mes identifiants mémorisés",
+      "forgetCredentials": "Oublier mes identifiants",
+      "rememberedIdentifier": "Identifiant mémorisé",
+      "useAnotherIdentifier": "Utiliser un autre identifiant",
+      "backToRememberedIdentifier": "Utiliser l'identifiant mémorisé",
       "errors": {
         "tooManyAttempts": "Trop de tentatives. Veuillez patienter.",
         "invalidCredentials": "Identifiants Fortuneo invalides.",
@@ -2971,7 +2981,10 @@
         "portfolioIncomplete": "Fortuneo a renvoyé un portefeuille incomplet. Vos données existantes ont été conservées.",
         "formatChanged": "Le format du portefeuille Fortuneo a changé. Vos données existantes ont été conservées.",
         "invalidData": "Fortuneo a renvoyé des données incohérentes. Vos données existantes ont été conservées.",
-        "serverError": "Impossible de joindre Fortuneo. Veuillez réessayer."
+        "serverError": "Impossible de joindre Fortuneo. Veuillez réessayer.",
+        "reconnectUnanswered": "Fortuneo n’a pas répondu. Essayez de vous reconnecter encore une fois. Si votre mot de passe a changé, saisissez le nouveau.",
+        "passwordForgotten": "Fortuneo n’a pas répondu deux fois de suite. Picsou a oublié votre mot de passe pour ne pas bloquer votre compte. Saisissez-le de nouveau ci-dessous.",
+        "reconnectInProgress": "Une connexion à Fortuneo est déjà en cours."
       }
     },
     "bnp": {

@@ -1985,9 +1985,14 @@ const demoFortuneoStatus = {
   lastSyncStartedAt: null,
   lastSyncCompletedAt: null,
   lastSyncError: null,
+  credentialsRemembered: false,
+  loginRemembered: false,
 }
 handlers.set(key('GET', '/fortuneo/status'), () => demoFortuneoStatus)
 handlers.set(key('POST', '/fortuneo/auth/initiate'), () => ({
+  processId: null, mfaRequired: false, mfaType: null,
+}))
+handlers.set(key('POST', '/fortuneo/auth/reconnect'), () => ({
   processId: null, mfaRequired: false, mfaType: null,
 }))
 handlers.set(key('POST', '/fortuneo/auth/complete'), () => demoFortuneoStatus)

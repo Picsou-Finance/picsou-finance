@@ -4,7 +4,9 @@
   "steps": [
     {
       "body": {
+        "credentialsRemembered": false,
         "isActive": false,
+        "loginRemembered": false,
         "syncStatus": "IDLE"
       },
       "bodyKind": "json",
@@ -345,10 +347,12 @@
     },
     {
       "body": {
+        "credentialsRemembered": false,
         "isActive": false,
         "lastSyncCompletedAt": "<instant>",
         "lastSyncError": "SESSION_EXPIRED",
         "lastSyncStartedAt": "<instant>",
+        "loginRemembered": false,
         "syncStatus": "FAILED"
       },
       "bodyKind": "json",
@@ -369,7 +373,9 @@
     },
     {
       "body": {
+        "credentialsRemembered": false,
         "isActive": false,
+        "loginRemembered": false,
         "syncStatus": "IDLE"
       },
       "bodyKind": "json",
@@ -432,10 +438,12 @@
     },
     {
       "body": {
+        "credentialsRemembered": false,
         "isActive": false,
         "lastSyncCompletedAt": "<instant>",
         "lastSyncError": "SESSION_EXPIRED",
         "lastSyncStartedAt": "<instant>",
+        "loginRemembered": false,
         "syncStatus": "FAILED"
       },
       "bodyKind": "json",
@@ -456,9 +464,11 @@
     },
     {
       "body": {
+        "credentialsRemembered": false,
         "isActive": true,
         "lastSyncCompletedAt": "<instant>",
         "lastSyncStartedAt": "<instant>",
+        "loginRemembered": false,
         "syncStatus": "SUCCESS"
       },
       "bodyKind": "json",
@@ -479,10 +489,12 @@
     },
     {
       "body": {
+        "credentialsRemembered": false,
         "isActive": true,
         "lastSyncCompletedAt": "<instant>",
         "lastSyncError": "INVESTOR_PROFILE_REQUIRED",
         "lastSyncStartedAt": "<instant>",
+        "loginRemembered": false,
         "syncStatus": "FAILED"
       },
       "bodyKind": "json",
@@ -503,7 +515,9 @@
     },
     {
       "body": {
+        "credentialsRemembered": false,
         "isActive": true,
+        "loginRemembered": false,
         "syncStatus": "QUEUED"
       },
       "bodyKind": "json",
@@ -541,7 +555,9 @@
     },
     {
       "body": {
+        "credentialsRemembered": false,
         "isActive": false,
+        "loginRemembered": false,
         "syncStatus": "IDLE"
       },
       "bodyKind": "json",

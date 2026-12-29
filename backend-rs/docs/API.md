@@ -1655,8 +1655,11 @@ and a complete portfolio import runs asynchronously only after authentication.
 
 **Request body:**
 ```json
-{ "login": "client-id", "password": "secret" }
+{ "login": "client-id", "password": "secret", "remember": false }
 ```
+
+`remember` (false when absent) stores the credentials, encrypted, once the login succeeded. An
+empty `login` reuses the remembered one.
 
 **Response `200` — `FortuneoAuthInitResponse`:**
 ```json
@@ -1665,6 +1668,20 @@ and a complete portfolio import runs asynchronously only after authentication.
 
 When `mfaRequired` is false, the encrypted session is already stored and its
 first portfolio import is queued.
+
+---
+
+#### `POST /api/fortuneo/auth/reconnect`
+
+- **Auth:** Required
+- **Rate limit:** Per IP, shared with `initiate` and `complete`
+- **Body:** none
+
+Signs in with the remembered credentials. **Response `200`:** as `initiate`. Its own codes:
+`RECONNECT_UNANSWERED` (no answer, the password is kept), `PASSWORD_FORGOTTEN` (no answer twice in
+a row, or the previous attempt was cut short: only the login is kept), `RECONNECT_IN_PROGRESS`
+(also answered by `initiate`: another sign-in of this member is under way).
+Without a stored password it answers `SESSION_EXPIRED`.
 
 ---
 
@@ -1707,12 +1724,15 @@ submission failure transitions the persisted job to `FAILED`.
   "lastSyncStartedAt": "2026-08-24T09:59:40Z",
   "lastSyncCompletedAt": "2026-08-24T10:00:00Z",
   "lastSuccessfulSyncAt": "2026-08-24T10:00:00Z",
-  "lastSyncError": null
+  "lastSyncError": null,
+  "credentialsRemembered": true,
+  "loginRemembered": true
 }
 ```
 
 `syncStatus` is one of `IDLE`, `QUEUED`, `RUNNING`, `SUCCESS`, or `FAILED`.
-Only `FAILED` carries a non-null `lastSyncError`.
+Only `FAILED` carries a non-null `lastSyncError`. `credentialsRemembered`: a password is stored,
+so `reconnect` works. `loginRemembered`: the login is, even without its password.
 
 ---
 
@@ -1720,7 +1740,8 @@ Only `FAILED` carries a non-null `lastSyncError`.
 
 - **Auth:** Required
 
-**Response `204`.** Imported accounts and history are retained.
+**Response `204`.** Deletes the session and any remembered credentials. Imported accounts and
+history are retained.
 
 Domain failures use `422` RFC 7807 responses with a stable `code` property:
 `INVALID_CREDENTIALS`, `INVALID_OTP`, `AUTH_ATTEMPT_EXPIRED`,

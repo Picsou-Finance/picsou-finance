@@ -27,6 +27,8 @@ const inactiveStatus: FortuneoSessionStatus = {
   lastSyncStartedAt: null,
   lastSyncCompletedAt: null,
   lastSyncError: null,
+  credentialsRemembered: false,
+  loginRemembered: false,
 }
 
 function renderTab(onConnected?: () => void) {
@@ -235,5 +237,177 @@ describe("FortuneoTab authentication flow", () => {
     expect(
       await screen.findByText("sync.fortuneo.errors.serverError")
     ).toBeInTheDocument()
+  })
+})
+
+describe("FortuneoTab remembered credentials", () => {
+  let serverStatus: FortuneoSessionStatus
+  let answers: Record<string, () => Promise<unknown>>
+  const otpPending = () => Promise.resolve({ data: { processId: "process-123", mfaRequired: true, mfaType: "OTP" } })
+  const refused = (code: string) => () => Promise.reject({ response: { status: 422, data: { code } } })
+  const key = (suffix: string) => `sync.fortuneo.${suffix}`
+  const click = (suffix: string) => fireEvent.click(screen.getByRole("button", { name: key(suffix) }))
+  const box = () => screen.getByRole("checkbox", { name: key("remember") })
+  const typePassword = () =>
+    fireEvent.change(screen.getByLabelText(key("password")), { target: { value: "secret" } })
+
+  beforeEach(() => {
+    serverStatus = { ...inactiveStatus, credentialsRemembered: true, loginRemembered: true }
+    answers = {
+      "/fortuneo/auth/initiate": otpPending,
+      "/fortuneo/auth/reconnect": otpPending,
+      "/fortuneo/auth/complete": () =>
+        Promise.resolve({ data: { ...serverStatus, isActive: true, syncStatus: "QUEUED" } }),
+    }
+    apiGet.mockReset().mockImplementation(() => Promise.resolve({ data: serverStatus }))
+    apiPost.mockReset().mockImplementation((url: string) => answers[url]())
+    apiDelete.mockReset().mockImplementation(() => {
+      serverStatus = inactiveStatus
+      return Promise.resolve({ data: null })
+    })
+  })
+
+  it("offers an unticked box and sends the choice", async () => {
+    serverStatus = inactiveStatus
+    renderTab()
+    fireEvent.change(await screen.findByLabelText(key("login")), { target: { value: "client-42" } })
+    typePassword()
+    expect(box()).not.toBeChecked()
+    expect(screen.queryByRole("button", { name: key("reconnect") })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: key("forgetCredentials") })).not.toBeInTheDocument()
+
+    fireEvent.click(box())
+    click("connect")
+
+    await screen.findByLabelText(key("otpCode"))
+    expect(apiPost).toHaveBeenCalledWith("/fortuneo/auth/initiate", {
+      login: "client-42", password: "secret", remember: true,
+    })
+  })
+
+  it("reconnects in one click, then only asks for the code", async () => {
+    renderTab()
+    fireEvent.click(await screen.findByRole("button", { name: key("reconnect") }))
+
+    fireEvent.change(await screen.findByLabelText(key("otpCode")), { target: { value: "123456" } })
+    click("validate")
+
+    await waitFor(() => expect(apiPost).toHaveBeenCalledWith("/fortuneo/auth/complete", {
+      processId: "process-123", code: "123456",
+    }))
+    expect(apiPost).toHaveBeenCalledWith("/fortuneo/auth/reconnect")
+    expect(apiPost).not.toHaveBeenCalledWith("/fortuneo/auth/initiate", expect.anything())
+  })
+
+  it("shows no form until the member asks for it, and moves the focus with it", async () => {
+    renderTab()
+    const reconnect = await screen.findByRole("button", { name: key("reconnect") })
+    expect(screen.queryByLabelText(key("password"))).not.toBeInTheDocument()
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: key("connect") })).not.toBeInTheDocument()
+
+    click("useOtherCredentials")
+    expect(reconnect).not.toBeInTheDocument()
+    expect(screen.getByText(key("rememberedIdentifier"))).toBeInTheDocument()
+    expect(screen.getByLabelText(key("password"))).toHaveFocus()
+    expect(box()).toBeChecked()
+
+    typePassword()
+    click("useRememberedCredentials")
+    expect(screen.queryByLabelText(key("password"))).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: key("useOtherCredentials") })).toHaveFocus()
+    click("useOtherCredentials")
+    expect(screen.getByLabelText(key("password"))).toHaveValue("")
+
+    click("useRememberedCredentials")
+    answers["/fortuneo/auth/reconnect"] = refused("UPSTREAM_UNAVAILABLE")
+    click("reconnect")
+    fireEvent.click(await screen.findByRole("button", { name: "common.retry" }))
+    expect(screen.getByRole("button", { name: key("useOtherCredentials") })).not.toHaveFocus()
+  })
+
+  it("sends nothing else while it reconnects", async () => {
+    answers["/fortuneo/auth/reconnect"] = () => new Promise(() => {})
+    renderTab()
+    fireEvent.click(await screen.findByRole("button", { name: key("reconnect") }))
+
+    await waitFor(() => expect(screen.getByRole("button", { name: key("forgetCredentials") }))
+      .toHaveAttribute("aria-disabled", "true"))
+    expect(screen.getByRole("button", { name: key("useOtherCredentials") })).toHaveAttribute("aria-disabled", "true")
+  })
+
+  it("only asks for the password once it was forgotten", async () => {
+    answers["/fortuneo/auth/reconnect"] = () => {
+      serverStatus = { ...serverStatus, credentialsRemembered: false }
+      return refused("PASSWORD_FORGOTTEN")()
+    }
+    renderTab()
+    fireEvent.click(await screen.findByRole("button", { name: key("reconnect") }))
+
+    expect(await screen.findByText(key("errors.passwordForgotten"))).toBeInTheDocument()
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: key("reconnect") })).not.toBeInTheDocument())
+    expect(screen.getByText(key("rememberedIdentifier"))).toBeInTheDocument()
+    expect(screen.queryByLabelText(key("login"))).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: key("useRememberedCredentials") })).not.toBeInTheDocument()
+    expect(screen.getByLabelText(key("password"))).toHaveFocus()
+    expect(box()).toBeChecked()
+
+    typePassword()
+    click("connect")
+    await screen.findByLabelText(key("otpCode"))
+    expect(apiPost).toHaveBeenCalledWith("/fortuneo/auth/initiate", {
+      login: "", password: "secret", remember: true,
+    })
+  })
+
+  it("says that Fortuneo did not answer and leaves both ways on", async () => {
+    answers["/fortuneo/auth/reconnect"] = refused("RECONNECT_UNANSWERED")
+    renderTab()
+    fireEvent.click(await screen.findByRole("button", { name: key("reconnect") }))
+
+    expect(await screen.findByText(key("errors.reconnectUnanswered"))).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "common.retry" })).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: key("reconnect") })).toBeInTheDocument()
+    click("useOtherCredentials")
+    expect(screen.getByLabelText(key("password"))).toHaveFocus()
+    expect(screen.getByText(key("errors.reconnectUnanswered"))).toBeInTheDocument()
+  })
+
+  it("lets the member type another login", async () => {
+    renderTab()
+    fireEvent.click(await screen.findByRole("button", { name: key("useOtherCredentials") }))
+    click("useAnotherIdentifier")
+    fireEvent.change(screen.getByLabelText(key("login")), { target: { value: "client-43" } })
+    typePassword()
+    fireEvent.click(box())
+    click("connect")
+
+    await screen.findByLabelText(key("otpCode"))
+    expect(apiPost).toHaveBeenCalledWith("/fortuneo/auth/initiate", {
+      login: "client-43", password: "secret", remember: false,
+    })
+  })
+
+  it("does not sign in while it forgets the credentials", async () => {
+    serverStatus = { ...serverStatus, credentialsRemembered: false }
+    apiDelete.mockImplementation(() => new Promise(() => {}))
+    renderTab()
+    await screen.findByLabelText(key("password"))
+    typePassword()
+    click("forgetCredentials")
+    await waitFor(() => expect(apiDelete).toHaveBeenCalled())
+    click("connect")
+    expect(apiPost).not.toHaveBeenCalled()
+  })
+
+  it("forgets the credentials and goes back to the empty form", async () => {
+    renderTab()
+    fireEvent.click(await screen.findByRole("button", { name: key("forgetCredentials") }))
+
+    expect(await screen.findByLabelText(key("login"))).toHaveValue("")
+    expect(apiDelete).toHaveBeenCalledWith("/fortuneo/session")
+    expect(box()).not.toBeChecked()
+    expect(screen.queryByRole("button", { name: key("reconnect") })).not.toBeInTheDocument()
   })
 })
