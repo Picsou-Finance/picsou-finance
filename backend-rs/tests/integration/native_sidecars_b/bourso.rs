@@ -1626,6 +1626,23 @@ fn per_parser_merges_compartments_reconciles_and_keeps_shape_only_diagnostics() 
 
 // ─── Operations & RIB & Page Extractors Tests ───────────────────────────────
 
+/// A card authorization and its booked operation carry different ids: importing both would
+/// count the purchase twice, so only the booked one is read.
+#[test]
+fn operations_skip_a_card_authorization_before_it_is_booked() {
+    let html = r#"<ul class="list__movement">
+      <li class="date-line">14 octobre 2026</li>
+      <li data-id="booked-later"><div class="list-operation-item__amount">− 10,00 €</div><div class="list-operation-item__label-name">Boulangerie</div></li>
+      <li class="date-line">12 octobre 2026</li>
+      <li data-id="authorization"><div class="list-operation-item__amount">− 10,00 €</div><div class="list-operation-item__label-name list-operation-item__label-name--authorization">BOULANGERIE EXEMPLE FR</div></li>
+    </ul>"#;
+    let from = NaiveDate::from_ymd_opt(2026, 10, 1).unwrap();
+    let to = NaiveDate::from_ymd_opt(2026, 10, 31).unwrap();
+    let (txs, _) = parse_operations(html, from, to).unwrap();
+    let ids: Vec<_> = txs.iter().map(|t| t.external_id.as_str()).collect();
+    assert_eq!(ids, ["booked-later"]);
+}
+
 #[test]
 fn operations_rib_and_page_extractors() {
     assert_eq!(

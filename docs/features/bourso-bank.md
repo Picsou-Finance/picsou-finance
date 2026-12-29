@@ -1,6 +1,6 @@
 # Feature: BoursoBank sync
 
-> Last updated: 2026-12-14
+> Last updated: 2026-12-29
 > Status: ✅ **Validated end-to-end against a live BoursoBank account**
 > (2026-08-11) — login, dashboard, PEA with 9 positions, reconciled exactly.
 > See "Verification boundaries" for what that run did and did not exercise.
@@ -66,7 +66,13 @@ the dashboard section, not a list of types, so a new passbook kind cannot
 silently lose its history. Until #167 only `CHECKING` and `LEP` were read, and a
 Livret A, LDDS or Livret Bourso+ synced its balance with no operations. The
 sidecar preserves the card's exact URL and follows continuation tokens, capped
-at 20 pages. Booked rows carry their provider ID, date, signed amount and label;
+at 20 pages. Booked rows carry their provider ID, date, signed amount and label.
+A pending card authorization ("en cours", label class
+`list-operation-item__label-name--authorization`, the marker woob reads as
+`coming`) is skipped: it carries its own `data-id`, and BoursoBank gives the
+booked operation a new one a few days later, with a cleaned-up label and often a
+different date. The importer only appends, so reading both counted every recent
+card purchase twice. The booked row is imported on the next sync;
 securities accounts and assurance-vie contracts remain holdings-only. The HTML selectors
 follow the public Woob Boursorama connector, which reads livrets through
 the same history page as current accounts. The RIB page answers on the untyped

@@ -359,6 +359,8 @@ def parse_dashboard(html: str) -> tuple[list[dict[str, Any]], int]:
 
 
 _MOVEMENT_ROW_RE = re.compile(r"<li\b(?P<attrs>[^>]*)>(?P<body>.*?)</li>", re.DOTALL | re.IGNORECASE)
+# The label class woob reads as a pending card authorization, not yet a booked operation.
+_AUTHORIZATION_LABEL_CLASS = "list-operation-item__label-name--authorization"
 _MOVEMENT_CONTAINER_RE = re.compile(
     r"<ul\b(?=[^>]*\bclass\s*=\s*(['\"])[^'\"]*\blist__movement\b[^'\"]*\1)[^>]*>",
     re.IGNORECASE,
@@ -434,7 +436,10 @@ def parse_operations(html: str, from_date: date, to_date: date) -> tuple[list[di
         if "data-operations-next-pagination" in attributes:
             next_token = attributes["data-operations-next-pagination"] or None
             continue
-        if "list__movement__line--deffered" in attrs or "list__movement__line--block__split" in body:
+        # A card authorization ("en cours") carries its own data-id, and BoursoBank gives the
+        # booked operation a new one a few days later: importing both doubles the expense.
+        if ("list__movement__line--deffered" in attrs or "list__movement__line--block__split" in body
+                or _AUTHORIZATION_LABEL_CLASS in body):
             continue
         external_id = attributes.get("data-id") or attributes.get("data-custom-id")
         if not external_id:

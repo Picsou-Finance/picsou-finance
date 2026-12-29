@@ -510,6 +510,8 @@ static DESCRIPTION_RE: LazyLock<Regex> = LazyLock::new(|| {
 static MOVEMENT_DATE_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?P<day>\d{1,2})\s+(?P<month>[a-zéû]+)\s+(?P<year>\d{4})").unwrap()
 });
+/// The label class woob reads as a pending card authorization, not yet a booked operation.
+const AUTHORIZATION_LABEL_CLASS: &str = "list-operation-item__label-name--authorization";
 static VIR_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(?:VIR|VIREMENT)\b").unwrap());
 
 fn has_movement_container(html: &str) -> bool {
@@ -621,8 +623,11 @@ pub fn parse_operations(
             };
             continue;
         }
+        // A card authorization ("en cours") carries its own data-id, and BoursoBank gives the
+        // booked operation a new one a few days later: importing both doubles the expense.
         if attrs.contains("list__movement__line--deffered")
             || body.contains("list__movement__line--block__split")
+            || body.contains(AUTHORIZATION_LABEL_CLASS)
         {
             continue;
         }

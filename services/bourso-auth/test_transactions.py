@@ -91,6 +91,22 @@ class ParseOperationsTest(TestCase):
 
         self.assertEqual([item["externalId"] for item in transactions], ["booked"])
 
+    def test_does_not_import_a_card_authorization_before_it_is_booked(self):
+        # The authorization and its booked operation carry different ids: importing both
+        # would count the purchase twice.
+        html = """<ul class="list__movement">
+          <li class="date-line">14 octobre 2026</li>
+          <li data-id="booked-later"><div class="list-operation-item__amount">− 10,00 €</div>
+            <div class="list-operation-item__label-name">Boulangerie</div></li>
+          <li class="date-line">12 octobre 2026</li>
+          <li data-id="authorization"><div class="list-operation-item__amount">− 10,00 €</div>
+            <div class="list-operation-item__label-name list-operation-item__label-name--authorization">BOULANGERIE EXEMPLE FR</div></li>
+        </ul>"""
+
+        transactions, _ = parse_operations(html, date(2026, 10, 1), date(2026, 10, 31))
+
+        self.assertEqual([item["externalId"] for item in transactions], ["booked-later"])
+
 
 class FetchOperationsTest(unittest.IsolatedAsyncioTestCase):
     async def test_requests_the_ninety_day_window_and_follows_same_origin_tokens(self):
