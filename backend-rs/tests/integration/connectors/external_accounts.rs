@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use picsou::connectors::external::connection::sign_out;
 use picsou::testing::{Client, TestApp};
+use rust_decimal::Decimal;
 use serde_json::{Value, json};
 use wiremock::ResponseTemplate;
 
@@ -15,7 +16,7 @@ use super::external_connection::{
     SESSION, answers, my_club, ok, received, refusal, sign_in, status, stored,
 };
 use super::external_sync::{accounts_of, club, connect, opens, sync, synced};
-use super::support::{member, seed_account, settle};
+use super::support::{during_a_pairing, member, seed_account, settle};
 
 /// A member with a key that may push snapshots: the client, the member id and the key.
 async fn member_with_key(app: &TestApp, username: &str) -> (Client, i64, String) {
@@ -324,4 +325,37 @@ async fn an_assistant_reads_the_state_of_the_connectors_the_member_uses() {
     let ended = line(alice_id).await.expect("a line");
     assert!(ended.starts_with("ext-my-club: NEEDS_REAUTH "), "{ended}");
     assert!(ended.contains("reauth=true"), "{ended}");
+}
+
+/// The hook lives outside the directories the guard of `foundation/after_import.rs` reads.
+#[tokio::test]
+async fn a_push_that_corrects_a_row_can_overlap_a_pairing() {
+    let (_server, app) = my_club().await;
+    let (user_id, alice_id) = app.create_member("alice", "password-1234").await;
+    let scopes = ["accounts:write", "transactions:write"];
+    let key = app.create_access_key(user_id, &scopes).await;
+    let push = |amount: &str| {
+        let accounts = json!([{
+            "id": "wallet", "name": "Wallet", "type": "CHECKING", "currency": "EUR", "balance": "100.00",
+            "transactions": [{"externalId": "op-1", "date": "2026-01-01", "description": "Test",
+                              "amount": amount, "type": "OTHER"}],
+        }]);
+        let request = reqwest::Client::new()
+            .post(format!("{}/mcp/hooks/snapshots", app.base_url))
+            .bearer_auth(&key)
+            .json(&json!({
+                "source": "my-script", "provider": "My Script",
+                "snapshot": {"contractVersion": 1, "snapshotComplete": true, "accounts": accounts},
+            }));
+        async move { request.send().await.unwrap().status().as_u16() }
+    };
+    assert_eq!(push("-10").await, 200);
+
+    assert_eq!(during_a_pairing(&app, alice_id, push("-20")).await, 200);
+
+    let amounts: Vec<(Decimal,)> = picsou::db::query_as("SELECT amount FROM \"transaction\"")
+        .fetch_all(&app.state.db)
+        .await
+        .unwrap();
+    assert_eq!(amounts, [(Decimal::from(-20),)]);
 }

@@ -525,6 +525,7 @@ async fn execute(
         .prefetch(&needs, state.clock.today())
         .await;
     let mut tx = state.db.begin().await?;
+    members::lock_no_key(&mut tx, member_id).await?;
     for mapping in mappings {
         let Some(finary) = by_key.get(&mapping.key()).copied() else {
             continue;

@@ -10,7 +10,7 @@ use rust_xlsxwriter::Workbook;
 use serde_json::{Value, json};
 
 use super::support::{admin_member, file, now};
-use crate::connectors::support::{OLD_TRANSFER, d, old_month, store_old_credit};
+use crate::connectors::support::{OLD_TRANSFER, d, during_a_pairing, old_month, store_old_credit};
 
 enum C {
     S(&'static str),
@@ -1410,4 +1410,38 @@ async fn a_file_pairs_a_transfer_with_the_side_the_member_already_had() {
     assert_eq!(imported.status, 200, "{}", imported.text());
     assert_eq!(imported.json()["transactionsImported"], 1);
     assert_eq!(old_month(&client).await, (d("0"), d("0")));
+}
+
+#[tokio::test]
+async fn a_file_that_replaces_its_rows_can_overlap_a_pairing() {
+    let app = TestApp::with_admin().await;
+    let client = app.login_admin().await;
+    let member = admin_member(&app).await;
+    let checking = manual_account(&app, member, "Current", AccountType::Checking).await;
+    let row = tx_row(day(&app, -3).to_string(), "BAKERY", -50.0, "Current");
+    let bytes = xlsx(&[
+        (
+            "Checkings",
+            vec![header(), account_row("Current", 1250.0, "EUR")],
+        ),
+        ("Transactions", vec![vec![C::S("Category")], row]),
+    ]);
+    let request = async || {
+        let body = preview(&client, &bytes).await.json();
+        let mut mapping = mapping(&body["accounts"][0], "MAP_EXISTING");
+        mapping["targetAccountId"] = json!(checking);
+        json!({"fileToken": body["fileToken"], "mappings": [mapping]})
+    };
+    let first = import(&client, request().await).await;
+    assert_eq!(first.status, 200, "{}", first.text());
+    // A row the file still reports as it is stored is left alone.
+    picsou::db::query("UPDATE \"transaction\" SET amount = -40")
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+
+    let second = import(&client, request().await);
+    let second = during_a_pairing(&app, member, second).await;
+
+    assert_eq!(second.status, 200, "{}", second.text());
 }

@@ -32,7 +32,7 @@ use crate::ledger::model::{Account, AccountType, NewTransaction, TransactionType
 use crate::ledger::sync_values::{java_is_blank, java_trim};
 use crate::ledger::{
     accounts, categorize, holding_compute, holdings, instrument, manual_ledger,
-    manual_transactions, transactions, valuation,
+    manual_transactions, members, transactions, valuation,
 };
 use crate::routes::Routes;
 use crate::sync::after_import;
@@ -326,6 +326,7 @@ async fn import_trades(
     if !to_save.is_empty() {
         let now = state.clock.now();
         let mut tx = state.db.begin().await?;
+        members::lock_no_key(&mut tx, account.member_id).await?;
         for (row, isin) in &to_save {
             transactions::insert(&mut tx, row, now).await?;
             // A row entered by ISIN keeps it as the instrument's identity (#703).
@@ -403,6 +404,7 @@ async fn import_cash(
         .prefetch(&needs, state.clock.today())
         .await;
     let mut tx = state.db.begin().await?;
+    members::lock_no_key(&mut tx, account.member_id).await?;
     let mut to_save = match range {
         Some((from, to)) => {
             let held = crate::db::query_as::<(NaiveDate, Decimal, String)>(

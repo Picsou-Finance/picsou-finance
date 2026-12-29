@@ -68,9 +68,6 @@ pub fn detect_recurring(state: &AppState, member_id: i64) {
         let state = state.clone();
         async move {
             // The transfers whose other side another bank is still to bring would pass for payments.
-            // And a bank that does not lock the member rewrites its rows in the order of its
-            // statement, while a detection links them series by series: on PostgreSQL each could
-            // wait for the other, and the sync could be the one that fails.
             let others = state.connectors.jobs.wait_for_others(EXECUTOR);
             let _ = tokio::time::timeout_at(deadline, others).await;
             if let Err(e) = detect_changed(&state, member_id).await {
