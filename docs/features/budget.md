@@ -655,7 +655,7 @@ silently**, with a safety net so silent ≠ unexplained.
   transfer. A sync that its request awaits, on no executor, holds
   `after_import::under_way` to be one of them. The detection stops there when the member's payments
   are those of the last detection of the day (a hash kept in memory, which a new payment, one the bank
-  corrects or an exchange rate that comes back changes). Its writes, like those of a sync or of the
+  corrects or retypes, or an exchange rate that comes back changes). Its writes, like those of a sync or of the
   rules a member applies, lock the member (`members::lock_no_key`), so that neither fails the other
   and two detections at once do not start the same series twice. A row entered by hand, or sent alone
   over MCP, waits for the next of these runs or for `POST /api/recurring/detect`.
@@ -920,6 +920,17 @@ Enable Banking sync ─▶ SyncService.fetchTransactions ─▶ dedup ─▶ per
   `merchant_label` → `counterparty` → `merchants::normalize(None, Some(&tx.description))`, then
   joins the identities of one payee that differ only by their references. Series are deduped
   case-insensitively per member via `(member_id, lower(label))`.
+- **Dividends start no recurring series** (#1748). The dividend calendar announces them from the shares
+  held, so the detection leaves the rows typed `DIVIDEND` out (`without_new_dividends`) and deletes the
+  suggestions made of them alone, unless the member edited one or gave it a category: that one stays as
+  it is. A series that is confirmed (by the member, by hand or by itself) or ignored stays too, and the
+  dividends of its payee are still read, so its amount and due date follow. A renamed suggestion is not
+  told from an untouched one. The classifier only types the credits of the last 45 days: the older
+  payments of a payee whose last one in the account is a dividend start no series either, but a suggestion that
+  already holds some stays, without changing. A dividend Picsou did not recognise may still be
+  suggested. A payer the dividend forecast has no history for is announced nowhere. Deposits,
+  withdrawals, fees and interest are read: file imports type every row a deposit or a withdrawal by its
+  sign.
 - **`IGNORED` is durable on purpose.** Re-detection (`upsert`) skips `IGNORED` series so a user's
   rejection — including an undone auto-confirm — is never silently re-confirmed on the next sync.
 - **A recurring series follows its transactions out of the budget.** The list, the calendar and the
