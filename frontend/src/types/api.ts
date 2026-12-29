@@ -1166,6 +1166,10 @@ export interface YomoniConnectionStatus {
 
 export interface YomoniSyncResponse {
   contracts: number
+  /** Contracts of a kind not supported yet, left out. */
+  skippedContracts: number
+  /** Unlisted securities Yomoni lists outside the value of the contract, left out. */
+  unlistedLines: number
 }
 
 interface SidecarSyncTimes {

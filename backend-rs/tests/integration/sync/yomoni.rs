@@ -1,4 +1,4 @@
-//! Yomoni assurance-vie: /api/yomoni over HTTP, Cognito and portfolio API stubbed with wiremock
+//! Yomoni assurance-vie and PEA: /api/yomoni over HTTP, Cognito and portfolio API stubbed with wiremock
 //! (YOMONI_COGNITO_URL, YOMONI_API_URL).
 
 mod gate;
@@ -205,7 +205,10 @@ async fn connect_imports_contract_holdings_metadata_and_encrypts_refresh_token()
 
     let res = connect(&client, "alice@example.com", "secret-pass").await;
     assert_eq!(res.status, StatusCode::OK, "{}", res.text());
-    assert_eq!(res.json(), json!({ "contracts": 1 }));
+    assert_eq!(
+        res.json(),
+        json!({ "contracts": 1, "skippedContracts": 0, "unlistedLines": 0 })
+    );
 
     let (stored_token, _, status) = y
         .connection_row(member_id)
@@ -305,7 +308,10 @@ async fn repeat_sync_updates_without_duplicating_and_preserves_user_edits() {
 
     let res = client.post("/api/yomoni/sync").send().await;
     assert_eq!(res.status, StatusCode::OK, "{}", res.text());
-    assert_eq!(res.json(), json!({ "contracts": 1 }));
+    assert_eq!(
+        res.json(),
+        json!({ "contracts": 1, "skippedContracts": 0, "unlistedLines": 0 })
+    );
 
     let all = picsou::ledger::accounts::find_all_by_member(&y.app.state.db, member_id)
         .await
@@ -927,4 +933,176 @@ async fn a_contract_the_member_keeps_by_hand_is_left_alone_while_still_listed() 
     let again = connect(&client, "alice@example.com", "pw").await;
     assert_eq!(again.status, StatusCode::OK, "{}", again.text());
     assert_left_alone(&y.app, &external_id).await;
+}
+
+const PEA_ID: Uuid = Uuid::from_u128(0x2222_3333_4444_5555_6666_7777_8888_9999);
+const PEA_COMPARTMENT_ID: Uuid = Uuid::from_u128(0xbbbb_cccc_dddd_eeee_ffff_0000_1111_2222);
+
+impl Yomoni {
+    /// The life insurance contract of `stub_portfolio` next to a PEA held by `pea_partner`.
+    async fn stub_life_and_pea(&self, id_token: &str, pea_partner: &str) {
+        let auth = format!("Bearer {id_token}");
+        Mock::given(method("GET"))
+            .and(path("/v2/contracts"))
+            .and(header("authorization", auth.as_str()))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!([
+                { "id": CONTRACT_ID, "fiscalEnvelope": "ASSURANCE_VIE", "partner": "SURAVENIR",
+                  "amountEuros": 150.0 },
+                { "id": PEA_ID, "fiscalEnvelope": "PEA", "partner": pea_partner,
+                  "amountEuros": 1000.0 }
+            ])))
+            .with_priority(1)
+            .mount(&self.api)
+            .await;
+        self.stub_portfolio(id_token, 150.0, 120.0, two_supports(100.0, 50.0))
+            .await;
+        for (route, body) in [
+            (
+                format!("/v2/contracts/{PEA_ID}/compartments"),
+                json!([{ "id": PEA_COMPARTMENT_ID, "type": "DISCRETIONARY", "status": "USED",
+                         "outstanding": 1000.0, "contributionWithdrawal": 800.0 }]),
+            ),
+            (
+                format!("/contracts/{PEA_ID}/compartments/{PEA_COMPARTMENT_ID}/supports"),
+                json!([
+                    { "isin": ISIN_A, "label": "Synthetic Equity ETF", "date": "2026-01-02",
+                      "numberOfShares": null, "sharePrice": null, "outstanding": 700.0 },
+                    { "isin": ISIN_B, "label": "Synthetic World ETF", "date": "2026-01-02",
+                      "numberOfShares": null, "sharePrice": null, "outstanding": 290.0 },
+                    { "isin": "QS0000000018", "label": "Synthetic company", "date": "2026-01-02",
+                      "numberOfShares": 10, "sharePrice": 500.0, "outstanding": 5000.0 }
+                ]),
+            ),
+        ] {
+            Mock::given(method("GET"))
+                .and(path(route))
+                .and(header("authorization", auth.as_str()))
+                .respond_with(ResponseTemplate::new(200).set_body_json(body))
+                .mount(&self.api)
+                .await;
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_managed_pea_is_imported_at_yomonis_value_without_its_unlisted_securities() {
+    let y = Yomoni::start().await;
+    let (_, client) = y.member("alice").await;
+    y.stub_login("id-1", "refresh-1").await;
+    y.stub_life_and_pea("id-1", "CA_TITRES").await;
+
+    let res = connect(&client, "alice@example.com", "pw").await;
+
+    assert_eq!(res.status, StatusCode::OK, "{}", res.text());
+    assert_eq!(
+        res.json(),
+        json!({ "contracts": 2, "skippedContracts": 0, "unlistedLines": 1 })
+    );
+    let accounts = client.get("/api/accounts").send().await.json();
+    let pea = accounts
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["type"] == "PEA")
+        .expect("PEA account");
+    assert_eq!(pea["name"], "Yomoni PEA");
+    assert_eq!(pea["currentBalanceEur"].as_f64(), Some(1000.0));
+    let lines = client
+        .get(&format!("/api/accounts/{}/holdings", pea["id"]))
+        .send()
+        .await
+        .json();
+    let mut values: Vec<_> = lines
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| l["currentValueEur"].as_f64().unwrap())
+        .collect();
+    values.sort_by(f64::total_cmp);
+    assert_eq!(values, [290.0, 700.0]);
+
+    // The hourly chart adds the lines and the cash up.
+    let intraday = client
+        .get(&format!(
+            "/api/history/net-worth/intraday?accountIds={}",
+            pea["id"]
+        ))
+        .send()
+        .await
+        .json();
+    let hours = intraday.as_array().expect("hourly points");
+    assert!(!hours.is_empty());
+    assert!(
+        hours.iter().all(|h| h["total"].as_f64() == Some(1000.0)),
+        "{intraday}"
+    );
+
+    // The PEA counts among the accounts of the connection: the last one left, it takes it along.
+    let life = accounts
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["type"] == "ASSURANCE_VIE")
+        .expect("life insurance account");
+    client
+        .delete(&format!("/api/accounts/{}", life["id"]))
+        .send()
+        .await;
+    let impact = client
+        .get(&format!("/api/accounts/{}/deletion-impact", pea["id"]))
+        .send()
+        .await;
+    assert_eq!(
+        impact.json(),
+        json!({ "removesConnection": true, "connectionLabel": "Yomoni" })
+    );
+}
+
+#[tokio::test]
+async fn an_unsupported_contract_is_left_out_but_never_freezes_an_imported_one() {
+    let y = Yomoni::start().await;
+    let (member_id, client) = y.member("alice").await;
+    y.stub_login("id-1", "refresh-1").await;
+    y.stub_life_and_pea("id-1", "OTHER_BANK").await;
+
+    let res = connect(&client, "alice@example.com", "pw").await;
+
+    assert_eq!(res.status, StatusCode::OK, "{}", res.text());
+    assert_eq!(
+        res.json(),
+        json!({ "contracts": 1, "skippedContracts": 1, "unlistedLines": 0 })
+    );
+
+    // Once imported, the same PEA turning unreadable fails the sync instead of going stale.
+    for (id_token, partner, expected) in [
+        ("id-2", "CA_TITRES", StatusCode::OK),
+        ("id-3", "OTHER_BANK", StatusCode::UNPROCESSABLE_ENTITY),
+    ] {
+        y.cognito.reset().await;
+        y.api.reset().await;
+        y.pass_rate_limit();
+        y.stub_refresh("refresh-1", id_token).await;
+        y.stub_life_and_pea(id_token, partner).await;
+        let synced = client.post("/api/yomoni/sync").send().await;
+        assert_eq!(synced.status, expected, "{partner}: {}", synced.text());
+    }
+    assert_eq!(y.connection_row(member_id).await.unwrap().2, "ERROR");
+    let pea = picsou::ledger::accounts::find_by_external_id_and_member(
+        &y.app.state.db,
+        &format!("yomoni_pea_{PEA_ID}"),
+        member_id,
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(pea.current_balance, Decimal::from(1000));
+
+    // Deleted, it no longer holds the others back.
+    client
+        .delete(&format!("/api/accounts/{}", pea.id))
+        .send()
+        .await;
+    y.pass_rate_limit();
+    let synced = client.post("/api/yomoni/sync").send().await;
+    assert_eq!(synced.status, StatusCode::OK, "{}", synced.text());
 }

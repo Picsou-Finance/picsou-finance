@@ -16,6 +16,7 @@ import {
 import { useSignInAgain } from '@/features/sync/sign-in-again'
 import { formatYomoniError } from '@/lib/errors'
 import { formatDateTime } from '@/lib/utils'
+import type { YomoniSyncResponse } from '@/types/api'
 
 const STATUS_ERROR = 'ERROR'
 const STATUS_REAUTH_REQUIRED = 'REAUTH_REQUIRED'
@@ -43,6 +44,16 @@ export function YomoniPanel({ onConnected }: YomoniPanelProps = {}) {
   const syncMutation = useSyncYomoni()
   const disconnectMutation = useDisconnectYomoni()
 
+  function announce(result: YomoniSyncResponse) {
+    toast.success(t('sync.yomoni.syncedToast', { count: result.contracts }))
+    if (result.skippedContracts > 0) {
+      toast.warning(t('sync.yomoni.skippedToast', { count: result.skippedContracts }))
+    }
+    if (result.unlistedLines > 0) {
+      toast.info(t('sync.yomoni.unlistedToast', { count: result.unlistedLines }))
+    }
+  }
+
   function handleConnect(e: React.FormEvent) {
     e.preventDefault()
     if (!email.trim() || !password) return
@@ -50,7 +61,7 @@ export function YomoniPanel({ onConnected }: YomoniPanelProps = {}) {
     connectMutation.mutate({ username: email.trim(), password }, {
       onSuccess: (result) => {
         setPassword('')
-        toast.success(t('sync.yomoni.syncedToast', { count: result.contracts }))
+        announce(result)
         signIn.done()
         onConnected?.()
       },
@@ -127,7 +138,7 @@ export function YomoniPanel({ onConnected }: YomoniPanelProps = {}) {
           onSync={needsReauth ? undefined : () => syncMutation.mutate(undefined, {
             onSuccess: (result) => {
               setError(null)
-              toast.success(t('sync.yomoni.syncedToast', { count: result.contracts }))
+              announce(result)
             },
             onError: (err: unknown) => setError(formatYomoniError(err, t, 'sync.yomoni.errors.syncFailed')),
           })}

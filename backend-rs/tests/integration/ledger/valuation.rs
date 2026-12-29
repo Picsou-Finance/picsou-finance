@@ -939,6 +939,22 @@ async fn a_zero_quantity_line_the_bank_still_values_counts_at_that_value() {
     assert_eq!(valuation.invested_eur, d("5030"));
 }
 
+/// With a quote for every line, nothing falls back on the bank's total: the line of unknown units
+/// must bring its own value.
+#[tokio::test]
+async fn a_zero_quantity_line_counts_at_the_bank_value_when_every_line_has_a_quote() {
+    let f = Fixture::new().await;
+    let account = f.account(AccountType::Pea, "700", bourso_pea).await;
+    f.hold(
+        &account,
+        bank_valued("PEND.PA", "FR0000000004", "0", "700", "70"),
+    )
+    .await;
+    let prices = StubPrices::new().isin("FR0000000004", "50");
+
+    assert_eq!(f.live_balance(&prices, &account).await, d("700"));
+}
+
 /// The live balance of [`broker_pea`] when the bank's total is 5 004: off the sum of its lines
 /// by the rounding the sync accepts, which only a value anchored on the stored total keeps.
 async fn broker_pea_total(edit: impl FnOnce(&mut NewAccount), prices: &StubPrices) -> Decimal {
@@ -2270,6 +2286,42 @@ async fn a_provider_valued_account_overrules_a_contradictory_isin_quote() {
     assert_eq!(valued.cost_basis_eur, Some(d("304.65")));
     assert_eq!(valued.price_as_of, Some(provider_date));
     assert!(valued.price_stale);
+}
+
+/// A managed Yomoni PEA states the value of each fund without its number of units: a quote times
+/// zero units would show the line at nothing.
+#[tokio::test]
+async fn a_provider_valued_line_without_units_keeps_its_value_when_its_isin_has_a_quote() {
+    let f = Fixture::new().await;
+    let mut pea = f
+        .account(AccountType::Pea, "1000", |a| {
+            a.provider = Some("Yomoni".to_owned());
+            a.is_manual = false;
+            a.external_account_id = Some("yomoni_pea_x".to_owned());
+        })
+        .await;
+    pea.provider_invested_eur = Some(d("800"));
+    f.hold(
+        &pea,
+        HoldingDraft {
+            provider_value_eur: Some(d("990")),
+            ..by_isin(EURO_STOXX_BANKS, EURO_STOXX_BANKS, "0")
+        },
+    )
+    .await;
+    let prices = StubPrices::new().isin(EURO_STOXX_BANKS, "4.41");
+
+    let valuation = f.valuation(&prices, &pea).await;
+
+    assert_eq!(valuation.live_eur, d("1000"));
+    assert_eq!(valuation.invested_eur, d("800"));
+    let stored = holdings::find_by_account(&f.app.state.db, pea.id)
+        .await
+        .unwrap();
+    let quotes = valuation::quotes_for(&prices, &pea, &stored, today()).await;
+    assert!(quotes.contains_key(EURO_STOXX_BANKS));
+    let valued = valuation::value_holding(&pea, &stored[0], &quotes);
+    assert_eq!(valued.current_value_eur, Some(d("990")));
 }
 
 #[tokio::test]

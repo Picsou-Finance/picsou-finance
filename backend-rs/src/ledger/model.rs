@@ -304,6 +304,8 @@ string_enum!(ValuationConfidence {
 pub const CORUM_LIFE_EXTERNAL_ID_PREFIX: &str = "corum_life_";
 /// The externalAccountId prefix the Yomoni assurance-vie sync writes.
 pub const YOMONI_LIFE_EXTERNAL_ID_PREFIX: &str = "yomoni_life_";
+/// The externalAccountId prefix the Yomoni PEA sync writes.
+pub const YOMONI_PEA_EXTERNAL_ID_PREFIX: &str = "yomoni_pea_";
 /// The externalAccountId prefix the Linxea sync writes.
 pub const LINXEA_EXTERNAL_ID_PREFIX: &str = "linxea_";
 /// The externalAccountId prefix the Société Générale sync writes.
@@ -354,12 +356,12 @@ pub struct Account {
 
 impl Account {
     /// A non-manual account the Yomoni sync writes, recognised by its external id.
-    pub fn is_synced_yomoni_life(&self) -> bool {
+    pub fn is_synced_yomoni(&self) -> bool {
         !self.is_manual
-            && self
-                .external_account_id
-                .as_deref()
-                .is_some_and(|id| id.starts_with(YOMONI_LIFE_EXTERNAL_ID_PREFIX))
+            && self.external_account_id.as_deref().is_some_and(|id| {
+                id.starts_with(YOMONI_LIFE_EXTERNAL_ID_PREFIX)
+                    || id.starts_with(YOMONI_PEA_EXTERNAL_ID_PREFIX)
+            })
     }
 
     /// A non-manual account the CORUM Life sync writes, recognised by its external id.
@@ -380,10 +382,10 @@ impl Account {
                 .is_some_and(|id| id.starts_with(LINXEA_EXTERNAL_ID_PREFIX))
     }
 
-    /// A synced insurance contract whose provider states its own cost basis
-    /// (`provider_invested_eur`), lines or not: CORUM Life, Yomoni and Linxea.
+    /// A synced contract whose provider states its own cost basis (`provider_invested_eur`),
+    /// lines or not: CORUM Life, Yomoni (its managed PEA too) and Linxea.
     pub fn is_synced_insurer_contract_with_cost_basis(&self) -> bool {
-        self.is_synced_corum_life() || self.is_synced_yomoni_life() || self.is_synced_linxea()
+        self.is_synced_corum_life() || self.is_synced_yomoni() || self.is_synced_linxea()
     }
 
     /// An account the member converted to a type no bank connector feeds, an SCPI or a peer loan

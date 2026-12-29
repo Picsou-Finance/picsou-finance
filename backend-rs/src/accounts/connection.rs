@@ -22,6 +22,7 @@ use crate::ledger::accounts;
 use crate::ledger::locks::LockedConnection;
 use crate::ledger::model::{
     Account, AccountType, CORUM_LIFE_EXTERNAL_ID_PREFIX, YOMONI_LIFE_EXTERNAL_ID_PREFIX,
+    YOMONI_PEA_EXTERNAL_ID_PREFIX,
 };
 use crate::ledger::providers;
 
@@ -80,7 +81,7 @@ async fn scpi_links(db: impl DbExec<'_>, member_id: i64) -> sqlx::Result<ScpiLin
 }
 
 /// The external-id prefixes of the syncs that own one connection per member.
-const SINGLETON_PREFIXES: [(&str, ConnectionKind); 18] = [
+const SINGLETON_PREFIXES: [(&str, ConnectionKind); 19] = [
     ("amundi_", ConnectionKind::Amundi),
     ("cmes_", ConnectionKind::Cmes),
     ("cic_", ConnectionKind::Cic),
@@ -93,6 +94,7 @@ const SINGLETON_PREFIXES: [(&str, ConnectionKind); 18] = [
     ("ibkr_", ConnectionKind::Ibkr),
     ("sfin_", ConnectionKind::Simplefin),
     (YOMONI_LIFE_EXTERNAL_ID_PREFIX, ConnectionKind::Yomoni),
+    (YOMONI_PEA_EXTERNAL_ID_PREFIX, ConnectionKind::Yomoni),
     ("wise_jar_", ConnectionKind::Wise),
     ("lbp_", ConnectionKind::Lbp),
     ("bnp_", ConnectionKind::Bnp),

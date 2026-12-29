@@ -539,7 +539,7 @@ describe('SyncAllModal session providers', () => {
 
   it('syncs a connected Yomoni row', async () => {
     yomoniStatus = { connected: true, status: 'CONNECTED', lastSyncedAt: '2026-12-06T08:00:00Z' }
-    apiPost.mockResolvedValue({ data: { contracts: 1 } })
+    apiPost.mockResolvedValue({ data: { contracts: 1, skippedContracts: 0, unlistedLines: 0 } })
     renderModal()
     const row = (await screen.findByText('Yomoni')).closest('li') as HTMLElement
     fireEvent.click(within(row).getByRole('button'))

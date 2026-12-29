@@ -181,7 +181,7 @@ curves of the same estimate and listed an empty ledger and monthly statements un
   the invested amount of its day, not today's, which would draw a gain or a loss that never
   happened. An account without lines invests the balance entered, so its gain is 0 (on a manual
   ledger this holds today too: its balance is computed after the write). On a past day, one with
-  lines, or a synced insurer contract that reports its cost basis (CORUM Life, Yomoni, Linxea),
+  lines, or a synced contract that reports its cost basis (CORUM Life, Yomoni with its PEA, Linxea),
   keeps the invested amount of the point already there that day while it is known (an invested
   amount less than a cent from its balance means unknown), else the amount its two neighbours share when the
   points just before and just after, both written by a sync or the daily job (not typed), know the

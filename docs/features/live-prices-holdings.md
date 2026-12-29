@@ -94,7 +94,8 @@ Return live portfolio value in EUR
 
 For a provider-valued account (`providers::PROVIDER_VALUED`: Bourse Direct,
 BoursoBank, BNP Paribas, Hello bank!, Fortuneo and the employee savings plans;
-synced CORUM and Yomoni life contracts that state their own cost keep their total),
+synced CORUM life contracts and Yomoni contracts (life and PEA) that state their own cost keep their
+total),
 if any position lacks a live EUR price, the method starts from the last complete
 broker account total instead of a partial `cash + priced symbols` sum, and moves
 it by how far each quoted position has gone from the broker's EUR value for it

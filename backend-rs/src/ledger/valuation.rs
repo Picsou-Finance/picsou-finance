@@ -643,7 +643,8 @@ pub fn value_holding(
 /// (LU1829219390 to MULYF, 376 EUR for a 4.41 EUR ETF, #683); the bank values the position it
 /// holds, so a quote it contradicts is dropped and the line keeps the provider value, as it does
 /// with no quote. Manual accounts (such as Finary imports carrying a bank name and a frozen
-/// `provider_value_eur`) stay outside the guard and keep their live quote.
+/// `provider_value_eur`) stay outside the guard and keep their live quote. A line valued without
+/// its number of units (quantity 0) has nothing to multiply a quote by: its value stands.
 pub fn provider_overrules_quote(
     account: &Account,
     quantity: Decimal,
@@ -652,7 +653,8 @@ pub fn provider_overrules_quote(
 ) -> bool {
     !account.is_manual
         && providers::is_provider_valued(account)
-        && quote_contradicts_provider_value(quantity, price_eur, provider_value_eur)
+        && ((quantity.is_zero() && provider_value_eur.is_some_and(|v| !v.is_zero()))
+            || quote_contradicts_provider_value(quantity, price_eur, provider_value_eur))
 }
 
 /// `quantity x price_eur` more than [`PROVIDER_VALUE_TOLERANCE`] times off the provider value,

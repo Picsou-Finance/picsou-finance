@@ -60,7 +60,7 @@ fn incomplete() -> AppError {
     )
 }
 
-fn unsupported() -> AppError {
+pub(super) fn unsupported() -> AppError {
     AppError::coded(
         StatusCode::UNPROCESSABLE_ENTITY,
         CODE_UNSUPPORTED_CONTRACT,
@@ -184,10 +184,18 @@ pub(super) async fn authenticate(
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+struct ContractKind {
+    id: Uuid,
+    #[serde(default)]
+    fiscal_envelope: Option<String>,
+    #[serde(default)]
+    partner: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Contract {
     id: Uuid,
-    fiscal_envelope: String,
-    partner: String,
     amount_euros: Decimal,
     #[serde(default)]
     deposits: Option<Decimal>,
@@ -197,6 +205,16 @@ struct Contract {
     scheduled_payment: Option<ScheduledPayment>,
     #[serde(default)]
     project: Option<ContractProject>,
+    #[serde(default)]
+    pea_transfer: Option<PeaTransfer>,
+}
+
+/// A PEA moved to Yomoni keeps the tax age it had at its former bank.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PeaTransfer {
+    #[serde(default)]
+    date_anteriorite_fiscale: Option<NaiveDate>,
 }
 
 #[derive(Deserialize)]
@@ -219,9 +237,6 @@ struct ContractProject {
 #[serde(rename_all = "camelCase")]
 struct Compartment {
     id: Uuid,
-    #[serde(rename = "type")]
-    kind: String,
-    status: String,
     outstanding: Decimal,
     contribution_withdrawal: Decimal,
 }
@@ -232,13 +247,40 @@ pub(super) struct Support {
     pub isin: String,
     pub label: String,
     pub date: NaiveDate,
-    pub number_of_shares: Decimal,
-    pub share_price: Decimal,
+    /// Null on the listed lines of a managed PEA, with `share_price`.
+    #[serde(default)]
+    pub number_of_shares: Option<Decimal>,
+    #[serde(default)]
+    pub share_price: Option<Decimal>,
     pub outstanding: Decimal,
+}
+
+/// The kinds of contract whose payload an account holder has verified.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Envelope {
+    Life,
+    Pea,
+}
+
+impl Envelope {
+    fn of(kind: &ContractKind) -> Option<Self> {
+        match (kind.fiscal_envelope.as_deref()?, kind.partner.as_deref()?) {
+            ("ASSURANCE_VIE", "SURAVENIR") => Some(Self::Life),
+            ("PEA", "CA_TITRES") => Some(Self::Pea),
+            _ => None,
+        }
+    }
+}
+
+pub(super) struct Portfolio {
+    pub contracts: Vec<Snapshot>,
+    /// Contracts of a kind not supported yet, left out of the import.
+    pub skipped: Vec<Uuid>,
 }
 
 pub(super) struct Snapshot {
     pub id: Uuid,
+    pub envelope: Envelope,
     pub label: Option<String>,
     pub total: Decimal,
     pub invested: Decimal,
@@ -247,6 +289,25 @@ pub(super) struct Snapshot {
     pub scheduled_payment_eur: Option<Decimal>,
     pub scheduled_payment_cadence: Option<RecurringCadence>,
     pub supports: Vec<Support>,
+    /// What the lines of a PEA leave of `total`: Yomoni states no cash line.
+    pub cash: Decimal,
+    /// Unlisted securities Yomoni lists without counting them in `total`.
+    pub unlisted: usize,
+}
+
+/// Codes starting with QS stand for unlisted French securities.
+const UNLISTED_ISIN_PREFIX: &str = "QS";
+/// The largest share of a PEA its lines may leave to idle cash, which Yomoni does not list. A
+/// wider gap is taken for a missing line.
+const PEA_MAX_CASH_PERCENT: Decimal = Decimal::TEN;
+
+/// Whether the lines account for the compartment: to the cent for life insurance; for a PEA, up
+/// to its idle cash.
+fn supports_reconcile(envelope: Envelope, sum: Decimal, outstanding: Decimal, lines: i32) -> bool {
+    lines_close(sum, outstanding, lines)
+        || (envelope == Envelope::Pea
+            && sum < outstanding
+            && (outstanding - sum) * Decimal::ONE_HUNDRED <= outstanding * PEA_MAX_CASH_PERCENT)
 }
 
 fn parse_scheduled_payment(
@@ -294,22 +355,33 @@ async fn get_json<T: DeserializeOwned>(client: &Client, url: &str, token: &str) 
 }
 
 fn assemble(
+    envelope: Envelope,
     contract: Contract,
     compartment: Compartment,
     mut supports: Vec<Support>,
 ) -> AppResult<Snapshot> {
+    let listed_and_unlisted = supports.len();
+    if envelope == Envelope::Pea {
+        supports.retain(|s| !s.isin.trim().starts_with(UNLISTED_ISIN_PREFIX));
+    }
+    let unlisted = listed_and_unlisted - supports.len();
+
     let mut isins = HashSet::new();
     let mut sum = Decimal::ZERO;
     for s in &mut supports {
         s.isin = normalize_isin(&s.isin).ok_or_else(incomplete)?;
         let trimmed = s.label.trim();
+        let units_read = match (s.number_of_shares, s.share_price) {
+            (Some(units), Some(price)) => [units, price]
+                .iter()
+                .all(|n| *n >= Decimal::ZERO && fits_ledger_amount(*n)),
+            (None, None) => envelope == Envelope::Pea,
+            _ => false,
+        };
         if !isins.insert(s.isin.clone())
             || trimmed.is_empty()
-            || s.number_of_shares < Decimal::ZERO
-            || s.share_price < Decimal::ZERO
+            || !units_read
             || s.outstanding < Decimal::ZERO
-            || !fits_ledger_amount(s.number_of_shares)
-            || !fits_ledger_amount(s.share_price)
             || !fits_ledger_amount(s.outstanding)
         {
             return Err(incomplete());
@@ -325,7 +397,12 @@ fn assemble(
         || !fits_ledger_amount(compartment.contribution_withdrawal)
         || (supports.is_empty()
             && (!contract.amount_euros.is_zero() || !compartment.outstanding.is_zero()))
-        || !lines_close(sum, compartment.outstanding, supports.len() as i32)
+        || !supports_reconcile(
+            envelope,
+            sum,
+            compartment.outstanding,
+            supports.len() as i32,
+        )
         || !lines_close(compartment.outstanding, contract.amount_euros, 1)
     {
         return Err(incomplete());
@@ -333,7 +410,12 @@ fn assemble(
 
     let paid_in = contract
         .deposits
-        .filter(|d| *d >= Decimal::ZERO && fits_ledger_amount(*d));
+        // Yomoni can state 0 on a funded contract: less than the net invested is no gross total.
+        .filter(|d| {
+            *d >= Decimal::ZERO
+                && *d >= compartment.contribution_withdrawal
+                && fits_ledger_amount(*d)
+        });
     let (scheduled_payment_eur, scheduled_payment_cadence) =
         parse_scheduled_payment(contract.scheduled_payment.as_ref());
     let label = contract
@@ -343,10 +425,17 @@ fn assemble(
         .filter(|s| !s.is_empty());
 
     let min_opened_at = NaiveDate::from_ymd_opt(1900, 1, 1).expect("valid date");
-    let opened_at = contract.opening_date.filter(|d| *d > min_opened_at);
+    let opened_at = contract
+        .pea_transfer
+        .and_then(|t| t.date_anteriorite_fiscale)
+        .into_iter()
+        .chain(contract.opening_date)
+        .filter(|d| *d > min_opened_at)
+        .min();
 
     Ok(Snapshot {
         id: contract.id,
+        envelope,
         label,
         total: contract.amount_euros,
         invested: compartment.contribution_withdrawal,
@@ -354,37 +443,48 @@ fn assemble(
         opened_at,
         scheduled_payment_eur,
         scheduled_payment_cadence,
+        cash: match envelope {
+            Envelope::Life => Decimal::ZERO,
+            Envelope::Pea => (contract.amount_euros - sum).max(Decimal::ZERO),
+        },
         supports,
+        unlisted,
     })
 }
 
-pub(super) async fn fetch(
-    client: &Client,
-    api_base: &str,
-    token: &str,
-) -> AppResult<Vec<Snapshot>> {
+pub(super) async fn fetch(client: &Client, api_base: &str, token: &str) -> AppResult<Portfolio> {
     let base = api_base.trim_end_matches('/');
-    let contracts: Vec<Contract> = get_json(client, &format!("{base}/v2/contracts"), token).await?;
+    // Read in full only once its kind is known: nothing is verified about the shape of the others.
+    let contracts: Vec<Value> = get_json(client, &format!("{base}/v2/contracts"), token).await?;
     let mut seen = HashSet::new();
     let mut result = Vec::with_capacity(contracts.len());
+    let mut skipped = Vec::new();
     for contract in contracts {
-        if !seen.insert(contract.id) {
+        let kind = ContractKind::deserialize(&contract).map_err(|_| incomplete())?;
+        let id = kind.id;
+        if !seen.insert(id) {
             return Err(incomplete());
         }
-        if contract.fiscal_envelope != "ASSURANCE_VIE" || contract.partner != "SURAVENIR" {
-            return Err(unsupported());
-        }
-        let id = contract.id;
-        let compartments: Vec<Compartment> = get_json(
+        let Some(envelope) = Envelope::of(&kind) else {
+            skipped.push(id);
+            continue;
+        };
+        let contract: Contract = serde_json::from_value(contract).map_err(|_| incomplete())?;
+        let compartments: Vec<Value> = get_json(
             client,
             &format!("{base}/v2/contracts/{id}/compartments"),
             token,
         )
         .await?;
-        let [compartment]: [Compartment; 1] = compartments.try_into().map_err(|_| unsupported())?;
-        if compartment.kind != "DISCRETIONARY" || compartment.status != "USED" {
-            return Err(unsupported());
-        }
+        let compartment = match <[Value; 1]>::try_from(compartments) {
+            Ok([only]) if only["type"] == "DISCRETIONARY" && only["status"] == "USED" => only,
+            _ => {
+                skipped.push(id);
+                continue;
+            }
+        };
+        let compartment: Compartment =
+            serde_json::from_value(compartment).map_err(|_| incomplete())?;
         let supports: Vec<Support> = get_json(
             client,
             &format!(
@@ -394,12 +494,19 @@ pub(super) async fn fetch(
             token,
         )
         .await?;
-        result.push(assemble(contract, compartment, supports)?);
+        result.push(assemble(envelope, contract, compartment, supports)?);
     }
     if result.is_empty() {
-        return Err(incomplete());
+        return Err(if skipped.is_empty() {
+            incomplete()
+        } else {
+            unsupported()
+        });
     }
-    Ok(result)
+    Ok(Portfolio {
+        contracts: result,
+        skipped,
+    })
 }
 
 #[cfg(test)]

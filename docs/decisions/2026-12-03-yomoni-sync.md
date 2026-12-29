@@ -51,3 +51,14 @@ PostgreSQL.
 The maintainer requests a holder-run login and sync on the actual PR revision
 and another run after review changes. Record the revision, outcome, field names
 and counts. Keep credentials and account values out of the report.
+
+## Amendment (2026-12-29): PEA, and contracts left out
+
+A holder read the shape of a managed PEA held at CA Titres. Its funds carry a value with null units
+and price, and its unlisted securities are listed without counting in the value of the contract.
+
+- The PEA (`yomoni_pea_<contractUuid>`) follows the same convention as the life insurance: Yomoni's
+  total and net invested amount. The securities convention needs units, which Yomoni does not give.
+- An unsupported contract no longer fails the whole sync. It is left out and counted, unless it already
+  has an account: the sync then still fails closed and keeps the last snapshot.
+- Unlisted securities are left out and counted, never added to a total Yomoni does not include them in.

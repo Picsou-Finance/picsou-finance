@@ -22,3 +22,8 @@ export function avgFromTotal(totalInvested: number | null, quantity: number | nu
   if (quantity == null || !(quantity > 0)) return null
   return totalInvested / quantity
 }
+
+/** A line its bank values without saying how many units it holds, stored with a quantity of 0. */
+export function hasUnknownUnits(quantity: number, valueEur: number | null): boolean {
+  return quantity === 0 && valueEur != null && valueEur !== 0
+}

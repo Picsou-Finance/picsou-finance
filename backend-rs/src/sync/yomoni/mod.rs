@@ -1,5 +1,6 @@
-//! Native Yomoni assurance-vie connector: Cognito authentication (refresh token encrypted at rest)
-//! and JSON portfolio reads over HTTPS. A rotated grant is saved before reading balances.
+//! Native Yomoni connector (assurance-vie and managed PEA): Cognito authentication (refresh token
+//! encrypted at rest) and JSON portfolio reads over HTTPS. A rotated grant is saved before reading
+//! balances.
 //! Only a complete, reconciled portfolio opens the financial import transaction.
 
 mod client;
@@ -18,12 +19,14 @@ use crate::http::json::{Errors, Json, Validate};
 use crate::http::rate_limit::policies;
 use crate::ledger::accounts::{self, NewAccount};
 use crate::ledger::bank_import::clip;
-use crate::ledger::model::{AccountType, HoldingDraft, YOMONI_LIFE_EXTERNAL_ID_PREFIX};
+use crate::ledger::model::{
+    AccountType, HoldingDraft, YOMONI_LIFE_EXTERNAL_ID_PREFIX, YOMONI_PEA_EXTERNAL_ID_PREFIX,
+};
 use crate::ledger::sidecar::{SourceSyncResult, SyncStatus};
 use crate::ledger::{holdings, members, snapshots};
 use crate::routes::Routes;
 
-use client::{AuthFlow, CODE_REAUTH_REQUIRED, Snapshot};
+use client::{AuthFlow, CODE_REAUTH_REQUIRED, Envelope, Portfolio, Snapshot};
 
 /// Source name in MemberSyncService and MCP sync status.
 pub const SOURCE: &str = "yomoni";
@@ -33,9 +36,31 @@ pub const STATUS_CONNECTED: &str = "CONNECTED";
 pub const STATUS_ERROR: &str = "ERROR";
 pub const STATUS_REAUTH_REQUIRED: &str = "REAUTH_REQUIRED";
 
-const ACCOUNT_NAME: &str = "Yomoni Assurance-Vie";
 const ACCOUNT_NAME_MAX: usize = 100;
 const ACCOUNT_COLOR: &str = "#0ea5e9";
+
+impl Envelope {
+    fn account_name(self) -> &'static str {
+        match self {
+            Self::Life => "Yomoni Assurance-Vie",
+            Self::Pea => "Yomoni PEA",
+        }
+    }
+
+    fn account_type(self) -> AccountType {
+        match self {
+            Self::Life => AccountType::AssuranceVie,
+            Self::Pea => AccountType::Pea,
+        }
+    }
+
+    fn external_id_prefix(self) -> &'static str {
+        match self {
+            Self::Life => YOMONI_LIFE_EXTERNAL_ID_PREFIX,
+            Self::Pea => YOMONI_PEA_EXTERNAL_ID_PREFIX,
+        }
+    }
+}
 
 /// The Yomoni connector's shared HTTP client, held as `state.sync.yomoni`.
 pub struct Hooks {
@@ -99,6 +124,10 @@ struct ConnectionStatusResponse {
 #[serde(rename_all = "camelCase")]
 struct SyncResponse {
     contracts: usize,
+    /// Contracts of a kind not supported yet, left out.
+    skipped_contracts: usize,
+    /// Unlisted securities Yomoni lists outside the value of the imported contracts, left out.
+    unlisted_lines: usize,
 }
 
 #[derive(DbFromRow)]
@@ -237,13 +266,13 @@ async fn finish_connect(
         })?;
     let portfolio = client::fetch(&state.sync.yomoni.http, api_url, &tokens.id_token).await?;
     let encrypted = state.crypto.encrypt(&refresh)?;
-    let contracts = commit_connect(state, member_id, attempt, &encrypted, &portfolio).await?;
+    let response = commit_connect(state, member_id, attempt, &encrypted, &portfolio).await?;
     tracing::info!(
         "Yomoni connected for member {}: {} contract(s) synced",
         member_id,
-        contracts
+        response.contracts
     );
-    Ok(axum::Json(SyncResponse { contracts }))
+    Ok(axum::Json(response))
 }
 
 async fn sync(
@@ -252,8 +281,7 @@ async fn sync(
     ip: ClientIp,
 ) -> AppResult<axum::Json<SyncResponse>> {
     check_rate_limit(&state, &ip)?;
-    let contracts = resync(&state, auth.member_id).await?;
-    Ok(axum::Json(SyncResponse { contracts }))
+    Ok(axum::Json(resync(&state, auth.member_id).await?))
 }
 
 /// Scheduler and Sync All entry point: reports failures instead of returning HTTP errors.
@@ -295,7 +323,7 @@ pub async fn resync_reporting(state: &AppState, member_id: i64) -> SourceSyncRes
     }
 }
 
-async fn resync(state: &AppState, member_id: i64) -> AppResult<usize> {
+async fn resync(state: &AppState, member_id: i64) -> AppResult<SyncResponse> {
     let mut current = load_session(&state.db, member_id)
         .await?
         .ok_or_else(|| AppError::NotFound("Yomoni connection not found.".into()))?;
@@ -330,7 +358,7 @@ async fn refresh_and_import(
     state: &AppState,
     member_id: i64,
     current: &mut Session,
-) -> AppResult<usize> {
+) -> AppResult<SyncResponse> {
     let refresh = state.crypto.decrypt(&current.refresh_token).map_err(|_| {
         tracing::error!("Yomoni: stored refresh token unreadable for member {member_id}");
         AppError::coded(
@@ -379,9 +407,15 @@ async fn refresh_and_import(
         &tokens.id_token,
     )
     .await?;
-    let contracts = commit_resync(state, member_id, &current.revision, &portfolio).await?;
-    tracing::info!("Yomoni sync complete for member {member_id}: {contracts} contract(s) updated");
-    Ok(contracts)
+    let response = commit_resync(state, member_id, &current.revision, &portfolio).await?;
+    tracing::info!(
+        "Yomoni sync complete for member {member_id}: {} contract(s) updated, {} not supported, \
+         {} unlisted line(s) left out",
+        response.contracts,
+        response.skipped_contracts,
+        response.unlisted_lines
+    );
+    Ok(response)
 }
 
 async fn commit_connect(
@@ -389,8 +423,8 @@ async fn commit_connect(
     member_id: i64,
     attempt: &str,
     encrypted: &str,
-    portfolio: &[Snapshot],
-) -> AppResult<usize> {
+    portfolio: &Portfolio,
+) -> AppResult<SyncResponse> {
     let mut tx = state.db.begin().await?;
     members::lock_or_throw(&mut tx, member_id).await?;
     let claimed =
@@ -407,7 +441,7 @@ async fn commit_connect(
     }
     let now = state.clock.now();
     let imported = write_portfolio(state, &mut tx.as_handle(), member_id, portfolio, now).await?;
-    if imported == 0 {
+    if imported.contracts == 0 {
         return Err(AppError::coded(
             StatusCode::UNPROCESSABLE_ENTITY,
             "NO_IMPORTABLE_CONTRACT",
@@ -440,8 +474,8 @@ async fn commit_resync(
     state: &AppState,
     member_id: i64,
     expected_revision: &str,
-    portfolio: &[Snapshot],
-) -> AppResult<usize> {
+    portfolio: &Portfolio,
+) -> AppResult<SyncResponse> {
     let mut tx = state.db.begin().await?;
     members::lock_or_throw(&mut tx, member_id).await?;
     let now = state.clock.now();
@@ -469,13 +503,36 @@ async fn write_portfolio(
     state: &AppState,
     conn: &mut DbHandle<'_>,
     member_id: i64,
-    portfolio: &[Snapshot],
+    portfolio: &Portfolio,
     now: DateTime<Utc>,
-) -> AppResult<usize> {
-    let mut imported = 0;
-    for contract in portfolio {
-        if write_contract(state, conn, member_id, contract, portfolio.len(), now).await? {
-            imported += 1;
+) -> AppResult<SyncResponse> {
+    // An account already imported must not go stale in silence once Yomoni changes its contract
+    // into one Picsou cannot read.
+    for id in &portfolio.skipped {
+        for envelope in [Envelope::Life, Envelope::Pea] {
+            let external = format!("{}{id}", envelope.external_id_prefix());
+            if let Some(account) =
+                accounts::find_by_external_id_and_member(&mut *conn, &external, member_id).await?
+                && !accounts::kept_by_hand(&account, PROVIDER)
+            {
+                return Err(client::unsupported());
+            }
+        }
+    }
+    let mut imported = SyncResponse {
+        contracts: 0,
+        skipped_contracts: portfolio.skipped.len(),
+        unlisted_lines: 0,
+    };
+    for contract in &portfolio.contracts {
+        let alike = portfolio
+            .contracts
+            .iter()
+            .filter(|c| c.envelope == contract.envelope)
+            .count();
+        if write_contract(state, conn, member_id, contract, alike, now).await? {
+            imported.contracts += 1;
+            imported.unlisted_lines += contract.unlisted;
         }
     }
     Ok(imported)
@@ -485,11 +542,12 @@ fn account_name(contract: &Snapshot, contract_count: usize) -> String {
     if let Some(label) = contract.label.as_deref() {
         return clip(label, ACCOUNT_NAME_MAX);
     }
+    let name = contract.envelope.account_name();
     if contract_count == 1 {
-        ACCOUNT_NAME.to_owned()
+        name.to_owned()
     } else {
         let short = &contract.id.simple().to_string()[..8];
-        clip(&format!("{ACCOUNT_NAME} {short}"), ACCOUNT_NAME_MAX)
+        clip(&format!("{name} {short}"), ACCOUNT_NAME_MAX)
     }
 }
 
@@ -501,7 +559,7 @@ async fn write_contract(
     contract_count: usize,
     now: DateTime<Utc>,
 ) -> AppResult<bool> {
-    let external = format!("{YOMONI_LIFE_EXTERNAL_ID_PREFIX}{}", c.id);
+    let external = format!("{}{}", c.envelope.external_id_prefix(), c.id);
     let mut account = match accounts::find_by_external_id_and_member(
         &mut *conn, &external, member_id,
     )
@@ -523,7 +581,7 @@ async fn write_contract(
             let mut draft = NewAccount::new(
                 member_id,
                 account_name(c, contract_count),
-                AccountType::AssuranceVie,
+                c.envelope.account_type(),
             );
             draft.color = ACCOUNT_COLOR.to_owned();
             accounts::insert(&mut *conn, &draft, now).await?
@@ -534,7 +592,7 @@ async fn write_contract(
     account.is_manual = false;
     account.currency = "EUR".to_owned();
     account.current_balance = c.total;
-    account.cash_balance = Some(rust_decimal::Decimal::ZERO);
+    account.cash_balance = Some(c.cash);
     account.provider_invested_eur = Some(c.invested);
     account.provider_paid_in_eur = c.paid_in;
     account.scheduled_payment_eur = c.scheduled_payment_eur;
@@ -552,8 +610,9 @@ async fn write_contract(
             ticker: s.isin.clone(),
             isin: Some(s.isin.clone()),
             name: Some(s.label.clone()),
-            quantity: s.number_of_shares,
-            current_price: Some(s.share_price),
+            // Without its number of units, a line keeps the value Yomoni gives it.
+            quantity: s.number_of_shares.unwrap_or_default(),
+            current_price: s.share_price,
             quote_currency: Some("EUR".into()),
             provider_value_eur: Some(s.outstanding),
             provider_price_date: Some(s.date),
