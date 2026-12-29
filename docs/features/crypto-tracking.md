@@ -1,6 +1,6 @@
 # Feature: Crypto Tracking
 
-> Last updated: 2026-11-24
+> Last updated: 2026-12-29
 
 ## Context
 
@@ -193,8 +193,8 @@ sums to the holding's — which is what keeps the sections reconcilable with the
 `BitcoinWalletAdapter` implements `WalletPort`. It supports three input formats for the address field:
 
 - **Plain address** (`bc1q...`, `1...`, `3...`) -- Single address lookup via Blockstream Esplora API.
-- **Extended public key** (`xpub...`, `zpub...`) -- BIP32 HD wallet key derivation. Derives P2WPKH addresses (BIP84) along external (`m/0/*`) and change (`m/1/*`) chains.
-- **Output descriptor** (`wpkh([fingerprint/path]xpub.../chain/*)#checksum`) -- Proton Wallet format, normalized to xpub before derivation.
+- **Extended public key** (`xpub...`, `ypub...`, `zpub...`) -- BIP32 HD wallet key derivation along external (`m/0/*`) and change (`m/1/*`) chains. `zpub` derives native SegWit addresses (`bc1q...`, BIP84) and `ypub` nested SegWit ones (`3...`, BIP49). A bare `xpub` does not say which type it stands for, so native SegWit, nested SegWit and legacy (`1...`, BIP44) are all scanned and added up.
+- **Output descriptor** (`wpkh([fingerprint/path]xpub.../chain/*)#checksum`, the Proton Wallet format, `sh(wpkh(...))` or `pkh(...)`) -- normalized to xpub before derivation; the wrapper sets the address type.
 
 The adapter scans each chain until `GAP_LIMIT` (20) consecutive unused addresses are found (BIP44 standard). `BitcoinKeyUtils` provides BIP32 key derivation, Base58Check decoding, and Bech32 encoding.
 
@@ -318,8 +318,8 @@ Upsert Account (type=CRYPTO, no ticker)
 - **Exchange quantities must fit the storage range.** If a position's quantity, principal or interest, or the total quantity for an asset across products, reaches a magnitude of 10¹² after rounding to eight decimal places, the sync fails with a 422 before valuation and preserves the previous balances and positions.
 - **CRYPTO_ENCRYPTION_KEY required**: The app refuses to start without it. Lost key = cannot decrypt existing secrets = must re-enter exchange credentials.
 - **No ticker on wallet accounts**: Wallet accounts have `ticker = null` and `provider = "BTC"/"ETH"/"SOL"`. The balance is already in EUR. Do not set a ticker on wallet accounts -- it will cause double price conversion.
-- **Bitcoin xpub vs zpub**: Both are supported. `BitcoinKeyUtils.normalizeToXpub()` converts zpub to xpub before derivation. The derivation always produces P2WPKH (native segwit) addresses.
-- **Output descriptor parsing**: Descriptors are parsed by extracting the xpub between brackets. The checksum after `#` is ignored. Complex descriptors (multisig, P2SH-wrapped) are not supported.
+- **A Bitcoin `xpub` does not name its address type**: Ledger exports every account as `xpub`, nested SegWit included, so deriving only `bc1q...` addresses read such a wallet as 0 BTC. `script_types` lists what a key can stand for. For a bare `xpub`, native SegWit always gets both chains; nested SegWit and legacy are dropped after 20 lookups when their external chain has no history. The type found is not stored, so every sync repeats the search, and one failed lookup fails the sync. Taproot (`bc1p...`) is not derived.
+- **Output descriptor parsing**: Descriptors are parsed by extracting the xpub between brackets. The checksum after `#` is ignored. Complex descriptors (multisig, Taproot) are not supported.
 - **Exchange holdings use PriceService**: Holdings are converted to EUR at sync time using `PriceService.refreshPrices()`. If the price cache is stale (older than 15 min), prices are refreshed on demand.
 - **Cost basis is import-time market value, but editable**: a wallet/exchange holding gets `averageBuyIn = current market price` at its **first** sync (so it shows no gain/loss initially), and `upsertHolding` deliberately keeps `averageBuyIn` unchanged on every later sync. Users correct it from the holding editor (`EditHoldingModal` via `PUT /accounts/{id}/holdings/{ticker}`) by entering either the average buy-in or the **total invested** (the two are kept in sync through the quantity). For synced accounts the quantity is read-only there — it's owned by the chain/exchange and would be overwritten on the next sync — so only the cost basis changes, and the corrected value survives syncs.
 - **Wallet RPC errors must not read as 0**: When parsing a blockchain JSON-RPC response, always go through `JsonRpcResponse.requireResult(...)` — never `response.path("result")` directly. `path(...)` returns a `MissingNode` for an error payload, which silently becomes a 0 balance (this caused the July 2026 Ethereum outage). `requireResult` uses `get(...)` to reject a missing/error result while still allowing a legitimate `0x0` / `value:0`.
