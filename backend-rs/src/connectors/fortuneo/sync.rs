@@ -519,9 +519,12 @@ pub async fn complete_auth(
 
 fn status_of(state: &AppState, session: Option<&SidecarSession>) -> SessionStatusResponse {
     let known = session.map_or_else(Remembered::default, |s| remembered::remembered(state, s));
+    // Counted before it is sent: an attempt still under way has not gone unanswered yet.
+    let under_way = session.is_some_and(|s| logins(state).signing_in().contains(&s.member_id));
     SessionStatusResponse {
         credentials_remembered: Some(known.password),
         login_remembered: Some(known.login),
+        reconnect_unanswered: Some(known.unanswered && !under_way),
         ..session.map_or_else(SessionStatusResponse::inactive, SessionStatusResponse::of)
     }
 }

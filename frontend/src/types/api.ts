@@ -1207,6 +1207,8 @@ export interface SidecarSessionStatus extends SidecarSyncTimes {
   credentialsRemembered?: boolean
   /** The login is remembered, even without its password (Fortuneo): a blank one reuses it. Never the login. */
   loginRemembered?: boolean
+  /** Fortuneo: the last attempt with the stored password has had no answer; another takes a click. */
+  reconnectUnanswered?: boolean
   /** Present and true on Picsou Desktop where native OS WebView login is available. */
   webviewLoginSupported?: boolean
 }
@@ -1568,7 +1570,7 @@ export type BourseDirectAuthInitResponse = SidecarAuthInitResponse
 
 export type FortuneoSessionStatus = SidecarSessionStatusOf<
   FortuneoErrorCode,
-  SessionExpiry & { credentialsRemembered: boolean; loginRemembered: boolean }
+  SessionExpiry & { credentialsRemembered: boolean; loginRemembered: boolean; reconnectUnanswered: boolean }
 >
 
 export type FortuneoErrorCode =

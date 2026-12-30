@@ -20,6 +20,7 @@ const idleStatus = {
   lastSyncError: null,
   credentialsRemembered: true,
   loginRemembered: true,
+  reconnectUnanswered: true,
 }
 
 describe('fortuneoApi response validation', () => {
@@ -45,6 +46,7 @@ describe('fortuneoApi response validation', () => {
       lastSyncError: null,
       credentialsRemembered: false,
       loginRemembered: false,
+      reconnectUnanswered: false,
     })
   })
 

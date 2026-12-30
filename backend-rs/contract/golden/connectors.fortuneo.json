@@ -7,6 +7,7 @@
         "credentialsRemembered": false,
         "isActive": false,
         "loginRemembered": false,
+        "reconnectUnanswered": false,
         "syncStatus": "IDLE"
       },
       "bodyKind": "json",
@@ -353,6 +354,7 @@
         "lastSyncError": "SESSION_EXPIRED",
         "lastSyncStartedAt": "<instant>",
         "loginRemembered": false,
+        "reconnectUnanswered": false,
         "syncStatus": "FAILED"
       },
       "bodyKind": "json",
@@ -376,6 +378,7 @@
         "credentialsRemembered": false,
         "isActive": false,
         "loginRemembered": false,
+        "reconnectUnanswered": false,
         "syncStatus": "IDLE"
       },
       "bodyKind": "json",
@@ -444,6 +447,7 @@
         "lastSyncError": "SESSION_EXPIRED",
         "lastSyncStartedAt": "<instant>",
         "loginRemembered": false,
+        "reconnectUnanswered": false,
         "syncStatus": "FAILED"
       },
       "bodyKind": "json",
@@ -469,6 +473,7 @@
         "lastSyncCompletedAt": "<instant>",
         "lastSyncStartedAt": "<instant>",
         "loginRemembered": false,
+        "reconnectUnanswered": false,
         "syncStatus": "SUCCESS"
       },
       "bodyKind": "json",
@@ -495,6 +500,7 @@
         "lastSyncError": "INVESTOR_PROFILE_REQUIRED",
         "lastSyncStartedAt": "<instant>",
         "loginRemembered": false,
+        "reconnectUnanswered": false,
         "syncStatus": "FAILED"
       },
       "bodyKind": "json",
@@ -518,6 +524,7 @@
         "credentialsRemembered": false,
         "isActive": true,
         "loginRemembered": false,
+        "reconnectUnanswered": false,
         "syncStatus": "QUEUED"
       },
       "bodyKind": "json",
@@ -558,6 +565,7 @@
         "credentialsRemembered": false,
         "isActive": false,
         "loginRemembered": false,
+        "reconnectUnanswered": false,
         "syncStatus": "IDLE"
       },
       "bodyKind": "json",

@@ -129,8 +129,9 @@ succeeds and keeps nothing: the box has to be ticked again.
 
 With both remembered, the screen shows "Reconnect" and no form until the member asks to type other
 credentials. With only the login left, the form asks for the password alone; an empty `login` in `initiate`
-reuses the remembered one. The status says `credentialsRemembered` and `loginRemembered`, never
-a value.
+reuses the remembered one. The status says `credentialsRemembered`, `loginRemembered` and
+`reconnectUnanswered`, never a value. After a first silence, the panel opened from "Sync all" shows the
+message and sends nothing: the second attempt always takes a click, even once the page was reloaded.
 
 Known limit: the sidecar cannot yet recognise a refusal, because the text Fortuneo shows then is
 not known. A changed password therefore costs two attempts before it is forgotten. The reasons

@@ -3753,7 +3753,7 @@
     "fortuneo": {
       "title": "Fortuneo",
       "body": "Melde dich nach der Einrichtung mit deinen Fortuneo-Zugangsdaten und dem 6-stelligen Sicherheitscode an.",
-      "tip": "Picsou speichert nur eine verschlüsselte Sitzung. Passwort und 2FA-Code werden nie gespeichert. Importierte Konten bleiben ihrem PEA-, Wertpapier- oder Girokonto zugeordnet.",
+      "tip": "Picsou speichert nur eine verschlüsselte Sitzung und, wenn du es möchtest, deine Kennung und dein Passwort verschlüsselt. Der 2FA-Code wird nie gespeichert. Importierte Konten bleiben ihrem PEA-, Wertpapier- oder Girokonto zugeordnet.",
       "cta": "Fortuneo aktivieren",
       "skip": "Fortuneo nicht aktivieren"
     },

@@ -152,7 +152,8 @@ async fn status_without_a_session_is_inactive_and_idle() {
         status(&client).await,
         json!({
             "isActive": false, "syncStatus": "IDLE",
-            "credentialsRemembered": false, "loginRemembered": false
+            "credentialsRemembered": false, "loginRemembered": false,
+            "reconnectUnanswered": false
         })
     );
 }
@@ -2967,11 +2968,13 @@ async fn two_silences_in_a_row_forget_the_password_and_keep_the_login() {
     let first = s.reconnect().await;
     assert_eq!(first["code"], "RECONNECT_UNANSWERED");
     assert_eq!(s.remembered().await, (true, true));
+    assert_eq!(status(&s.client).await["reconnectUnanswered"], true);
 
     s.next_initiate(silence()).await;
     let second = s.reconnect().await;
 
     assert_eq!(second["code"], "PASSWORD_FORGOTTEN");
+    assert_eq!(status(&s.client).await["reconnectUnanswered"], false);
     assert_eq!(s.stored().await, Some(json!({ "login": "jdoe" })));
     assert_eq!(s.reconnect().await["code"], "SESSION_EXPIRED");
     assert_eq!(s.initiated().await.len(), 2);
@@ -3068,6 +3071,8 @@ async fn a_typed_sign_in_whose_tab_is_closed_is_still_settled() {
         } => {}
     }
     assert_eq!(s.stored().await.unwrap()["unanswered"], 1);
+    let under_way = status(&s.client).await;
+    assert_eq!(under_way["reconnectUnanswered"], false, "not a silence yet");
 
     let kept = json!({ "login": "jdoe", "password": "secret" });
     let settled = async {
@@ -3094,6 +3099,7 @@ async fn reaching_the_code_starts_the_count_over_and_a_wrong_code_forgets_nothin
     s.reconnect().await;
     s.next_initiate(asks_for_a_code()).await;
     s.reconnect().await;
+    assert_eq!(status(&s.client).await["reconnectUnanswered"], false);
 
     assert_eq!(s.complete("000000").await["code"], "INVALID_OTP");
 
@@ -3361,6 +3367,21 @@ async fn unreadable_credentials_are_cleared_without_a_login() {
     let row = session_of(&s.app, BANK, s.member_id).await.unwrap();
     assert_eq!(row.encrypted_credentials, None);
     assert!(s.initiated().await.is_empty());
+}
+
+#[tokio::test]
+async fn unreadable_credentials_are_logged_by_a_sign_in_not_by_each_status() {
+    let (logs, _capture) = super::amex_remote::capture_logs().await;
+    let s = Expired::new().await;
+    picsou::db::query("UPDATE sidecar_session SET encrypted_credentials = 'damaged'")
+        .execute(&s.app.state.db)
+        .await
+        .unwrap();
+
+    s.remembered().await;
+    assert!(!logs.text().contains("credentials are unreadable"));
+    s.reconnect().await;
+    assert!(logs.text().contains("credentials are unreadable"));
 }
 
 #[tokio::test]

@@ -24,7 +24,8 @@ pub const RECONNECT_UNANSWERED: &str = "RECONNECT_UNANSWERED";
 /// The bank did not answer again: the password was forgotten.
 pub const PASSWORD_FORGOTTEN: &str = "PASSWORD_FORGOTTEN";
 
-/// A login and its password, wiped from memory once used.
+/// A login and its password, wiped from memory when dropped. Copies made to read or send them as
+/// JSON are not.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Credentials {
     pub login: String,
@@ -98,21 +99,27 @@ impl Stored {
         })
     }
 
-    fn of(state: &AppState, session: &SidecarSession) -> Option<Self> {
+    /// None without stored credentials, else what they hold or the kind of damage.
+    fn read(state: &AppState, session: &SidecarSession) -> Option<Result<Self, &'static str>> {
         let encrypted = session.encrypted_credentials.as_deref()?;
-        let read = match state.crypto.decrypt(encrypted).map(Zeroizing::new) {
+        Some(match state.crypto.decrypt(encrypted).map(Zeroizing::new) {
             Ok(plain) => Self::parse(&plain).ok_or("malformed"),
             Err(_) => Err("CryptoError"),
-        };
-        // Only the kind: neither the stored value nor what it decrypted to belongs in a log.
-        read.inspect_err(|kind| {
-            tracing::warn!(
-                "Stored {} credentials are unreadable (member={}; type={kind})",
-                session.bank.label(),
-                session.member_id
-            );
         })
-        .ok()
+    }
+
+    /// For a sign-in: unreadable credentials are logged.
+    fn of(state: &AppState, session: &SidecarSession) -> Option<Self> {
+        // Only the kind: neither the stored value nor what it decrypted to belongs in a log.
+        Self::read(state, session)?
+            .inspect_err(|kind| {
+                tracing::warn!(
+                    "Stored {} credentials are unreadable (member={}; type={kind})",
+                    session.bank.label(),
+                    session.member_id
+                );
+            })
+            .ok()
     }
 }
 
@@ -143,13 +150,20 @@ fn encrypt(
 pub struct Remembered {
     pub login: bool,
     pub password: bool,
+    /// The last attempt with this password has had no answer: another one takes the member's click.
+    pub unanswered: bool,
 }
 
+/// Silent about unreadable credentials: a status is polled, and would log them each time.
 pub fn remembered(state: &AppState, session: &SidecarSession) -> Remembered {
-    Stored::of(state, session).map_or_else(Remembered::default, |stored| Remembered {
+    let Some(Ok(stored)) = Stored::read(state, session) else {
+        return Remembered::default();
+    };
+    Remembered {
         login: true,
         password: stored.credentials.is_some(),
-    })
+        unanswered: stored.credentials.is_some() && stored.unanswered > 0,
+    }
 }
 
 /// The login the member's last remembered sign-in used, or INVALID_CREDENTIALS without one.

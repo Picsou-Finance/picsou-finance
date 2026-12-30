@@ -3753,7 +3753,7 @@
     "fortuneo": {
       "title": "Fortuneo",
       "body": "Tras la configuración, inicia sesión con tus credenciales de Fortuneo y el código de seguridad de 6 dígitos.",
-      "tip": "Picsou solo guarda una sesión cifrada. La contraseña y el código 2FA nunca se almacenan. Las cuentas importadas permanecen vinculadas a su PEA, cuenta de valores o cuenta corriente.",
+      "tip": "Picsou solo guarda una sesión cifrada y, si lo pides, tu identificador y tu contraseña cifrados. El código 2FA nunca se almacena. Las cuentas importadas permanecen vinculadas a su PEA, cuenta de valores o cuenta corriente.",
       "cta": "Activar Fortuneo",
       "skip": "No activar Fortuneo"
     },

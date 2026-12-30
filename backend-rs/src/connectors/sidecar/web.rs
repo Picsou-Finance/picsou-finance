@@ -33,6 +33,8 @@ pub struct SessionStatusResponse {
     pub credentials_remembered: Option<bool>,
     /// Fortuneo only: whether the login is, so that only the password is asked for. Never the login.
     pub login_remembered: Option<bool>,
+    /// Fortuneo only: whether the last attempt with the stored password has had no answer.
+    pub reconnect_unanswered: Option<bool>,
 }
 
 impl SessionStatusResponse {
@@ -49,6 +51,7 @@ impl SessionStatusResponse {
             auto_reconnect: None,
             credentials_remembered: None,
             login_remembered: None,
+            reconnect_unanswered: None,
         }
     }
 
@@ -65,6 +68,7 @@ impl SessionStatusResponse {
             auto_reconnect: None,
             credentials_remembered: None,
             login_remembered: None,
+            reconnect_unanswered: None,
         }
     }
 

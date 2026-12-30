@@ -4173,7 +4173,7 @@
     "fortuneo": {
       "title": "Fortuneo",
       "body": "Vous vous connecterez après l'installation avec vos identifiants Fortuneo, puis le code de sécurité à 6 chiffres.",
-      "tip": "Picsou conserve uniquement une session chiffrée. Le mot de passe et le code 2FA ne sont jamais enregistrés. Les comptes restent rattachés à leur PEA, compte-titres ou compte courant.",
+      "tip": "Picsou conserve uniquement une session chiffrée et, si vous le demandez, votre identifiant et votre mot de passe chiffrés. Le code 2FA n'est jamais enregistré. Les comptes restent rattachés à leur PEA, compte-titres ou compte courant.",
       "cta": "Activer Fortuneo",
       "skip": "Ne pas activer Fortuneo"
     },

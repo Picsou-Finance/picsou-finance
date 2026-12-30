@@ -4173,7 +4173,7 @@
     "fortuneo": {
       "title": "Fortuneo",
       "body": "After setup, sign in with your Fortuneo credentials and the 6-digit security code.",
-      "tip": "Picsou only stores an encrypted session. Your password and 2FA code are never stored. Imported accounts remain attached to their PEA, securities, or current account.",
+      "tip": "Picsou only stores an encrypted session and, if you ask, your encrypted login and password. The 2FA code is never stored. Imported accounts remain attached to their PEA, securities, or current account.",
       "cta": "Enable Fortuneo",
       "skip": "Don't enable Fortuneo"
     },

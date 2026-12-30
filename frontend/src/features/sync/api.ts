@@ -686,6 +686,7 @@ const fortuneoStatusBaseSchema = z.object({
   lastSyncCompletedAt: nullableFortuneoInstantSchema,
   credentialsRemembered: z.boolean().default(false),
   loginRemembered: z.boolean().default(false),
+  reconnectUnanswered: z.boolean().default(false),
 })
 
 const fortuneoSessionStatusSchema = z.discriminatedUnion('syncStatus', [

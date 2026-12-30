@@ -1669,6 +1669,10 @@ empty `login` reuses the remembered one.
 When `mfaRequired` is false, the encrypted session is already stored and its
 first portfolio import is queued.
 
+Besides the usual errors: `RECONNECT_IN_PROGRESS` (another sign-in of this member is under way) and,
+when the password typed is the stored one, `RECONNECT_UNANSWERED` (no answer, the password is kept)
+or `PASSWORD_FORGOTTEN` (no answer twice in a row: only the login is kept).
+
 ---
 
 #### `POST /api/fortuneo/auth/reconnect`
@@ -1680,7 +1684,7 @@ first portfolio import is queued.
 Signs in with the remembered credentials. **Response `200`:** as `initiate`. Its own codes:
 `RECONNECT_UNANSWERED` (no answer, the password is kept), `PASSWORD_FORGOTTEN` (no answer twice in
 a row, or the previous attempt was cut short: only the login is kept), `RECONNECT_IN_PROGRESS`
-(also answered by `initiate`: another sign-in of this member is under way).
+(another sign-in of this member is under way).
 Without a stored password it answers `SESSION_EXPIRED`.
 
 ---
@@ -1726,13 +1730,16 @@ submission failure transitions the persisted job to `FAILED`.
   "lastSuccessfulSyncAt": "2026-08-24T10:00:00Z",
   "lastSyncError": null,
   "credentialsRemembered": true,
-  "loginRemembered": true
+  "loginRemembered": true,
+  "reconnectUnanswered": false
 }
 ```
 
 `syncStatus` is one of `IDLE`, `QUEUED`, `RUNNING`, `SUCCESS`, or `FAILED`.
 Only `FAILED` carries a non-null `lastSyncError`. `credentialsRemembered`: a password is stored,
 so `reconnect` works. `loginRemembered`: the login is, even without its password.
+`reconnectUnanswered`: the last attempt with the stored password ended without an answer, so ask the
+member before another one. It stays false while that attempt is under way.
 
 ---
 

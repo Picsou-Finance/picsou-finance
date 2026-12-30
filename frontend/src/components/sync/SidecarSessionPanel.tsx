@@ -193,9 +193,12 @@ export function SidecarSessionPanel({
   const [webviewRemoteView, setWebviewRemoteView] = useState(false)
   const [lostConfirmationAt, setLostConfirmationAt] = useState<number | null>(null)
   const [confirmingDisconnect, setConfirmingDisconnect] = useState(false)
+  // The status is being read again before a reconnection that starts by itself.
+  const [checking, setChecking] = useState(false)
   const webviewSubmitting = useRef(false)
   const notifyConnectedOnSuccess = useRef(false)
   const signInStarted = useRef(false)
+  const mounted = useRef(false)
   const sessionBefore = useRef<SidecarSessionStatus | undefined>(undefined)
 
   const fields = panelFields[provider]
@@ -326,11 +329,17 @@ export function SidecarSessionPanel({
   const loginRemembered = rememberCredentials && status.data?.loginRemembered === true
   const remember = rememberChoice ?? loginRemembered
   // One request at a time: a second login would make the bank send a second code.
-  const requesting = initiate.isPending || reconnect.isPending || logout.isPending
-  const credentialsKnown = canReconnect && loginRemembered
+  const requesting = checking || initiate.isPending || reconnect.isPending || logout.isPending
+  // The password was just forgotten: the status last read does not say so yet.
+  const credentialsKnown = canReconnect && loginRemembered && visibleErrorCode !== "PASSWORD_FORGOTTEN"
   const oneClick = credentialsKnown && typingCredentials !== true
   // Not over a session still open, which this would end too: there it is "Disconnect".
   const canForget = loginRemembered && status.data?.isActive === false
+  // Said again after a reload, and before the failed import that led here.
+  const unanswered = !error && !statusError && !connected && !requesting && authState === "IDLE"
+    && credentialsKnown && status.data?.reconnectUnanswered === true
+  const shownError = unanswered ? messageForCode("RECONNECT_UNANSWERED") : visibleError
+  const shownErrorCode = unanswered ? "RECONNECT_UNANSWERED" : visibleErrorCode
   const syncStatus = status.data?.syncStatus ?? "IDLE"
   const isSyncing = syncStatus === "QUEUED" || syncStatus === "RUNNING"
   const requestingSync = sync.isPending || isSyncing
@@ -468,6 +477,22 @@ export function SidecarSessionPanel({
     return () => clearInterval(timer)
   }, [lostConfirmationAt, onConnected, refetchStatus, setError, signedIn, t, translationPrefix])
 
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
+
+  // Read afresh: the panel may have been closed during an attempt. One left without an answer is
+  // said first, and the next takes a click of its own.
+  const reconnectOnceChecked = async () => {
+    setChecking(true)
+    const { data, isSuccess } = await refetchStatus()
+    // Closed meanwhile: Fortuneo would send a code that no screen asks for.
+    if (!mounted.current) return
+    setChecking(false)
+    if (isSuccess && data.credentialsRemembered === true && data.reconnectUnanswered !== true) startReconnect()
+  }
+
   // Opened from the Sync all dialog, "Reconnect" was the click that asked for the login: whatever
   // needs nothing typed here (stored credentials, the provider's own window) starts at once.
   useEffect(() => {
@@ -476,8 +501,9 @@ export function SidecarSessionPanel({
     if (connected || authState !== "IDLE") return
     // After this effect, not within it: opening the window sets state of its own.
     if (webviewSupported) queueMicrotask(() => void startWebviewLogin())
-    else if (canReconnect) startReconnect()
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the two starters are fresh closures every render; the ref makes this run once
+    else if (canReconnect && !rememberCredentials) startReconnect()
+    else if (canReconnect) queueMicrotask(() => void reconnectOnceChecked())
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the starters are fresh closures every render; the ref makes this run once
   }, [signIn.requested, status.isLoading, connected, canReconnect, authState, webviewSupported])
 
   useEffect(() => {
@@ -525,11 +551,11 @@ export function SidecarSessionPanel({
         )}
       </ConnectorStatus>
 
-      {visibleError && (
+      {shownError && (
         <ConnectorErrorCard
-          message={visibleError}
-          code={visibleErrorCode}
-          connectorId={canReportError ? SIDECAR_PROVIDER_TO_CONNECTOR_ID[provider] : undefined}
+          message={shownError}
+          code={shownErrorCode}
+          connectorId={canReportError && !unanswered ? SIDECAR_PROVIDER_TO_CONNECTOR_ID[provider] : undefined}
           onRetry={(error && !ASKS_FOR_THE_PASSWORD.has(visibleErrorCode ?? "")) || statusError ? () => {
             setError(null)
             resetAuth()
@@ -647,7 +673,7 @@ export function SidecarSessionPanel({
           busy={reconnect.isPending}
           disabled={requesting}
           // After a silence the password may have changed: typing it is then as likely a way on.
-          unanswered={visibleErrorCode === "RECONNECT_UNANSWERED"}
+          unanswered={shownErrorCode === "RECONNECT_UNANSWERED"}
           returning={typingCredentials === false}
           onReconnect={() => {
             setError(null)

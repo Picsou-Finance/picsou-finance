@@ -173,7 +173,8 @@ member who does not tick the box has nothing kept.
    header counts, so an older sidecar image errs on the safe side.
 4. **Forgetting the password keeps the login**, which did sign in once: the member only types the new
    password. "Forget my credentials", disconnecting, and a sign-in with the box unticked delete both.
-5. **The status holds two booleans** (`credentialsRemembered`, `loginRemembered`), never a value.
+5. **The status holds three booleans** (`credentialsRemembered`, `loginRemembered`,
+   `reconnectUnanswered`), never a value. The last one keeps the second attempt to a click of its own.
 
 Alternatives: remembering the login only, as Caisse d'Epargne does, stores no password but leaves it
 to type every time. Forgetting the password after the first silence protects the account a little

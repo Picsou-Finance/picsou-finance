@@ -1987,6 +1987,7 @@ const demoFortuneoStatus = {
   lastSyncError: null,
   credentialsRemembered: false,
   loginRemembered: false,
+  reconnectUnanswered: false,
 }
 handlers.set(key('GET', '/fortuneo/status'), () => demoFortuneoStatus)
 handlers.set(key('POST', '/fortuneo/auth/initiate'), () => ({
