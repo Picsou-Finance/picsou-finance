@@ -47,7 +47,6 @@ describe('monthOutlook', () => {
     expect(outlook.leftAtEnd).toBe(900)
   })
 
-
   it('deducts only the remaining part of a partially counted settlement', () => {
     const settlement = {
       ...due('2026-12-31', -100, 'Deferred card settlement'),
