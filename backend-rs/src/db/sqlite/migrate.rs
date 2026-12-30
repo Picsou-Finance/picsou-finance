@@ -76,6 +76,9 @@ const V30_PRICE_SPLIT: &str = include_str!("migrations/V30__price_split.sql");
 
 const V31_SG_SIDECAR_SESSION: &str = include_str!("migrations/V31__sg_sidecar_session.sql");
 
+const V32_CARD_SETTLEMENT_DUE_DATE: &str =
+    include_str!("migrations/V32__card_settlement_due_date.sql");
+
 /// Metadata table tracking applied SQLite schema migrations.
 pub const HISTORY_TABLE: &str = "picsou_sqlite_migrations";
 
@@ -357,6 +360,13 @@ pub fn migrations() -> Vec<SqliteMigration> {
             sql: V31_SG_SIDECAR_SESSION,
             checksum: sha256_checksum(V31_SG_SIDECAR_SESSION),
             mode: MigrationMode::TableRebuild,
+        },
+        SqliteMigration {
+            version: "32",
+            description: "card settlement due date",
+            sql: V32_CARD_SETTLEMENT_DUE_DATE,
+            checksum: sha256_checksum(V32_CARD_SETTLEMENT_DUE_DATE),
+            mode: MigrationMode::Transactional,
         },
     ]
 }
