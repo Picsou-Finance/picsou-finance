@@ -16,7 +16,7 @@ use crate::ledger::instrument::TickerResult;
 use crate::ledger::valuation::ValuationBatch;
 
 /// GoalService.toProgressResponse over the member's goals (track T4), as the dashboard lists
-/// them: every goal but RECURRING_INVESTMENT, oldest first, in GoalProgressResponse's JSON.
+/// them: every goal, oldest first, in GoalProgressResponse's JSON.
 #[async_trait]
 pub trait DashboardGoals: Send + Sync {
     async fn summaries(

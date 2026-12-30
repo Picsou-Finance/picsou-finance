@@ -93,8 +93,8 @@ function pyramid(): WealthPyramid {
     totalAssetsEur: 987654,
     allocatableEur: 987654,
     safetyNet: {
-      valueEur: 123456, dailyCashEur: 0, targetEur: 555444,
-      coverage: 1, excessEur: 0, known: true, score: 80,
+      valueEur: 678900, dailyCashEur: 222333, targetEur: 555444,
+      coverage: 1.2222, excessEur: 123456, known: true, score: 80,
     },
     tiers: [
       { tier: 'EQUITY', valueEur: 987654, actualPercent: 50, targetPercent: 50, targetEur: 987654, gapPercent: 0, accounts: [] },
@@ -173,9 +173,9 @@ describe('no amount survives privacy mode', () => {
     expectNoAmountsAfterToggle(<HoldingsTable holdings={[holding({ pnlEur: 123456, currentValueEur: 987654 })]} />)
   })
 
-  it('wealth pyramid, including the amount interpolated into an alert sentence', () => {
-    // The alert reads "{{value}} beyond your target", so the amount has no element of its own to
-    // intercept — it has to be masked before it reaches t().
+  it('wealth pyramid, including the amounts interpolated into the cushion sentence', () => {
+    // It reads "{{value}} above the {{target}} target", so neither amount has an element of its own
+    // to intercept: both have to be masked before they reach t().
     expectNoAmountsAfterToggle(<PyramidSection pyramid={pyramid()} />)
   })
 

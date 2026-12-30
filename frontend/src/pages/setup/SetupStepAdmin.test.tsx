@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SetupSsoInfo, SetupStatus } from '@/features/setup/api'
@@ -44,8 +44,8 @@ const { SETUP_STATUS_KEY } = await import('@/features/setup/hooks')
 
 const SSO_ADMIN: SetupSsoInfo = { enabled: true, providerName: 'Zitadel', adminBootstrap: true }
 
-function renderStep(sso: SetupSsoInfo | undefined, entry = '/setup/admin') {
-  const status: SetupStatus = { state: 'PENDING_ADMIN', needsSetup: true, integrations: {}, ...(sso ? { sso } : {}) }
+function renderStep(sso: SetupSsoInfo | undefined, entry = '/setup/admin', extra: Partial<SetupStatus> = {}) {
+  const status: SetupStatus = { state: 'PENDING_ADMIN', needsSetup: true, integrations: {}, ...(sso ? { sso } : {}), ...extra }
   setup.getStatus.mockResolvedValue(status)
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   // SetupOnly loads the status before any wizard step renders.
@@ -144,6 +144,43 @@ describe('SetupStepAdmin', () => {
 
     expect(blue).toBeChecked()
     expect(screen.getAllByRole('radio')).toHaveLength(6)
+  })
+
+  it.each([
+    ['shared', { reportsAvailable: true }, en.telemetry.consent.share, { shareReports: true }],
+    ['declined', { reportsAvailable: true }, en.telemetry.consent.decline, { shareReports: false }],
+    ['absent without a collector', {}, null, {}],
+  ])('sends the anonymous reports answer with the account: %s', async (_, extra, answer, sent) => {
+    setup.submitAdmin.mockResolvedValue({ username: 'alice', displayName: 'alice' })
+    renderStep(undefined, '/setup/admin', extra)
+    fireEvent.change(screen.getByLabelText(en.setup.admin.username), { target: { value: 'alice' } })
+    fireEvent.change(screen.getByLabelText(en.setup.admin.password), { target: { value: 'correct-horse-1' } })
+
+    const question = screen.queryByRole('radiogroup', { name: en.telemetry.choice.title })
+    expect(question !== null).toBe(answer !== null)
+    if (answer) fireEvent.click(screen.getByRole('radio', { name: answer }))
+    fireEvent.click(screen.getByRole('button', { name: en.setup.admin.cta }))
+
+    await waitFor(() => expect(setup.submitAdmin).toHaveBeenCalledTimes(1))
+    const { username, password, displayName, avatarColor, ...rest } = setup.submitAdmin.mock.calls[0][0]
+    expect({ username, password, displayName }).toEqual({ username: 'alice', password: 'correct-horse-1', displayName: 'alice' })
+    expect(avatarColor).toMatch(/^#/)
+    expect(rest).toEqual(sent)
+  })
+
+  it('chooses no answer about anonymous reports in advance, and creates no account without one', async () => {
+    renderStep(undefined, '/setup/admin', { reportsAvailable: true })
+    fireEvent.change(screen.getByLabelText(en.setup.admin.username), { target: { value: 'alice' } })
+    fireEvent.change(screen.getByLabelText(en.setup.admin.password), { target: { value: 'correct-horse-1' } })
+    const share = screen.getByRole('radio', { name: en.telemetry.consent.share })
+    expect(share).not.toBeChecked()
+    expect(screen.getByRole('radio', { name: en.telemetry.consent.decline })).not.toBeChecked()
+
+    fireEvent.click(screen.getByRole('button', { name: en.setup.admin.cta }))
+
+    expect(screen.getByText(en.telemetry.choice.required)).toBeInTheDocument()
+    await waitFor(() => expect(share).toHaveFocus())
+    expect(setup.submitAdmin).not.toHaveBeenCalled()
   })
 
   it('translates the SSO_ADMIN_REQUIRED refusal of a password admin', async () => {

@@ -4,7 +4,9 @@ import { toast } from 'sonner'
 import { Link } from '@astryxdesign/core/Link'
 import { Text } from '@astryxdesign/core/Text'
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog'
-import { ConnectorField, ConnectorNote, ConnectorSessionActions, ConnectorStatus, ConnectorSubmit } from './ConnectorControls'
+import {
+  ConnectorField, ConnectorNote, ConnectorSessionActions, ConnectorSignInCancel, ConnectorStatus, ConnectorSubmit,
+} from './ConnectorControls'
 import { ConnectorErrorCard } from './ConnectorDiagnostic'
 import {
   useWiseStatus,
@@ -12,6 +14,7 @@ import {
   useSyncWise,
   useDisconnectWise,
 } from '@/features/sync/hooks'
+import { useSignInAgain } from '@/features/sync/sign-in-again'
 import { extractErrorMessage, getErrorCode } from '@/lib/errors'
 import { formatDateTime } from '@/lib/utils'
 
@@ -42,6 +45,7 @@ export function WisePanel({ onConnected }: WisePanelProps = {}) {
   const isConnected = status?.connected ?? false
   const tokenRefused = status?.status === STATUS_REAUTH_REQUIRED
   const lastSyncFailed = status?.status === STATUS_ERROR
+  const signIn = useSignInAgain(isConnected)
 
   const connectMutation = useConnectWise()
   const syncMutation = useSyncWise()
@@ -60,6 +64,7 @@ export function WisePanel({ onConnected }: WisePanelProps = {}) {
       const jars = await connectMutation.mutateAsync(token.trim())
       setToken('')
       toast.success(t('sync.wise.syncedToast', { count: jars.length }))
+      signIn.done()
       onConnected?.()
     } catch (err: unknown) {
       setError(errorMessage(err, 'sync.wise.errors.connectFailed'))
@@ -82,7 +87,7 @@ export function WisePanel({ onConnected }: WisePanelProps = {}) {
       />
       <ConnectorSubmit
         busy={connectMutation.isPending}
-        label={t(tokenRefused ? 'sync.wise.replaceToken' : 'sync.wise.connect')}
+        label={t(isConnected ? 'sync.wise.replaceToken' : 'sync.wise.connect')}
       />
     </form>
   )
@@ -109,9 +114,13 @@ export function WisePanel({ onConnected }: WisePanelProps = {}) {
 
       {error && <ConnectorErrorCard message={error} />}
 
-      {(!isConnected || tokenRefused) && tokenForm}
+      {(!signIn.connected || tokenRefused) && tokenForm}
 
-      {isConnected && (
+      {signIn.cancel && !tokenRefused && !connectMutation.isPending && (
+        <ConnectorSignInCancel onCancel={() => { setError(null); signIn.close() }} />
+      )}
+
+      {signIn.connected && (
         // A refused token keeps its connection: replacing it is the form's job, removing it this one.
         <ConnectorSessionActions
           translationPrefix="sync.wise"
@@ -125,6 +134,7 @@ export function WisePanel({ onConnected }: WisePanelProps = {}) {
             },
             onError: (err: unknown) => setError(errorMessage(err, 'sync.wise.errors.syncFailed')),
           })}
+          onSignInAgain={!tokenRefused && (error || lastSyncFailed) ? () => { setError(null); signIn.start() } : undefined}
           onDisconnect={() => setShowDisconnectConfirm(true)}
         />
       )}

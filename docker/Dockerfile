@@ -67,6 +67,9 @@ RUN mkdir -p src tests/integration \
 # The migrations (backend-rs/migrations) are embedded in the binary (include_dir!).
 # Only the binary stays in the layer: a build that exports its cache uploads it each time.
 COPY backend-rs/ .
+# The project's report collector, for official images only: a repository variable, empty anywhere
+# else (docs/features/telemetry.md). A DSN is a public address, not a secret.
+ARG PICSOU_TELEMETRY_DSN=
 # hadolint ignore=SC1091
 RUN . /cross.env \
     && cargo build --release --locked --bin picsou \

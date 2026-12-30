@@ -1,4 +1,5 @@
-import { renderHook } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { renderHook, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useAppStore } from '@/stores/app-store'
 import type { MemberProfile } from '@/types/api'
@@ -16,7 +17,10 @@ vi.mock('@/features/profile/hooks', () => ({
   useMemberProfile: () => ({ data: profile }),
 }))
 
-const { useProjectionDateLabel } = await import('./hooks')
+const projection = vi.fn()
+vi.mock('./api', () => ({ analysisApi: { projection: (years: number) => projection(years) } }))
+
+const { useProjection, useProjectionDateLabel } = await import('./hooks')
 
 /**
  * Unmounts before returning: the hook subscribes to the app store, and leaving an instance
@@ -33,6 +37,27 @@ function label(date: string) {
 beforeEach(() => {
   profile = undefined
   useAppStore.setState({ dateFormat: 'locale' })
+})
+
+describe('useProjection', () => {
+  // The horizon switch is inside what it reloads: emptied, the tab scrolled back to its top and the
+  // switch left the finger that had just pressed it.
+  it('keeps the previous horizon on screen while the next one loads', async () => {
+    projection.mockImplementation((years: number) =>
+      years === 20 ? Promise.resolve({ years: 20 }) : new Promise(() => {}),
+    )
+    const client = new QueryClient()
+    const { result, rerender, unmount } = renderHook(({ years }) => useProjection(years), {
+      initialProps: { years: 20 },
+      wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+    })
+    await waitFor(() => expect(result.current.data).toEqual({ years: 20 }))
+
+    rerender({ years: 30 })
+    expect(projection).toHaveBeenLastCalledWith(30)
+    expect(result.current.data).toEqual({ years: 20 })
+    unmount()
+  })
 })
 
 describe('useProjectionDateLabel', () => {

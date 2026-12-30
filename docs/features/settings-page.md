@@ -40,6 +40,10 @@ administrator (the lock is set there) or advanced mode is on.
 instance's settings), then redirects `?tab=members|integrations|ai|system` to the section each tab
 became (`system` is now Diagnostics), keeping the state that carries where Back returns to.
 
+The anonymous reports card ([telemetry.md](./telemetry.md)) is in Space and system, for
+administrators: the desktop app shows Diagnostics in advanced mode only, and stopping the reports
+must not depend on it.
+
 Sections:
 
 - **Appearance** (`AppearanceSection.tsx`): theme, language and date format, each an Astryx

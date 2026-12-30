@@ -12,6 +12,7 @@ import { useSetupFlowStore } from '@/stores/setup-flow-store'
 import { stashSetupCredentials } from '@/stores/setup-credentials'
 import { FieldToggle, PasswordField } from '@/components/shared/AuthFields'
 import { SetupAdminSso } from './SetupAdminSso'
+import { ReportsChoice } from './components/ReportsChoice'
 import { SetupHeader } from './components/SetupHeader'
 
 /**
@@ -57,12 +58,12 @@ export function SetupStepAdmin() {
     <div className="mx-auto flex w-full max-w-md flex-col gap-8">
       <SetupHeader title={t('setup.admin.title')}>{t('setup.admin.subtitle')}</SetupHeader>
       {ssoError && <Banner role="alert" status="error" title={ssoErrorMessage(t, ssoError)} />}
-      {sso?.adminBootstrap ? <SetupAdminSso sso={sso} /> : <AdminPasswordForm />}
+      {sso?.adminBootstrap ? <SetupAdminSso sso={sso} /> : <AdminPasswordForm reportsAvailable={Boolean(status?.reportsAvailable)} />}
     </div>
   )
 }
 
-function AdminPasswordForm() {
+function AdminPasswordForm({ reportsAvailable }: { reportsAvailable: boolean }) {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const setAdminDisplayName = useSetupFlowStore((s) => s.setAdminDisplayName)
@@ -75,6 +76,8 @@ function AdminPasswordForm() {
   const [avatarColor, setAvatarColor] = useState(
     () => AVATAR_SWATCHES[Math.floor(Math.random() * AVATAR_SWATCHES.length)].hex,
   )
+  // No answer until the person gives one.
+  const [shareReports, setShareReports] = useState<boolean | null>(null)
   const [showPassword, setShowPassword] = useState(false)
   // Set by a press of Create: each field then says under itself what keeps it from being sent.
   const [submitted, setSubmitted] = useState(false)
@@ -85,22 +88,30 @@ function AdminPasswordForm() {
     const issue = parsed.error.issues.find((i) => i.path[0] === field)
     return issue ? t(issue.message) : undefined
   }
+  const reportsUnanswered = reportsAvailable && shareReports === null
   const score = scorePassword(password)
 
   // `mutate`, not `mutateAsync`: a refusal shows through `submitAdmin.error`.
   const onSubmit = (e: React.FormEvent) => {
     e.preventDefault()
     setSubmitted(true)
-    if (!parsed.success) {
+    if (!parsed.success || reportsUnanswered) {
       // The focus goes to the first field that says what is wrong, once it has rendered.
       const form = e.currentTarget as HTMLFormElement
-      requestAnimationFrame(() => form.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus())
+      requestAnimationFrame(() => form.querySelector<HTMLElement>('[aria-invalid="true"], [data-invalid="true"] input')?.focus())
       return
     }
     if (submitAdmin.isPending) return
     const name = parsed.data.displayName?.trim() || parsed.data.username
     submitAdmin.mutate(
-      { username: parsed.data.username, password: parsed.data.password, displayName: name, avatarColor },
+      {
+        username: parsed.data.username,
+        password: parsed.data.password,
+        displayName: name,
+        avatarColor,
+        // Only an answer to a question that was on screen.
+        ...(reportsAvailable && shareReports !== null ? { shareReports } : {}),
+      },
       {
         onSuccess: () => {
           setAdminDisplayName(name)
@@ -191,6 +202,15 @@ function AdminPasswordForm() {
           })}
         </div>
       </fieldset>
+
+      {reportsAvailable && (
+        <ReportsChoice
+          value={shareReports}
+          onChange={setShareReports}
+          error={submitted && reportsUnanswered ? t('telemetry.choice.required') : undefined}
+          desktop={false}
+        />
+      )}
 
       {submitAdmin.error && (
         <Banner role="alert" status="error" title={formatSsoApiError(submitAdmin.error, t, 'setup.admin.submitError')} />

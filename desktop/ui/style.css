@@ -1,4 +1,6 @@
-/* DESIGN.md: Vault Light canvas, Ledger Ink, Quiet Slate, Emerald on the one control. */
+/* DESIGN.md: Vault Light canvas, Ledger Ink, Quiet Slate, Emerald on the one control; in dark, the
+   app's own grey canvas, so that nothing changes colour when the app replaces this page. The shell
+   sets the scheme to the theme chosen in Settings. */
 :root {
   --canvas: oklch(1 0 0);
   --ink: oklch(0.145 0 0);
@@ -10,11 +12,11 @@
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --canvas: oklch(0.145 0 0);
-    --ink: oklch(0.985 0 0);
-    --slate: oklch(0.708 0 0);
+    --canvas: oklch(0.22 0 0);
+    --ink: oklch(0.93 0 0);
+    --slate: oklch(0.72 0 0);
     --ring: oklch(1 0 0 / 10%);
-    --track: oklch(0.269 0 0);
+    --track: oklch(0.32 0 0);
     --primary: oklch(0.75 0.13 166);
     --primary-ink: oklch(0.256 0.046 168.5);
   }

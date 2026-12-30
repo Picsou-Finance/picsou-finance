@@ -178,4 +178,5 @@
 178	182	account cash history	SQL	V182__account_cash_history.sql	-1836935993	t
 179	183	price split	SQL	V183__price_split.sql	-1899356211	t
 180	184	sg sidecar session	SQL	V184__sg_sidecar_session.sql	93463708	t
-181	185	card settlement due date	SQL	V185__card_settlement_due_date.sql	1077712339	t
+181	185	recurring due margin	SQL	V185__recurring_due_margin.sql	-1123141400	t
+182	186	card settlement due date	SQL	V186__card_settlement_due_date.sql	1077712339	t

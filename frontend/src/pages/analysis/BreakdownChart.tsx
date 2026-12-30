@@ -18,7 +18,8 @@ export interface ChartItem {
   index: number
 }
 
-const CHART_CONFIG = { value: { label: 'Part' } } satisfies ChartConfig
+// The slices carry their own colours and names, so the container has none to give.
+const CHART_CONFIG = {} satisfies ChartConfig
 
 export function BreakdownDonut({
   items,
@@ -32,7 +33,7 @@ export function BreakdownDonut({
   const data = items.map((i) => ({ ...i, value: i.percent }))
 
   return (
-    <ChartContainer config={CHART_CONFIG} className="mx-auto aspect-auto h-[220px] w-full">
+    <ChartContainer config={CHART_CONFIG} className="aspect-auto h-[220px] w-full">
       <PieChart>
         <Pie
           data={data}
@@ -40,10 +41,13 @@ export function BreakdownDonut({
           nameKey="label"
           cx="50%"
           cy="50%"
-          // Former 56px and 88px as a share of the 105px circle that fits the 220px box, so
-          // a narrow container shrinks the ring instead of cutting it.
-          innerRadius="53%"
-          outerRadius="84%"
+          // Shares of the circle that fits the box, so a narrow one shrinks the ring instead of
+          // cutting it.
+          innerRadius="60%"
+          outerRadius="96%"
+          // From noon, clockwise: the largest slice opens the ring where the eye enters it.
+          startAngle={90}
+          endAngle={-270}
           paddingAngle={2}
           strokeWidth={0}
           isAnimationActive={false}
@@ -88,7 +92,7 @@ const TREEMAP_HEIGHT = 220
  * padding around it: a name is printed whole, on two lines at most, or not at all, never cut to
  * « Consommati… ». The legend under the tiles names every one.
  */
-const LABEL_CHAR_PX = 6.8
+const LABEL_CHAR_PX = 7.6
 const LABEL_LINE_PX = 16
 const LABEL_PADDING_PX = 16
 const LABEL_MAX_LINES = 2
@@ -153,6 +157,7 @@ export function BreakdownTreemap({
         const px = { w: (w / 100) * width, h: (h / 100) * TREEMAP_HEIGHT }
         const lines = labelLines(item.label, px.w)
         const nameFits = lines != null && lines <= LABEL_MAX_LINES && px.h >= LABEL_PADDING_PX + lines * LABEL_LINE_PX
+        const dimmed = selected !== null && selected !== item.key
         const shareFits = nameFits && px.h >= LABEL_PADDING_PX + (lines + 1) * LABEL_LINE_PX
         return (
           <button
@@ -164,7 +169,7 @@ export function BreakdownTreemap({
             // Named for a screen reader whatever the tile has room to print.
             aria-label={`${item.label} ${formatPercent(item.percent)}`}
             className={cn(
-              'absolute overflow-hidden text-left transition-opacity',
+              'absolute overflow-hidden text-left transition-colors',
               item.key !== null && 'cursor-pointer',
             )}
             style={{
@@ -172,19 +177,21 @@ export function BreakdownTreemap({
               top: `${y}%`,
               width: `${w}%`,
               height: `${h}%`,
-              backgroundColor: item.color,
-              opacity: selected === null || selected === item.key ? 1 : 0.35,
+              // Dimmed by mixing the colour into the card, not by fading the whole tile: its name
+              // would fade with it, white on a pale green.
+              backgroundColor: dimmed ? `color-mix(in oklab, ${item.color} 35%, var(--card))` : item.color,
               // The card's colour between tiles, so each reads apart in both themes.
               boxShadow: 'inset 0 0 0 1px var(--card)',
             }}
           >
             {nameFits && (
               // The ink follows the tile's step of the ramp: white on the deep greens, Forest on the
-              // pale ones and on the grey remainder, each at 4.5:1 or more.
+              // pale ones, the text colour on a dimmed tile and on the grey remainder, each at 4.5:1
+              // or more.
               <span
                 aria-hidden="true"
                 className="pointer-events-none absolute inset-x-2 top-1.5 text-xs/4 font-medium"
-                style={{ color: item.key === null || item.key === 'other' ? 'var(--color-foreground)' : sliceInk(item.index) }}
+                style={{ color: dimmed || item.key === null || item.key === 'other' ? 'var(--foreground)' : sliceInk(item.index) }}
               >
                 {item.label}
                 {shareFits && (

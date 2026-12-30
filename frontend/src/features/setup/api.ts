@@ -36,12 +36,15 @@ export interface SetupStatus {
   /** The account the desktop password lock opens. Only the app's own window receives it. */
   desktopUsername?: string
   legacyPostgresDetected?: boolean
+  /** Before setup only: anonymous reports have a collector, so the first screen offers them. */
+  reportsAvailable?: boolean
   /** Absent when there is nothing to say about an archive import. */
   archiveImport?: ArchiveImportStatus
 }
 
 export interface DesktopQuickStartRequest {
   displayName?: string
+  shareReports?: boolean
 }
 
 export interface DesktopQuickStartResponse {
@@ -56,6 +59,7 @@ export interface SetupAdminRequest {
   password: string
   displayName?: string
   avatarColor?: string
+  shareReports?: boolean
 }
 
 export interface SetupAdminResponse {

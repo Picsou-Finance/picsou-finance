@@ -146,6 +146,48 @@ async fn the_ios_app_signs_in_with_pkce_and_calls_the_api() {
     assert_eq!(apps[0]["issuedAt"], "2026-01-15T10:00:00Z");
 }
 
+/// A copied access token must not renew itself through the app sign-in, out of reach of a
+/// device revocation.
+#[tokio::test]
+async fn an_app_token_cannot_authorize_the_next_one() {
+    let app = TestApp::with_admin().await;
+    let admin = app.login_admin().await;
+    let granted = authorize(&admin, "picsou-ios", "picsou://callback", "read").await;
+    let params = query(&location(&granted));
+    let issued = exchange(&app, &params["code"], "picsou-ios", "picsou://callback").await;
+    assert_eq!(issued.status, StatusCode::OK, "{}", issued.text());
+
+    let copy = app.client();
+    copy.set_cookie(
+        "access_token",
+        issued.json()["access_token"].as_str().unwrap(),
+    );
+    let refused = authorize(&copy, "picsou-ios", "picsou://callback", "read").await;
+    assert_eq!(refused.status, StatusCode::FOUND);
+    assert!(
+        location(&refused).starts_with(&format!("{}/login?redirect=", app.base_url)),
+        "{}",
+        location(&refused)
+    );
+
+    // Nor may it approve a consent that a web session left pending.
+    let client_id = register(&app, "accounts:read").await;
+    let parked = authorize(&admin, &client_id, MCP_REDIRECT, "accounts:read").await;
+    let approved = copy
+        .post("/oauth2/authorize")
+        .body(
+            "application/x-www-form-urlencoded",
+            form(&[
+                ("client_id", &client_id),
+                ("state", &query(&location(&parked))["state"]),
+                ("scope", "accounts:read"),
+            ]),
+        )
+        .send()
+        .await;
+    assert_eq!(approved.status, StatusCode::UNAUTHORIZED);
+}
+
 #[tokio::test]
 async fn a_code_redeemed_twice_at_the_same_instant_yields_one_token() {
     let app = TestApp::with_admin().await;

@@ -2,10 +2,10 @@ import '@testing-library/jest-dom/vitest'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { dashboardApi } from '@/features/dashboard/api'
 import { createQueryClient } from '@/lib/query-client'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { DashboardData, GoalProgress } from '@/types/api'
+import type { Account, DashboardData, GoalProgress } from '@/types/api'
 import { makeMoneyFormatter } from '@/lib/money'
 import { localeFromLanguage } from '@/lib/utils'
 import { escapeRegExp } from '@/test/escape-regexp'
@@ -127,6 +127,23 @@ function goal(overrides: Partial<GoalProgress>): GoalProgress {
     allocations: [],
     ...overrides,
   }
+}
+
+/** A scheduled investment, as the backend sends one: no target, and a placeholder verdict. */
+function plan(overrides: Partial<GoalProgress>): GoalProgress {
+  return goal({
+    type: 'RECURRING_INVESTMENT',
+    accounts: [{ id: 5, name: 'Sample fund' } as Account],
+    targetAmount: null,
+    deadline: null,
+    percentComplete: null,
+    monthlyNeeded: null,
+    avgMonthlyContribution: null,
+    surplus: null,
+    monthsLeft: 0,
+    monthlyAmount: 200,
+    ...overrides,
+  })
 }
 
 function serve(data: DashboardData) {
@@ -372,11 +389,69 @@ describe('DashboardPage goals card', () => {
     renderDashboard()
 
     // Anchored on the name: the to-do also links the goal that falls behind.
-    expect(screen.getByRole('link', { name: /^On pace/ })).toHaveTextContent('dashboard.goalsCard.onTrack')
-    expect(screen.getByRole('link', { name: /^Falling behind/ })).toHaveTextContent('dashboard.goalsCard.late')
+    expect(screen.getByRole('link', { name: /^On pace/ })).toHaveTextContent('goals.card.state.onTrack')
+    expect(screen.getByRole('link', { name: /^Falling behind/ })).toHaveTextContent('goals.card.state.late')
     const open = screen.getByRole('link', { name: /^Open-ended/ })
-    expect(open).not.toHaveTextContent('dashboard.goalsCard.onTrack')
-    expect(open).not.toHaveTextContent('dashboard.goalsCard.late')
+    expect(open).not.toHaveTextContent('goals.card.state')
+  })
+
+  // The backend's `isOnTrack` is true for both: nothing is left to save, or no past month missed
+  // its objective. The Goals page says "Reached" and "Behind"; the home page has to agree.
+  it('says a goal is reached, or late once its deadline is gone', () => {
+    serve({
+      ...EMPTY,
+      goalSummaries: [
+        goal({ id: 1, name: 'Bought', currentTotal: 10000, percentComplete: 100 }),
+        goal({ id: 2, name: 'Expired', deadline: '2026-11-30' }),
+      ],
+    })
+    renderDashboard()
+
+    expect(screen.getByRole('link', { name: /^Bought/ })).toHaveTextContent('goals.card.state.reached')
+    expect(screen.getByRole('link', { name: /^Expired/ })).toHaveTextContent('goals.card.state.late')
+  })
+
+  it('shows a scheduled investment with its monthly amount and its account, without a bar', () => {
+    serve({ ...EMPTY, goalSummaries: [plan({ id: 7, name: 'Monthly fund' })] })
+    renderDashboard()
+
+    const row = screen.getByRole('link', { name: /^Monthly fund/ })
+    expect(row).toHaveAttribute('href', '/goals/7')
+    expect(row).toHaveTextContent(amount(eur(200, 0)))
+    expect(row).toHaveTextContent('goals.card.perMonth')
+    expect(row).toHaveTextContent(amount(`goals.card.onAccount Sample fund ${eur(3000, 0)}`))
+    expect(within(row).queryByRole('progressbar')).not.toBeInTheDocument()
+    expect(screen.queryByText('dashboard.noGoals')).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'dashboard.goalsCard.all' })).toHaveAttribute('href', '/goals')
+  })
+
+  it('dates a scheduled investment that has not started or is over', () => {
+    serve({
+      ...EMPTY,
+      goalSummaries: [
+        plan({ id: 7, name: 'Finished', endDate: '2026-11-30' }),
+        plan({ id: 8, name: 'Next year', startDate: '2027-01-01' }),
+      ],
+    })
+    renderDashboard()
+
+    expect(screen.getByRole('link', { name: /^Finished/ })).toHaveTextContent('goals.endedOn')
+    expect(screen.getByRole('link', { name: /^Next year/ })).toHaveTextContent('goals.startsOn')
+  })
+
+  it('lists the savings goals, then the running investments, the ended ones last', () => {
+    serve({
+      ...EMPTY,
+      goalSummaries: [
+        plan({ id: 1, name: 'Goal over', endDate: '2026-11-30' }),
+        plan({ id: 2, name: 'Goal monthly' }),
+        goal({ id: 3, name: 'Goal target' }),
+      ],
+    })
+    renderDashboard()
+
+    expect(screen.getAllByRole('link', { name: /^Goal / }).map(l => l.getAttribute('href')))
+      .toEqual(['/goals/3', '/goals/2', '/goals/1'])
   })
 
   it('shows the three goals closest to done and counts the others in its link', () => {

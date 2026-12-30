@@ -4,27 +4,28 @@
 
 ## Context
 
-Picsou deploys with Docker Compose using either `docker/docker-compose.yml` (PostgreSQL 16, optional Caddy TLS, and up to 17 opt-in authentication sidecars, five of which serve only with `APP_NATIVE_SIDECARS=false`) or `docker/compose.sqlite.yml` (embedded SQLite, single container by default, plus the 11 opt-in browser-based sidecars). Both stacks share the same sidecar images and profiles:
-- **`picsou:latest`** — main app: frontend + backend in one process (the Rust backend serves the SPA), no Python, no nginx. Published to GHCR as `ghcr.io/cloeille/picsou-finance`.
-- **`docker-tr-auth`** — Trade Republic auth sidecar: headless Chromium + Python/uvicorn. Published to GHCR as `ghcr.io/cloeille/picsou-finance/tr-auth`.
-- **`bourse-direct-auth`** — isolated Bourse Direct login/2FA sidecar, published to GHCR as `ghcr.io/cloeille/picsou-finance/bourse-direct-auth` and reachable only on the Compose network.
-- **`amundi-auth`** — Amundi login/2FA sidecar, published to GHCR as `ghcr.io/cloeille/picsou-finance/amundi-auth`.
-- **`bourso-auth`** — BoursoBank login/2FA sidecar, published to GHCR as `ghcr.io/cloeille/picsou-finance/bourso-auth`.
-- **`caisse-epargne-auth`** — Caisse d'Epargne browser-assisted login (keypad + Sécur'Pass) and session-replay read sidecar, published to GHCR as `ghcr.io/cloeille/picsou-finance/caisse-epargne-auth`.
-- **`banque-populaire-auth`** — Banque Populaire sidecar on the same shared BPCE code (region + keypad + Sécur'Pass login, session-replay reads), published to GHCR as `ghcr.io/cloeille/picsou-finance/banque-populaire-auth`.
-- **`lbp-auth`** — La Banque Postale browser-login sidecar (current account and livrets, on demand), published to GHCR as `ghcr.io/cloeille/picsou-finance/lbp-auth`.
-- **`bnp-auth`** — BNP Paribas / Hello bank! login (customer number, keypad clicked in the member's browser, app approval or SMS code) and account sidecar, on the shared `sidecar-camoufox` base, published as `ghcr.io/cloeille/picsou-finance/bnp-auth`. Opt-in through the Compose profile `bnp` (or `all-connectors`); the backend reaches it at `BNP_AUTH_URL` (`sidecars.tsv` defaults to `http://bnp-auth:8001`); see [`bnp-paribas.md`](bnp-paribas.md).
-- **`bricks-auth`** — Bricks.co login (e-mail, password, e-mailed code) and portfolio sidecar, on the shared `sidecar-camoufox` base, published as `ghcr.io/cloeille/picsou-finance/bricks-auth`. Opt-in through the Compose profile `bricks` (or `all-connectors`); `BRICKS_AUTH_URL` (`sidecars.tsv` defaults to `http://bricks-auth:8001`) is where the backend connector (`/api/bricks`) reaches it; see [`bricks.md`](bricks.md).
-- **`premiere-brique-auth`** — La Première Brique login (e-mail and password) and export sidecar (loans, instalments, wallet balance and operations), on the shared `sidecar-camoufox` base, published as `ghcr.io/cloeille/picsou-finance/premiere-brique-auth`. Opt-in through the Compose profile `premiere-brique` (or `all-connectors`); `PREMIERE_BRIQUE_AUTH_URL` (`sidecars.tsv` defaults to `http://premiere-brique-auth:8001`) is where the backend connector (`/api/premiere-brique`) reaches it; see [`la-premiere-brique.md`](la-premiere-brique.md).
-- **`fortuneo-auth`** — Fortuneo login/2FA, positions and transaction-history sidecar, published to GHCR as `ghcr.io/cloeille/picsou-finance/fortuneo-auth`.
+Picsou deploys with Docker Compose using either `docker/docker-compose.yml` (PostgreSQL 16, optional Caddy TLS, and up to 20 opt-in authentication sidecars, five of which serve only with `APP_NATIVE_SIDECARS=false`) or `docker/compose.sqlite.yml` (embedded SQLite, single container by default, plus the 15 other opt-in sidecars). Both stacks share the same sidecar images and profiles:
+- **`picsou:latest`** — main app: frontend + backend in one process (the Rust backend serves the SPA), no Python, no nginx. Published to GHCR as `ghcr.io/picsou-finance/picsou-finance`.
+- **`docker-tr-auth`** — Trade Republic auth sidecar: headless Chromium + Python/uvicorn. Published to GHCR as `ghcr.io/picsou-finance/picsou-finance/tr-auth`.
+- **`bourse-direct-auth`** — isolated Bourse Direct login/2FA sidecar, published to GHCR as `ghcr.io/picsou-finance/picsou-finance/bourse-direct-auth` and reachable only on the Compose network.
+- **`amundi-auth`** — Amundi login/2FA sidecar, published to GHCR as `ghcr.io/picsou-finance/picsou-finance/amundi-auth`.
+- **`bourso-auth`** — BoursoBank login/2FA sidecar, published to GHCR as `ghcr.io/picsou-finance/picsou-finance/bourso-auth`.
+- **`caisse-epargne-auth`** — Caisse d'Epargne browser-assisted login (keypad + Sécur'Pass) and session-replay read sidecar, published to GHCR as `ghcr.io/picsou-finance/picsou-finance/caisse-epargne-auth`.
+- **`banque-populaire-auth`** — Banque Populaire sidecar on the same shared BPCE code (region + keypad + Sécur'Pass login, session-replay reads), published to GHCR as `ghcr.io/picsou-finance/picsou-finance/banque-populaire-auth`.
+- **`lbp-auth`** — La Banque Postale browser-login sidecar (current account and livrets, on demand), published to GHCR as `ghcr.io/picsou-finance/picsou-finance/lbp-auth`.
+- **`bnp-auth`** — BNP Paribas / Hello bank! login (customer number, keypad clicked in the member's browser, app approval or SMS code) and account sidecar, on the shared `sidecar-camoufox` base, published as `ghcr.io/picsou-finance/picsou-finance/bnp-auth`. Opt-in through the Compose profile `bnp` (or `all-connectors`); the backend reaches it at `BNP_AUTH_URL` (`sidecars.tsv` defaults to `http://bnp-auth:8001`); see [`bnp-paribas.md`](bnp-paribas.md).
+- **`bricks-auth`** — Bricks.co login (e-mail, password, e-mailed code) and portfolio sidecar, on the shared `sidecar-camoufox` base, published as `ghcr.io/picsou-finance/picsou-finance/bricks-auth`. Opt-in through the Compose profile `bricks` (or `all-connectors`); `BRICKS_AUTH_URL` (`sidecars.tsv` defaults to `http://bricks-auth:8001`) is where the backend connector (`/api/bricks`) reaches it; see [`bricks.md`](bricks.md).
+- **`premiere-brique-auth`** — La Première Brique login (e-mail and password) and export sidecar (loans, instalments, wallet balance and operations), on the shared `sidecar-camoufox` base, published as `ghcr.io/picsou-finance/picsou-finance/premiere-brique-auth`. Opt-in through the Compose profile `premiere-brique` (or `all-connectors`); `PREMIERE_BRIQUE_AUTH_URL` (`sidecars.tsv` defaults to `http://premiere-brique-auth:8001`) is where the backend connector (`/api/premiere-brique`) reaches it; see [`la-premiere-brique.md`](la-premiere-brique.md).
+- **`sg-auth`** — Société Générale login and account sidecar on the shared `sidecar-chromium` base, published as `ghcr.io/picsou-finance/picsou-finance/sg-auth` since 1.3.18. See [Société Générale](societe-generale.md).
+- **`fortuneo-auth`** — Fortuneo login/2FA, positions and transaction-history sidecar, published to GHCR as `ghcr.io/picsou-finance/picsou-finance/fortuneo-auth`.
 - **`revolut-auth`**, **`corum-auth`** — provider sidecars published under the same GHCR repository prefix.
 - **Sofidy** has no sidecar: the app serves it in-process (`SOFIDY_AUTH_URL` defaults to `native://sofidy-auth` in `sidecars.tsv`). The `sofidy-auth` image is no longer published. An explicit `SOFIDY_AUTH_URL=http://…` still routes to a container you run yourself, from an image you keep yourself.
-- **`cmes-auth`** — browserless Crédit Mutuel / CIC Épargne Salariale login/2FA and plans sidecar, on the shared `sidecar-python` base, published as `ghcr.io/cloeille/picsou-finance/cmes-auth`. The backend reaches it at `CMES_AUTH_URL` (`sidecars.tsv` defaults to `http://cmes-auth:8001`); see [`cmes-epargne-salariale.md`](cmes-epargne-salariale.md).
-- **`natixis-auth`** — browserless Natixis Interépargne login/2FA and plans sidecar, on the shared `sidecar-python` base, published as `ghcr.io/cloeille/picsou-finance/natixis-auth`. The backend reaches it at `NATIXIS_AUTH_URL` (`sidecars.tsv` defaults to `http://natixis-auth:8001`); see [`natixis-interepargne.md`](natixis-interepargne.md).
-- **`cic-auth`** — browserless CIC online-banking login/2FA and account sidecar, on the shared `sidecar-python` base, published as `ghcr.io/cloeille/picsou-finance/cic-auth`. The backend reaches it at `CIC_AUTH_URL` (`sidecars.tsv` defaults to `http://cic-auth:8001`); see [`cic-banking.md`](cic-banking.md).
-- **`credit-agricole-auth`** — browserless Crédit Agricole login (regional bank, keypad, SécuriPass or SMS) and balances sidecar, on the shared `sidecar-python` base, published as `ghcr.io/cloeille/picsou-finance/credit-agricole-auth`. Opt-in through the Compose profile `credit-agricole` (or `all-connectors`); `sidecars.tsv` reserves `CREDIT_AGRICOLE_AUTH_URL` (`http://credit-agricole-auth:8001`) for the backend connector that comes next. Off in the Helm chart until then; see [`credit-agricole.md`](credit-agricole.md).
-- **`amex-auth`** — American Express login and account sidecar, on the shared `sidecar-python` base plus Mozilla's `firefox` release and `tigervnc-standalone-server`, published as `ghcr.io/cloeille/picsou-finance/amex-auth`. The card member logs in in a Firefox shown through VNC; the `amex-profiles` volume mounted on `/data` keeps the Firefox profiles; see [`amex-sidecar.md`](amex-sidecar.md).
-- **`degiro-auth`** — browserless DEGIRO authentication and portfolio sidecar, published as `ghcr.io/cloeille/picsou-finance/degiro-auth`.
+- **`cmes-auth`** — browserless Crédit Mutuel / CIC Épargne Salariale login/2FA and plans sidecar, on the shared `sidecar-python` base, published as `ghcr.io/picsou-finance/picsou-finance/cmes-auth`. The backend reaches it at `CMES_AUTH_URL` (`sidecars.tsv` defaults to `http://cmes-auth:8001`); see [`cmes-epargne-salariale.md`](cmes-epargne-salariale.md).
+- **`natixis-auth`** — browserless Natixis Interépargne login/2FA and plans sidecar, on the shared `sidecar-python` base, published as `ghcr.io/picsou-finance/picsou-finance/natixis-auth`. The backend reaches it at `NATIXIS_AUTH_URL` (`sidecars.tsv` defaults to `http://natixis-auth:8001`); see [`natixis-interepargne.md`](natixis-interepargne.md).
+- **`cic-auth`** — browserless CIC online-banking login/2FA and account sidecar, on the shared `sidecar-python` base, published as `ghcr.io/picsou-finance/picsou-finance/cic-auth`. The backend reaches it at `CIC_AUTH_URL` (`sidecars.tsv` defaults to `http://cic-auth:8001`); see [`cic-banking.md`](cic-banking.md).
+- **`credit-agricole-auth`** — browserless Crédit Agricole login (regional bank, keypad, SécuriPass or SMS) and balances sidecar, on the shared `sidecar-python` base, published as `ghcr.io/picsou-finance/picsou-finance/credit-agricole-auth`. Opt-in through the Compose profile `credit-agricole` (or `all-connectors`); `sidecars.tsv` reserves `CREDIT_AGRICOLE_AUTH_URL` (`http://credit-agricole-auth:8001`) for the backend connector that comes next. Off in the Helm chart until then; see [`credit-agricole.md`](credit-agricole.md).
+- **`amex-auth`** — American Express login and account sidecar, on the shared `sidecar-python` base plus Mozilla's `firefox` release and `tigervnc-standalone-server`, published as `ghcr.io/picsou-finance/picsou-finance/amex-auth`. The card member logs in in a Firefox shown through VNC; the `amex-profiles` volume mounted on `/data` keeps the Firefox profiles; see [`amex-sidecar.md`](amex-sidecar.md).
+- **`degiro-auth`** — browserless DEGIRO authentication and portfolio sidecar, published as `ghcr.io/picsou-finance/picsou-finance/degiro-auth`.
 
 All sidecars use the Docker workflow's shared `linux/amd64,linux/arm64` platforms
 and tag strategy. The shared Camoufox base pins Camoufox `152.0.4-beta.30`
@@ -38,9 +39,7 @@ installed (AMEX and Revolut set `fr-FR` / `Europe/Paris` explicitly).
 A version tag `1.1.0` publishes `:1.1.0`; `:latest` and `:stable` move only to the highest
 stable version tag, never on a branch push. The deployment Compose file
 offers both `image:` and `build:` for AMEX and DEGIRO, like the other sidecars.
-For a pinned release deployment, override their image values with
-`ghcr.io/cloeille/picsou-finance/amex-auth:1.1.0` and
-`ghcr.io/cloeille/picsou-finance/degiro-auth:1.1.0` and pull before starting.
+For a pinned release deployment, set [`PICSOU_TAG`](#release-channels) and pull before starting.
 
 New GHCR packages may initially be private. After the first upstream build,
 the repository owner must check both packages' visibility and make them public
@@ -50,8 +49,8 @@ availability. Verify from a Docker client with an empty authentication config:
 ```sh
 DOCKER_CONFIG="$(mktemp -d)"
 export DOCKER_CONFIG
-docker pull ghcr.io/cloeille/picsou-finance/amex-auth:1.1.0
-docker pull ghcr.io/cloeille/picsou-finance/degiro-auth:1.1.0
+docker pull ghcr.io/picsou-finance/picsou-finance/amex-auth:1.3.18
+docker pull ghcr.io/picsou-finance/picsou-finance/degiro-auth:1.3.18
 rmdir "$DOCKER_CONFIG"
 ```
 
@@ -179,7 +178,7 @@ never started) are built first; this needs Compose v2.33+
 (`additional_contexts: service:`), tested on 5.6.0. Each base carries the profiles
 of the connectors built on it, so it is active exactly when one of them is.
 `docker compose pull` needs no particular version and also pulls the active bases by name
-(`ghcr.io/cloeille/picsou-finance/sidecar-*:latest`); their layers are already
+(`ghcr.io/picsou-finance/picsou-finance/sidecar-*:latest`); their layers are already
 shared with the sidecars. The new `sidecar-camoufox` package must be public on
 GHCR after its first publication, as must the other bases. See
 [ADR 2026-10-21](../decisions/2026-10-21-shared-sidecar-base-image.md).
@@ -415,13 +414,13 @@ moment setup completes:
 | Order | Result |
 |---|---|
 | TLS on **before** the wizard | Everything derives to `https://…` on its own. Zero manual configuration |
-| TLS on **after** the wizard | Three rows still hold the HTTP values, and `.env` cannot override them — they must be corrected via Admin → Integrations and Admin → Security |
+| TLS on **after** the wizard | Three rows still hold the HTTP values, and `.env` cannot override them — they must be corrected in Settings → Banks & Integrations and in Settings → Members & Access |
 
 Concretely, an install set up over HTTP leaves rows like
 `enablebanking.redirect-uri = http://localhost:8080/sync/callback` and
 `cors.allowed-origins = http://localhost:8080,…`, plus `app.secure-cookies = false`. The operator
 symptom is a `REDIRECT_URI_NOT_ALLOWED` that "ignores" the corrected `ENABLEBANKING_REDIRECT_URI`
-in `.env`. README step 3f documents the recovery path.
+in `.env`. The [installation guide](../INSTALL.md#add-https-to-an-install-already-set-up) documents the recovery path.
 
 ### HSTS is opt-in (`HSTS_ENABLED`, default off)
 
@@ -628,23 +627,8 @@ docker compose -p "$PROJECT" -f docker/docker-compose.yml up -d
 
 ```bash
 COMPOSE_PROFILES=all-connectors docker compose -f docker/docker-compose.yml build
-docker save ghcr.io/cloeille/picsou-finance:latest \
-  ghcr.io/cloeille/picsou-finance/tr-auth:latest \
-  ghcr.io/cloeille/picsou-finance/revolut-auth:latest \
-  ghcr.io/cloeille/picsou-finance/bourse-direct-auth:latest \
-  ghcr.io/cloeille/picsou-finance/amundi-auth:latest \
-  ghcr.io/cloeille/picsou-finance/bourso-auth:latest \
-  ghcr.io/cloeille/picsou-finance/caisse-epargne-auth:latest \
-  ghcr.io/cloeille/picsou-finance/banque-populaire-auth:latest \
-  ghcr.io/cloeille/picsou-finance/bnp-auth:latest \
-  ghcr.io/cloeille/picsou-finance/fortuneo-auth:latest \
-  ghcr.io/cloeille/picsou-finance/corum-auth:latest \
-  ghcr.io/cloeille/picsou-finance/cmes-auth:latest \
-  ghcr.io/cloeille/picsou-finance/cic-auth:latest \
-  ghcr.io/cloeille/picsou-finance/natixis-auth:latest \
-  ghcr.io/cloeille/picsou-finance/amex-auth:latest \
-  ghcr.io/cloeille/picsou-finance/degiro-auth:latest \
-  | gzip > picsou-release.tar.gz
+docker save $(COMPOSE_PROFILES=all-connectors docker compose -f docker/docker-compose.yml config --images \
+    | grep -E '/picsou-finance(:|/.*-auth:)' | sort -u) | gzip > picsou-release.tar.gz
 # On target machine:
 docker load < picsou-release.tar.gz
 ```
@@ -655,7 +639,7 @@ docker load < picsou-release.tar.gz
 |---|---|---|---|
 | Stable | `stable`, also named `latest` | the newest release | at each release, about every week or two |
 | Nightly | `nightly` | a commit of `main` whose CI run is green | when a maintainer runs **Publish nightly** |
-| One version | `1.3.0`, `1.3`, `1`, `sha-<short>` | that release, line or commit | see the tags in `docker.yml` |
+| One version | `1.3.18`, `1.3`, `1`, `sha-<short>` | that release, line or commit | see the tags in `docker.yml` |
 
 `PICSOU_TAG` in `docker/.env` picks the tag of the app and of every connector in both Compose files. The
 default is `latest`. The app and its connectors must run the same version, so set the variable
@@ -672,7 +656,7 @@ The same run then builds the [desktop nightly](desktop-app.md#nightly-channel) f
 
 ### Pulling from GHCR
 
-The app, the demo frontend (`ghcr.io/cloeille/picsou-finance/demo`, see
+The app, the demo frontend (`ghcr.io/picsou-finance/picsou-finance/demo`, see
 [demo mode](demo-mode.md#published-image)) and every sidecar image are published by
 `.github/workflows/docker.yml` (matrix build, one entry per image, the sidecars listed
 from `services/*-auth` by `.github/scripts/sidecars.py`) **only after CI is green**: backend tests, frontend
@@ -714,22 +698,10 @@ run can satisfy the required `ci-ok`.
 To deploy from the registry instead of building or loading a tar.gz:
 
 ```bash
-# Replace 1.1.0 with the desired tag (nightly, stable, latest, or semver).
-docker pull ghcr.io/cloeille/picsou-finance:1.1.0
-docker pull ghcr.io/cloeille/picsou-finance/tr-auth:1.1.0
-docker pull ghcr.io/cloeille/picsou-finance/revolut-auth:1.1.0
-docker pull ghcr.io/cloeille/picsou-finance/bourse-direct-auth:1.1.0
-docker pull ghcr.io/cloeille/picsou-finance/amundi-auth:1.1.0
-docker pull ghcr.io/cloeille/picsou-finance/bourso-auth:1.1.0
-docker pull ghcr.io/cloeille/picsou-finance/caisse-epargne-auth:1.1.0
-docker pull ghcr.io/cloeille/picsou-finance/banque-populaire-auth:1.1.0
-docker pull ghcr.io/cloeille/picsou-finance/fortuneo-auth:1.1.0
-docker pull ghcr.io/cloeille/picsou-finance/corum-auth:1.1.0
-docker pull ghcr.io/cloeille/picsou-finance/cmes-auth:1.1.0
-docker pull ghcr.io/cloeille/picsou-finance/cic-auth:1.1.0
-docker pull ghcr.io/cloeille/picsou-finance/natixis-auth:1.1.0
-docker pull ghcr.io/cloeille/picsou-finance/amex-auth:1.1.0
-docker pull ghcr.io/cloeille/picsou-finance/degiro-auth:1.1.0
+# Any published tag: nightly, stable, latest, or a version.
+export PICSOU_TAG=1.3.18
+COMPOSE_PROFILES=fortuneo,revolut docker compose -f docker/docker-compose.yml pull
+COMPOSE_PROFILES=fortuneo,revolut docker compose -f docker/docker-compose.yml up -d
 ```
 
 Tag scheme:
@@ -745,10 +717,25 @@ Tag scheme:
 ### Two addresses since the move
 
 The repository moved to the `Picsou-Finance` organization on 2026-12-26. CI now publishes to
-`ghcr.io/picsou-finance/picsou-finance`, and GHCR does not redirect the old name. So
+`ghcr.io/picsou-finance/picsou-finance`, the address the Compose files and the chart name since the release after
+1.3.18, and GHCR does not redirect the old name. So
 `.github/workflows/old-address.yml` copies each release and each nightly to `ghcr.io/cloeille/picsou-finance`, with the same digests, and an install
 that names the old address keeps updating with nothing to change
 ([why](../decisions/2026-12-26-images-at-the-old-address.md)).
+
+**The versions before 1.3.18 are only at the old address.** With the Compose files of a later release, `PICSOU_TAG=1.3.17`
+fails to pull. Do not run `up` after that failure: Compose then builds the app from your checkout, so a newer version, and
+names it `1.3.17`. To run an older version, take the Compose files of its own tag (`git checkout 1.3.17`), which name the
+old address. Going back to it also needs [a backup made before the newer one
+started](#starting-an-older-image-on-a-newer-database).
+
+The volumes and the settings do not depend on the address. After the change, the images pulled under the old name stay on
+the disk until you remove them with `docker image rm`. These list them:
+
+```bash
+docker image ls 'ghcr.io/cloeille/picsou-finance*'
+docker image ls 'ghcr.io/cloeille/picsou-finance/*'
+```
 
 The copy starts when the CI run of a version tag or a **Publish nightly** run ends. It needs the repository secret
 `OLD_GHCR_TOKEN`: a classic personal access token of the account that owns the old packages, with the
@@ -760,8 +747,8 @@ new one is there. Fix the cause, then start
 A new package may start private, at either address. The copy reads both without signing in, and fails with the
 name of a package that was left private.
 
-The `sha-<short>` images of commits made after the move are only at the new address, but those of a nightly. To run one with
-`PICSOU_TAG`, change the address of the images in the Compose file too.
+The `sha-<short>` images of commits made after the move are only at the new address, but those of a nightly. Those made
+before it are only at the old one.
 
 ### Upgrading a 1.0.x database to 1.1.0
 
@@ -899,7 +886,7 @@ Do not use a bare `compose up` for a production upgrade.
 
 The published Docker workflow computes `APP_VERSION` from the Git ref and passes
 it to the main image build. Version-tag builds display the normalized tag value
-in Settings → About (for example both `1.0.13` and `v1.0.13` tags display
+in Settings → Workspace & System (for example both `1.0.13` and `v1.0.13` tags display
 `1.0.13`), `main` builds display `nightly-<short-sha>`, and branch builds display
 `<branch-name>-<short-sha>`.
 
@@ -977,16 +964,9 @@ docker build -f docker/Dockerfile --build-arg APP_VERSION=1.0.13 .
   see [BuildKit layer caches in GHCR](../decisions/2026-12-14-buildkit-layer-cache-in-ghcr.md).
   Cold builds from shared runners were rejected by Maven Central with `429 Too Many Requests`.
 - Build validation: `docker build -f docker/Dockerfile .`.
-- Backend unit tests run separately via `./mvnw test` (not in Docker build — skipped with `-DskipTests`).
-- `LegacyMigrationRenumberingTest` (Testcontainers) upgrades databases built under the old V80–V88
-  numbering and a fresh database to head, and checks that a second start changes nothing. It also
-  builds 1.0.18, 1.0.15, 1.0.11 and 1.0.6 databases from those releases' files (the five
-  comment-edited 1.0.18 files are kept verbatim under `src/test/resources/db/legacy-1.0.18`),
-  upgrades them, and compares the resulting schema with a fresh database. It also checks that a
-  1.0.18 database with duplicate external account ids stops before V47 without losing an account,
-  also when a second connection commits the duplicate after the first check, and that account
-  writes wait for V47. With a Flyway target below V47, or a baseline at or above V47 (`47.0`
-  included), the check is skipped.
+- The backend's tests run outside the image build: `make test-backend`.
+- `backend-rs/tests/integration/foundation/migrations.rs` upgrades a database whose history uses the
+  old V80–V88 numbering, and checks the result.
 
 ### Shared pending-login lifecycle
 

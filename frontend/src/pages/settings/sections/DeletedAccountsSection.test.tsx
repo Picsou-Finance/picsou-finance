@@ -22,6 +22,7 @@ vi.mock('sonner', () => ({
 vi.mock('@/features/accounts/hooks', () => ({
   useDeletedAccounts: () => mockUseDeletedAccounts(),
   useRestoreAccount: () => mockUseRestoreAccount(),
+  useInstitutionLogoUrl: () => () => null,
 }))
 
 vi.mock('@/lib/utils', async (importOriginal) => {

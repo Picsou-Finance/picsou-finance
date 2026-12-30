@@ -1842,7 +1842,9 @@ handlers.set(key('DELETE', '/lbp/session'), () => {
 })
 
 // BNP Paribas / Hello bank! — same shortcut: a demo keypad (text keys), an app approval, then a session.
-let demoBnpAuthenticated = false
+// With everything on, the session is open but its last import failed, until the member signs in again.
+let demoBnpFailed = DEMO_EVERYTHING
+let demoBnpAuthenticated = DEMO_EVERYTHING
 let demoBnpSynced = false
 const demoBnpStatus = () => ({
   isActive: demoBnpAuthenticated,
@@ -1852,6 +1854,7 @@ const demoBnpStatus = () => ({
   lastSyncError: null,
   unsupported: [],
   unsupportedCount: 0,
+  ...(demoBnpFailed && { syncStatus: 'FAILED', ...everything.failedBnpSync }),
 })
 handlers.set(key('GET', '/bnp/status'), () => demoBnpStatus())
 handlers.set(key('POST', '/bnp/auth/initiate'), () => ({
@@ -1864,6 +1867,7 @@ handlers.set(key('POST', '/bnp/auth/keypad'), () => ({
 }))
 handlers.set(key('POST', '/bnp/auth/complete'), () => {
   demoBnpAuthenticated = true
+  demoBnpFailed = false
   return demoBnpStatus()
 })
 handlers.set(key('POST', '/bnp/webview/start'), () => ({
@@ -1871,6 +1875,7 @@ handlers.set(key('POST', '/bnp/webview/start'), () => ({
   status: 'WAITING_LOGIN',
 }))
 handlers.set(key('GET', '/bnp/webview/status/:processId'), () => {
+  demoBnpFailed = false
   demoBnpAuthenticated = true
   demoBnpSynced = true
   return { status: 'SYNCING', session: demoBnpStatus() }
@@ -1880,11 +1885,12 @@ handlers.set(key('POST', '/bnp/webview/cancel/:processId'), () => ({
 }))
 handlers.set(key('POST', '/bnp/sync'), () => {
   demoBnpAuthenticated = true
-  demoBnpSynced = true
+  demoBnpSynced = !demoBnpFailed
   return demoBnpStatus()
 })
 handlers.set(key('DELETE', '/bnp/session'), () => {
   demoBnpAuthenticated = false
+  demoBnpFailed = false
   demoBnpSynced = false
   return { removed: true, bankSessionRevoked: false, message: '' }
 })
@@ -2024,6 +2030,12 @@ const activateDemoPremiereBrique = () => {
 }
 handlers.set(key('GET', '/premiere-brique/status'), () => demoPremiereBriqueStatus)
 handlers.set(key('POST', '/premiere-brique/auth'), activateDemoPremiereBrique)
+handlers.set(key('POST', '/premiere-brique/webview/start'), () => ({ processId: 'demo', status: 'WAITING_LOGIN' }))
+handlers.set(key('GET', '/premiere-brique/webview/status/:processId'), () => ({
+  status: 'SYNCING',
+  session: activateDemoPremiereBrique(),
+}))
+handlers.set(key('POST', '/premiere-brique/webview/cancel/:processId'), () => ({ cancelled: true }))
 handlers.set(key('POST', '/premiere-brique/sync'), () =>
   (demoPremiereBriqueStatus.isActive ? activateDemoPremiereBrique() : demoPremiereBriqueStatus))
 handlers.set(key('DELETE', '/premiere-brique/session'), () => {
@@ -2511,7 +2523,8 @@ handlers.set(key('DELETE', '/family/members/:id'), (_config, { id }) => {
 handlers.set(key('GET', '/family/dashboard'), () => {
   const sharedAccounts = _demoAccounts.filter(a => a.id === 1 || a.id === 2).map(a => ({
     id: a.id, ownerName: 'Demo', name: a.name, type: a.type, currency: a.currency,
-    balance: a.currentBalance, balanceEur: a.currentBalanceEur,
+    balance: a.currentBalance, balanceEur: a.currentBalanceEur, provider: a.provider ?? undefined,
+    logoUrl: a.logoUrl ?? undefined, logoKey: a.logoKey ?? undefined,
   }))
   const sharedGoals = mockGoals.filter(g => g.id === 1).map(g => ({
     id: g.id, ownerName: 'Demo', name: g.name, targetAmount: g.targetAmount ?? 0,

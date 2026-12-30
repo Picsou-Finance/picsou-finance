@@ -1,6 +1,6 @@
 use picsou::testing::{ADMIN_PASSWORD, ADMIN_USERNAME, TestApp};
 use reqwest::StatusCode;
-use serde_json::json;
+use serde_json::{Value, json};
 use wiremock::matchers::{header_exists, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -71,6 +71,74 @@ async fn an_admin_group_keeps_the_password_bootstrap_closed_while_sso_is_misconf
         assert_eq!(response.status, StatusCode::CONFLICT);
         assert_eq!(response.json()["code"], "SSO_ADMIN_REQUIRED");
     }
+}
+
+/// The first screen offers anonymous reports only where they have somewhere to go, and its answer
+/// is saved with the account: the admin is not asked again after signing in.
+#[tokio::test]
+async fn the_first_admin_settles_the_anonymous_reports() {
+    let dsn = "https://pub@reports.example/1";
+    for (share, consent) in [
+        (json!(true), "ENABLED"),
+        (json!(false), "DISABLED"),
+        (Value::Null, "UNSET"),
+    ] {
+        let app = TestApp::builder()
+            .env("APP_TELEMETRY_DSN", dsn)
+            .spawn()
+            .await;
+        let client = app.client();
+        let status = client.get("/api/setup/status").send().await.json();
+        assert_eq!(status["reportsAvailable"], true);
+        let created = client
+            .post("/api/setup/admin")
+            .json(&json!({"username": ADMIN_USERNAME, "password": ADMIN_PASSWORD, "shareReports": share}))
+            .send()
+            .await;
+        assert_eq!(created.status, StatusCode::OK);
+        let complete = client.post("/api/setup/complete").send().await;
+        assert_eq!(complete.status, StatusCode::NO_CONTENT);
+        let config = app
+            .login_admin()
+            .await
+            .get("/api/telemetry/config")
+            .send()
+            .await
+            .json();
+        assert_eq!(config["consent"], consent, "shareReports {share}");
+        assert_eq!(config["enabled"], consent == "ENABLED");
+        let status = client.get("/api/setup/status").send().await.json();
+        assert_eq!(status.get("reportsAvailable"), None, "only before setup");
+    }
+}
+
+/// `off` is the operator's way to have no collector whatever the build carries: nothing is
+/// offered, and an answer sent anyway is not kept for a collector that may come later.
+#[tokio::test]
+async fn without_a_collector_the_first_admin_is_not_asked_and_no_answer_is_kept() {
+    let app = TestApp::builder()
+        .env("APP_TELEMETRY_DSN", "off")
+        .spawn()
+        .await;
+    let client = app.client();
+    let status = client.get("/api/setup/status").send().await.json();
+    assert_eq!(status.get("reportsAvailable"), None);
+    let created = client
+        .post("/api/setup/admin")
+        .json(
+            &json!({"username": ADMIN_USERNAME, "password": ADMIN_PASSWORD, "shareReports": true}),
+        )
+        .send()
+        .await;
+    assert_eq!(created.status, StatusCode::OK);
+    assert_eq!(
+        client.post("/api/setup/complete").send().await.status,
+        StatusCode::NO_CONTENT
+    );
+    let admin = app.login_admin().await;
+    let config = admin.get("/api/telemetry/config").send().await.json();
+    assert_eq!(config["available"], false);
+    assert_eq!(config["consent"], "UNSET");
 }
 
 #[tokio::test]

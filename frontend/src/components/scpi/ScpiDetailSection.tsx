@@ -100,7 +100,7 @@ export function ScpiDetailSection({ account }: { account: Account }) {
               ['SOFIDY', 'scpi.sofidyFundCode', position.sofidyFundCode],
               ['LOUVE', 'scpi.louveFundCode', position.louveFundCode],
             ] as const).filter(([, , code]) => code).map(([provider, label, code]) => (
-              <FactRow key={provider} label={t(label)} value={<><span className="flex flex-wrap items-center gap-2">
+              <FactRow key={provider} wide label={t(label)} value={<><span className="flex flex-wrap items-center gap-2">
                   <span>{code}</span>
                   {canEdit && (
                     <Button

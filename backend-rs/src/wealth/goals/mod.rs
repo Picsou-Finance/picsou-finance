@@ -143,14 +143,14 @@ pub async fn find_all(
     Ok(axum::Json(out))
 }
 
-/// DashboardService.goalSummaries (track T2's DashboardGoals seam): every goal but the
-/// recurring plans, oldest first.
+/// DashboardService.goalSummaries (track T2's DashboardGoals seam): every goal of the member,
+/// recurring plans included, oldest first.
 pub async fn dashboard_summaries(
     state: &AppState,
     member_id: i64,
 ) -> AppResult<Vec<GoalProgressResponse>> {
     let mut conn = state.db.pool_handle();
-    let goals = repo::find_all_savings(&mut conn, member_id).await?;
+    let goals = repo::find_all(&mut conn, member_id).await?;
     progress::to_responses_batch(state, &mut conn, member_id, &goals, None).await
 }
 
@@ -164,7 +164,7 @@ pub async fn dashboard_summaries_preloaded(
     visible_batch: &crate::ledger::valuation::ValuationBatch,
     visible_ids: &HashSet<i64>,
 ) -> AppResult<Vec<GoalProgressResponse>> {
-    let goals = repo::find_all_savings(&mut *conn, member_id).await?;
+    let goals = repo::find_all(&mut *conn, member_id).await?;
     progress::to_responses_batch(
         state,
         conn,

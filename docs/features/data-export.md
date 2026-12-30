@@ -1,6 +1,6 @@
 # Feature: GDPR-friendly data export (JSON + CSV)
 
-> Last updated: 2026-12-16
+> Last updated: 2026-12-26
 > Status: ✅ Implemented
 
 ## Context
@@ -11,7 +11,7 @@ The export is **self-only**: a user exports their own data plus resources shared
 
 ## Goals
 
-- Each authenticated user can download an export of their own data from `Settings → Security & Privacy`.
+- Each authenticated user can download an export of their own data from `Settings → Workspace & System`.
 - Each opening starts with empty credentials and the balance history option off. Finishing an
   earlier download leaves a newly opened form alone.
 - Export is delivered as a single `picsou-export-<username>-YYYYMMDD-HHmmss.zip` (UTC timestamp; any username character outside `[A-Za-z0-9._-]` becomes `_` so the quoted header value stays valid) containing both a hierarchical `data.json` and a flat `csv/` directory (one file per entity).
@@ -36,7 +36,7 @@ The export is **self-only**: a user exports their own data plus resources shared
 ### High-level flow
 
 ```
-Settings → Space and system → Export data
+Settings → Workspace & System → Export data
    │
    │  user clicks "Export my data"
    ▼
