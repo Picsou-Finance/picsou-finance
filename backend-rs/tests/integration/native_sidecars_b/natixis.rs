@@ -2824,16 +2824,46 @@ fn a_plan_at_zero_can_be_missing_from_savings() {
     assert_eq!(refused.code, PORTFOLIO_INCOMPLETE);
     assert!(refused.message.contains("(2 and 3)"), "{}", refused.message);
 
-    // The plan with money is the one missing, and one plan too many.
+    // The plan with money is the one missing, and one plan of a product nobody lists.
     let mut without_money = fixture_savings();
     without_money["items"].as_array_mut().unwrap().remove(0);
     let mut one_more = fixture_savings();
     let mut extra = one_more["items"][1].clone();
     extra["id"] = json!("extra");
+    extra["displayableProductCode"] = json!("OTHER");
     one_more["items"].as_array_mut().unwrap().push(extra);
     for savings in [without_money, one_more] {
         assert_eq!(
             parse(&savings, &fixture_products()).unwrap_err().code,
+            PORTFOLIO_INCOMPLETE
+        );
+    }
+}
+
+/// #1541: two PER at 0 in `savings`, one product for both in `products`.
+#[test]
+fn plans_grouped_under_one_product_are_kept() {
+    let parse = |savings: &Value, products: &Value| {
+        parse_plans(savings, products, EMPLOYEE_ID, &HashMap::new())
+    };
+    let mut savings = fixture_savings();
+    let mut second = savings["items"][1].clone();
+    second["id"] = json!("PERCO-4343");
+    savings["items"].as_array_mut().unwrap().push(second);
+    let kept = parse(&savings, &fixture_products()).unwrap();
+    assert_eq!(kept.len(), 3);
+
+    // 0.50 is inside the tolerance on the total: only the product's own total can tell that a
+    // plan is missing from the group. A product without a readable total explains nothing.
+    let mut small_missing = fixture_products();
+    small_missing["items"][1]["amounts"]["total"]["value"] = json!(0.5);
+    let mut no_total = fixture_products();
+    no_total["items"][1]["amounts"] = json!({});
+    let mut no_code = fixture_products();
+    no_code["items"][1]["code"] = Value::Null;
+    for products in [small_missing, no_total, no_code] {
+        assert_eq!(
+            parse(&savings, &products).unwrap_err().code,
             PORTFOLIO_INCOMPLETE
         );
     }

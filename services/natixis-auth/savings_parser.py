@@ -213,6 +213,36 @@ def _at_zero(product: dict) -> bool:
     return isinstance(amounts, dict) and _amount(amounts, "total", "Product total", required=False) == 0
 
 
+def _by_code(entries) -> dict[str | None, tuple[int, Decimal]]:
+    groups: dict[str | None, tuple[int, Decimal]] = {}
+    for code, amount in entries:
+        code = _text(code, "Product code", required=False)
+        count, total = groups.get(code, (0, Decimal(0)))
+        groups[code] = (count + 1, total + amount)
+    return groups
+
+
+def _plans_split_products(savings: dict, products: list[dict]) -> bool:
+    """Whether `savings` only splits what `products` groups: the same product codes on both
+    sides, at least as many plans as products under each code, and the same total."""
+    totals = []
+    for product in products:
+        amounts = product.get("amounts")
+        total = _amount(amounts, "total", "Product total", required=False) if isinstance(amounts, dict) else None
+        if total is None:
+            return False
+        totals.append((product.get("code"), total))
+    expected = _by_code(totals)
+    listed = _by_code(
+        (plan.get("displayableProductCode"), _amount(plan, "amount", "Plan amount"))
+        for plan in _items(savings, "savings")
+    )
+    return None not in expected and listed.keys() == expected.keys() and all(
+        listed[code][0] >= count and money_close(listed[code][1], total)
+        for code, (count, total) in expected.items()
+    )
+
+
 def parse_plans(savings: dict, products: dict, employee_id: str, codes: dict[int, str | None]) -> list[dict]:
     plans = []
     for plan in _items(savings, "savings"):
@@ -260,10 +290,12 @@ def parse_plans(savings: dict, products: dict, employee_id: str, codes: dict[int
     ]
     missing = len(natixis_products) - len(plans)
     if missing != 0:
-        # `savings` may leave out a plan at 0 that `products` still lists (#1541). Any other gap,
-        # a plan at 0 it does list included, is a partial answer.
+        # `savings` may leave out a plan at 0 that `products` still lists, or split a product
+        # into several plans (#1541). Any other gap, a plan at 0 it does list included, is a
+        # partial answer.
         left_out = sum(map(_at_zero, natixis_products)) - sum(p["balanceEur"] == 0 for p in plans)
-        if not 0 < missing <= left_out:
+        split = missing < 0 and _plans_split_products(savings, natixis_products)
+        if not split and not 0 < missing <= left_out:
             raise SavingsFormatError(
                 PORTFOLIO_INCOMPLETE,
                 f"Plans and products list a different number of plans ({len(plans)} and {len(natixis_products)})",

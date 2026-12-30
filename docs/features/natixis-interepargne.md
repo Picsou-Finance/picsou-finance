@@ -175,7 +175,10 @@ spending. The rows stay visible on the account page and in exports.
 - **Plans are counted as well as summed.** `savings` must list as many plans as
   `products` lists internal products (`internalAccount: true`), except those `products` totals
   at 0. A saver whose `products` lists an empty PERCO got a different count (#1541): that
-  `savings` leaves it out is deduced, nobody read that answer. A refusal logs both counts. Within the 0.1 % tolerance, a small plan could
+  `savings` leaves it out is deduced, nobody read that answer. `savings` may also list more plans
+  than `products`, which groups several plans (two PER) under one product: the plans are then
+  matched by `displayableProductCode` with the products' `code`, and each code must carry the
+  same total on both sides. A refusal logs both counts. Within the 0.1 % tolerance, a small plan could
   otherwise go missing, and the backend would close it at zero. A saver with no plan
   left (an empty list, and a products total of 0) is a valid portfolio, and their
   old accounts close.

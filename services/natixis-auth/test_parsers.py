@@ -114,10 +114,33 @@ class ParsePlansTest(unittest.TestCase):
 
     def test_a_missing_plan_at_zero_does_not_hide_an_extra_one(self):
         savings = copy.deepcopy(SAVINGS)
-        savings["items"].append({**copy.deepcopy(savings["items"][1]), "id": "extra"})
+        savings["items"].append(
+            {**copy.deepcopy(savings["items"][1]), "id": "extra", "displayableProductCode": "OTHER"}
+        )
         with self.assertRaises(SavingsFormatError) as caught:
             plans(savings)
         self.assertEqual(caught.exception.code, "PORTFOLIO_INCOMPLETE")
+
+    def test_plans_grouped_under_one_product_are_kept(self):
+        # Two PER at 0 in `savings`, one product for both in `products`.
+        savings = copy.deepcopy(SAVINGS)
+        savings["items"].append({**copy.deepcopy(savings["items"][1]), "id": "PERCO-4343"})
+        kept = plans(savings)
+        self.assertEqual(len(kept), 3)
+        self.assertEqual([p["externalId"] for p in kept[:2]], [p["externalId"] for p in plans()])
+
+        # 0.50 is inside the tolerance on the total: only the product's own total can tell that
+        # a plan is missing from the group. A product without a readable total explains nothing.
+        small_missing = copy.deepcopy(PRODUCTS)
+        small_missing["items"][1]["amounts"]["total"]["value"] = 0.5
+        no_total = copy.deepcopy(PRODUCTS)
+        no_total["items"][1]["amounts"] = {}
+        no_code = copy.deepcopy(PRODUCTS)
+        del no_code["items"][1]["code"]
+        for products in (small_missing, no_total, no_code):
+            with self.assertRaises(SavingsFormatError) as caught:
+                plans(savings, products)
+            self.assertEqual(caught.exception.code, "PORTFOLIO_INCOMPLETE")
 
     def test_drift_within_tolerance_is_accepted(self):
         savings = copy.deepcopy(SAVINGS)

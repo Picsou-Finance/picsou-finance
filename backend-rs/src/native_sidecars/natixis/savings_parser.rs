@@ -474,6 +474,54 @@ fn is_at_zero(product: &Map<String, Value>) -> Result<bool, SavingsFormatError> 
     Ok(total.is_some_and(|t| t.is_zero()))
 }
 
+/// Adds one entry to its product code's count and total.
+fn add_to_code(
+    groups: &mut HashMap<Option<String>, (usize, Decimal)>,
+    code: Option<&Value>,
+    amount: Decimal,
+) -> Result<(), SavingsFormatError> {
+    let code = parse_text_opt(code, "Product code", false)?;
+    let (count, total) = groups.entry(code).or_insert((0, Decimal::ZERO));
+    *count += 1;
+    *total = total
+        .checked_add(amount)
+        .ok_or_else(|| SavingsFormatError::new(FORMAT_CHANGED, "Plan amounts out of range"))?;
+    Ok(())
+}
+
+/// Whether `savings` only splits what `products` groups: the same product codes on both sides,
+/// at least as many plans as products under each code, and the same total.
+fn plans_split_products(
+    savings: &Value,
+    products: &[&Map<String, Value>],
+) -> Result<bool, SavingsFormatError> {
+    let mut listed = HashMap::new();
+    for plan in items(savings, "savings")?
+        .iter()
+        .filter_map(Value::as_object)
+    {
+        let amount = parse_amount(plan, "amount", "Plan amount")?;
+        add_to_code(&mut listed, plan.get("displayableProductCode"), amount)?;
+    }
+    let mut expected = HashMap::new();
+    for product in products {
+        let Some(amounts) = product.get("amounts").and_then(Value::as_object) else {
+            return Ok(false);
+        };
+        let Some(total) = parse_amount_opt(amounts, "total", "Product total", false)? else {
+            return Ok(false);
+        };
+        add_to_code(&mut expected, product.get("code"), total)?;
+    }
+    Ok(listed.len() == expected.len()
+        && expected.iter().all(|(code, (count, total))| {
+            code.is_some()
+                && listed
+                    .get(code)
+                    .is_some_and(|(plans, sum)| plans >= count && money_close(*sum, *total))
+        }))
+}
+
 pub fn parse_plans(
     savings: &Value,
     products: &Value,
@@ -565,8 +613,9 @@ pub fn parse_plans(
         .filter(|o| o.get("internalAccount").and_then(Value::as_bool) == Some(true))
         .collect();
     if natixis_products.len() != plans.len() {
-        // `savings` may leave out a plan at 0 that `products` still lists (#1541). Any other gap,
-        // a plan at 0 it does list included, is a partial answer.
+        // `savings` may leave out a plan at 0 that `products` still lists, or split a product
+        // into several plans (#1541). Any other gap, a plan at 0 it does list included, is a
+        // partial answer.
         let mut products_at_zero = 0;
         for product in &natixis_products {
             products_at_zero += usize::from(is_at_zero(product)?);
@@ -574,7 +623,9 @@ pub fn parse_plans(
         let plans_at_zero = plans.iter().filter(|p| p.balance_eur.is_zero()).count();
         let left_out = products_at_zero.saturating_sub(plans_at_zero);
         let expected = natixis_products.len().saturating_sub(left_out)..natixis_products.len();
-        if !expected.contains(&plans.len()) {
+        let split = plans.len() > natixis_products.len()
+            && plans_split_products(savings, &natixis_products)?;
+        if !split && !expected.contains(&plans.len()) {
             return Err(SavingsFormatError::new(
                 PORTFOLIO_INCOMPLETE,
                 format!(

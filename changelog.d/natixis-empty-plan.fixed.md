@@ -1,1 +1,1 @@
-- **Natixis Interépargne with an empty plan (#1541).** An empty PERCO missing from the savings list no longer stops the whole sync.
+- **Natixis Interépargne with empty or grouped plans (#1541).** An empty PERCO missing from the savings list, or several plans that Natixis groups under one product, no longer stop the whole sync.
