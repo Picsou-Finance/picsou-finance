@@ -121,7 +121,7 @@ The contract itself is HTTP and JSON; another language works, without the kit.
    ```bash
    # $RELEASE is the image tag your instance runs, $PICSOU a checkout of the same release: the
    # contract may change between two.
-   docker build -t my-club-auth --build-arg SIDECAR_BASE=ghcr.io/cloeille/picsou-finance/sidecar-python:$RELEASE .
+   docker build -t my-club-auth --build-arg SIDECAR_BASE=ghcr.io/picsou-finance/picsou-finance/sidecar-python:$RELEASE .
    docker run --rm --entrypoint python -e APP_SIDECAR_API_KEY=test-key \
      -v "$PICSOU/services/base/picsou_sidecar/contract.py:/opt/sidecar-base/lib/picsou_sidecar/contract.py:ro" \
      -v "$PWD:/src:ro" -w /src my-club-auth -m unittest discover -v
