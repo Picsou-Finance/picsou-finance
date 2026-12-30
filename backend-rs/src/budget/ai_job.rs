@@ -6,7 +6,7 @@
 //! (the default, [NoAiProvider]) every call abstains with status DISABLED, as Java's
 //! NoopCategorizer does, so a job still runs, logs its calls and applies nothing.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::panic::AssertUnwindSafe;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -570,6 +570,15 @@ async fn log_calls(
 ) -> AppResult<()> {
     let now = state.clock.now();
     let mut tx = state.db.begin().await?;
+    // Chunks follow budget order (newest first), while manual merges lock rows by ascending ID.
+    // Acquire the existence locks in that same ID order to prevent a PostgreSQL deadlock, then
+    // retain the chunk order for audit inserts. Key-share locks block deletion but permit the
+    // sync's ordinary transaction updates.
+    let live_ids: HashSet<_> =
+        crate::ledger::transactions::lock_existing_by_ids_and_member(&mut tx, chunk, member_id)
+            .await?
+            .into_iter()
+            .collect();
     for id in chunk {
         let Some(r) = results.get(id) else {
             continue;
@@ -577,10 +586,7 @@ async fn log_calls(
         // A merge can retire the target while the model call is in flight. Lock the target if it
         // still exists; otherwise record a terminal row with no transaction_id instead of failing
         // the foreign key and rolling back the whole chunk's audit writes.
-        let live =
-            crate::ledger::transactions::find_by_id_and_member_for_update(&mut tx, *id, member_id)
-                .await?
-                .is_some();
+        let live = live_ids.contains(id);
         let status = if live {
             r.status.clone()
         } else {

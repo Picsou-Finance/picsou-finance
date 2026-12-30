@@ -2743,6 +2743,66 @@ async fn logo_fetch_aborts_streaming_body_past_size_cap() {
 }
 
 #[tokio::test]
+async fn ai_target_locks_follow_id_order_before_the_chunk_is_logged() {
+    let c = ctx().await;
+    let account = c.account("Checking", AccountType::Checking).await;
+    let lower = c
+        .tx(&account, "2026-01-05", "-10", "Older Shop", None)
+        .await;
+    let higher = c
+        .tx(&account, "2026-01-06", "-11", "Newer Shop", None)
+        .await;
+    assert!(lower < higher);
+
+    if c.app.state.db.is_sqlite() {
+        let ids = transactions::lock_existing_by_ids_and_member(
+            &c.app.state.db,
+            &[higher, lower],
+            c.member,
+        )
+        .await
+        .unwrap();
+        assert_eq!(ids, vec![lower, higher]);
+        return;
+    }
+
+    let mut lower_holder = c.app.state.db.begin().await.unwrap();
+    picsou::db::query("SELECT id FROM \"transaction\" WHERE id = $1 FOR UPDATE")
+        .bind(lower)
+        .fetch_one(&mut lower_holder)
+        .await
+        .unwrap();
+
+    let db = c.app.state.db.clone();
+    let ids = vec![higher, lower];
+    let member = c.member;
+    let lock_task = tokio::spawn(async move {
+        let mut tx = db.begin().await.unwrap();
+        let locked = transactions::lock_existing_by_ids_and_member(&mut tx, &ids, member)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        locked
+    });
+    c.app.wait_for_blocked(1).await;
+
+    let mut higher_probe = c.app.state.db.begin().await.unwrap();
+    let higher_result =
+        picsou::db::query("SELECT id FROM \"transaction\" WHERE id = $1 FOR UPDATE NOWAIT")
+            .bind(higher)
+            .fetch_one(&mut higher_probe)
+            .await;
+    assert!(
+        higher_result.is_ok(),
+        "higher ID was locked before the blocked lower ID"
+    );
+    higher_probe.rollback().await.unwrap();
+
+    lower_holder.commit().await.unwrap();
+    assert_eq!(lock_task.await.unwrap(), vec![lower, higher]);
+}
+
+#[tokio::test]
 async fn ai_job_logs_a_merged_away_target_without_failing_the_chunk() {
     use tokio::sync::Barrier;
 

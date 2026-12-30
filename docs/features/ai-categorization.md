@@ -55,6 +55,9 @@ written only while the row is still uncategorized and not manually categorized, 
 member edit committed during a slow model call wins over the delayed answer. If a merge retires
 the target row before the result returns, its audit row is stored with no `transaction_id` and
 status `TARGET_RETIRED`, without failing the chunk's other audit writes.
+The audit transaction locks surviving targets by ascending transaction ID before writing, even when
+the chunk is ordered newest-first. This matches duplicate merge lock order, prevents PostgreSQL
+deadlocks, and uses key-share locks so ordinary sync updates can still proceed.
 
 ### Providers and defaults
 

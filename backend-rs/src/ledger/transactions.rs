@@ -128,21 +128,23 @@ pub async fn find_by_id_and_member<'e>(
     .await
 }
 
-/// `find_by_id_and_member`, row-locked for writers such as peer-loan linking and merges.
-pub async fn find_by_id_and_member_for_update<'e>(
+/// Existing member-owned targets held against deletion while their AI audit rows are written.
+/// Key-share locks coexist with ordinary value updates and are acquired in ID order so a manual
+/// merge taking the same rows cannot deadlock with a budget-ordered AI chunk.
+pub async fn lock_existing_by_ids_and_member<'e>(
     db: impl DbExec<'e>,
-    id: i64,
+    ids: &[i64],
     member_id: i64,
-) -> sqlx::Result<Option<Transaction>> {
-    crate::db::query_as(&format!(
-        "{} FOR UPDATE",
-        select(
-            "t.id = $1 AND EXISTS (SELECT 1 FROM account a WHERE a.id = t.account_id AND a.member_id = $2 AND a.deleted_at IS NULL)"
-        )
-    ))
-    .bind(id)
+) -> sqlx::Result<Vec<i64>> {
+    crate::db::query_scalar(
+        "SELECT t.id FROM \"transaction\" t \
+         WHERE t.id = ANY($1) AND EXISTS (SELECT 1 FROM account a \
+             WHERE a.id = t.account_id AND a.member_id = $2 AND a.deleted_at IS NULL) \
+         ORDER BY t.id FOR KEY SHARE",
+    )
+    .bind(ids)
     .bind(member_id)
-    .fetch_optional(db)
+    .fetch_all(db)
     .await
 }
 
