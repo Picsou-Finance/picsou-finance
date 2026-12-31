@@ -30,7 +30,15 @@ use crate::mcp::tools::{
 
 const CATEGORY_KINDS: &[&str] = &["INCOME", "EXPENSE", "TRANSFER"];
 const MATCH_TYPES: &[&str] = &["COUNTERPARTY", "KEYWORD", "KEYWORDS_ALL", "KEYWORDS_ANY"];
-const CADENCES: &[&str] = &["WEEKLY", "BIWEEKLY", "MONTHLY", "QUARTERLY", "YEARLY"];
+const CADENCES: &[&str] = &[
+    "WEEKLY",
+    "BIWEEKLY",
+    "MONTHLY",
+    "BIMONTHLY",
+    "QUARTERLY",
+    "YEARLY",
+];
+const CADENCES_HELP: &str = "WEEKLY, BIWEEKLY (every two weeks), MONTHLY, BIMONTHLY (every two months), QUARTERLY or YEARLY";
 const RECURRING_STATUSES: &[&str] = &["SUGGESTED", "CONFIRMED", "IGNORED"];
 const PERIODS: &[&str] = &["CYCLE", "YTD"];
 
@@ -337,11 +345,7 @@ pub fn specs() -> Vec<ToolSpec> {
                     prop_num("Signed expected amount, negative for a debit"),
                     true,
                 ),
-                (
-                    "cadence",
-                    prop_enum("WEEKLY, BIWEEKLY, MONTHLY, QUARTERLY or YEARLY", CADENCES),
-                    true,
-                ),
+                ("cadence", prop_enum(CADENCES_HELP, CADENCES), true),
                 (
                     "counterparty",
                     prop_str("Optional counterparty, at most 255 characters"),
@@ -375,11 +379,7 @@ pub fn specs() -> Vec<ToolSpec> {
                     prop_num("Signed expected amount, negative for a debit"),
                     true,
                 ),
-                (
-                    "cadence",
-                    prop_enum("WEEKLY, BIWEEKLY, MONTHLY, QUARTERLY or YEARLY", CADENCES),
-                    true,
-                ),
+                ("cadence", prop_enum(CADENCES_HELP, CADENCES), true),
                 (
                     "counterparty",
                     prop_str("Optional counterparty, at most 255 characters"),

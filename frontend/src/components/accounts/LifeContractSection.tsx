@@ -13,6 +13,7 @@ const CADENCE_SUFFIX_KEY: Record<RecurringCadence, string> = {
   WEEKLY: 'accounts.lifeContract.perWeek',
   BIWEEKLY: 'accounts.lifeContract.perTwoWeeks',
   MONTHLY: 'accounts.lifeContract.perMonth',
+  BIMONTHLY: 'accounts.lifeContract.perTwoMonths',
   QUARTERLY: 'accounts.lifeContract.perQuarter',
   YEARLY: 'accounts.lifeContract.perYear',
 }

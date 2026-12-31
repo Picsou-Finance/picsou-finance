@@ -266,6 +266,7 @@
       "perWeek": "/semaine",
       "perTwoWeeks": "/2 semaines",
       "perMonth": "/mois",
+      "perTwoMonths": "/2 mois",
       "perQuarter": "/trimestre",
       "perYear": "/an"
     },
@@ -1369,6 +1370,7 @@
       "weekly": "Hebdomadaire",
       "biweekly": "Bimensuel",
       "monthly": "Mensuel",
+      "bimonthly": "Tous les 2 mois",
       "quarterly": "Trimestriel",
       "yearly": "Annuel"
     },
@@ -1560,6 +1562,7 @@
       "per": {
         "WEEKLY": "par semaine",
         "BIWEEKLY": "toutes les 2 semaines",
+        "BIMONTHLY": "tous les 2 mois",
         "QUARTERLY": "par trimestre",
         "YEARLY": "par an"
       },

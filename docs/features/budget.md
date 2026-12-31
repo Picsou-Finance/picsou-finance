@@ -567,6 +567,9 @@ silently**, with a safety net so silent ≠ unexplained.
   `merchant_label` or `counterparty`) therefore still group across varying dates and reference
   numbers and merge with later enriched rows; blank descriptions are skipped, while opaque dated
   rows whose stripping removes everything fall back to their trimmed text and stay separate.
+  The rhythm of a group is the period closest to its median gap, within 25% of it
+  (`cadence_from_median_days`): a week, two weeks, a month, two months (`BIMONTHLY`, V186, SQLite V33),
+  a quarter or a year.
   Some banks put a new reference in the text of each payment, so a transfer or direct debit without
   a counterparty gets a new identity every month. `candidates` therefore looks again at the
   identities that share one payee (`merchants::order_payee`: the words before the first reference).

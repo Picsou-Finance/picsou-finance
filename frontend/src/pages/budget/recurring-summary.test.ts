@@ -27,9 +27,10 @@ describe('recurringSummary', () => {
       series({ id: 2, expectedAmount: -120, cadence: 'YEARLY' }),
       series({ id: 3, expectedAmount: -30, cadence: 'QUARTERLY' }),
       series({ id: 4, expectedAmount: 3000, cadence: 'MONTHLY' }),
+      series({ id: 5, expectedAmount: -40, cadence: 'BIMONTHLY' }),
     ], [], TODAY)
-    expect(s.monthlyExpenses).toBeCloseTo(12 + 10 + 10)
-    expect(s.expenseCount).toBe(3)
+    expect(s.monthlyExpenses).toBeCloseTo(12 + 10 + 10 + 20)
+    expect(s.expenseCount).toBe(4)
     expect(s.monthlyIncome).toBe(3000)
     expect(s.incomeCount).toBe(1)
   })

@@ -83,6 +83,7 @@ pub fn after(cadence: RecurringCadence, from: NaiveDate, periods: u32) -> NaiveD
         RecurringCadence::Weekly => days(7),
         RecurringCadence::Biweekly => days(14),
         RecurringCadence::Monthly => months(1),
+        RecurringCadence::Bimonthly => months(2),
         RecurringCadence::Quarterly => months(3),
         RecurringCadence::Yearly => months(12),
     };

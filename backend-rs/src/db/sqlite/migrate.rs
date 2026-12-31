@@ -78,6 +78,8 @@ const V31_SG_SIDECAR_SESSION: &str = include_str!("migrations/V31__sg_sidecar_se
 
 const V32_RECURRING_DUE_MARGIN: &str = include_str!("migrations/V32__recurring_due_margin.sql");
 
+const V33_RECURRING_TWO_MONTHS: &str = include_str!("migrations/V33__recurring_two_months.sql");
+
 /// Metadata table tracking applied SQLite schema migrations.
 pub const HISTORY_TABLE: &str = "picsou_sqlite_migrations";
 
@@ -366,6 +368,13 @@ pub fn migrations() -> Vec<SqliteMigration> {
             sql: V32_RECURRING_DUE_MARGIN,
             checksum: sha256_checksum(V32_RECURRING_DUE_MARGIN),
             mode: MigrationMode::Transactional,
+        },
+        SqliteMigration {
+            version: "33",
+            description: "recurring two months",
+            sql: V33_RECURRING_TWO_MONTHS,
+            checksum: sha256_checksum(V33_RECURRING_TWO_MONTHS),
+            mode: MigrationMode::TableRebuild,
         },
     ]
 }
@@ -1791,5 +1800,60 @@ mod tests {
             Ok(())
         })
         .expect("v32");
+    }
+
+    #[test]
+    fn v33_accepts_a_rhythm_of_two_months_and_keeps_the_series_and_their_payments() {
+        let db = SqliteDb::open_in_memory().expect("open in-memory SQLite");
+        let all = migrations();
+        type Row = Vec<rusqlite::types::Value>;
+        let read = |conn: &Connection, sql: &str| -> Result<Vec<Row>, rusqlite::Error> {
+            let mut statement = conn.prepare(sql)?;
+            let columns = statement.column_count();
+            statement
+                .query_map([], |r| (0..columns).map(|i| r.get(i)).collect())?
+                .collect()
+        };
+        let series = "SELECT * FROM recurring_series ORDER BY id";
+        let payments = "SELECT id, recurring_series_id FROM \"transaction\" ORDER BY id";
+        let indexes = "SELECT name, sql FROM sqlite_master WHERE type = 'index' \
+                       AND tbl_name = 'recurring_series' ORDER BY name";
+        db.with_conn(|conn| {
+            assert_eq!(migrate_with(conn, &all[..32])?, 32);
+            conn.execute_batch(
+                "INSERT INTO family_member (id, display_name, is_managed) VALUES (1, 'Bob', 0);
+                 INSERT INTO account (id, name, member_id) VALUES (1, 'Current', 1);
+                 INSERT INTO recurring_series (id, member_id, label, counterparty, expected_amount, cadence,
+                     next_due_date, last_seen_date, status, confidence, amount_min, amount_max, is_variable,
+                     previous_amount, price_changed_at, auto_confirmed, edited, amount_typed, due_margin_days)
+                     VALUES (1, 1, 'Power', 'POWER', '-50', 'MONTHLY', '2026-02-05', '2026-01-05', 'CONFIRMED',
+                             '0.9', '-60', '-40', 1, '-45', '2025-12-05', 1, 1, 1, 3),
+                            (2, 1, 'Gym', NULL, '-20', 'QUARTERLY', NULL, NULL, 'IGNORED', NULL, NULL, NULL, 0,
+                             NULL, NULL, 0, 0, 0, NULL),
+                            (50, 1, 'Gone', NULL, '-20', 'YEARLY', NULL, NULL, 'SUGGESTED', NULL, NULL, NULL, 0,
+                             NULL, NULL, 0, 0, 0, NULL);
+                 DELETE FROM recurring_series WHERE id = 50;
+                 INSERT INTO \"transaction\" (account_id, date, amount, recurring_series_id)
+                     VALUES (1, '2026-01-05', '-50', 1), (1, '2026-01-06', '-9', NULL);",
+            )?;
+            let water = "INSERT INTO recurring_series (member_id, label, expected_amount, cadence) \
+                         VALUES (1, 'Water', '-40', 'BIMONTHLY')";
+            assert!(conn.execute(water, []).is_err(), "the old CHECK refuses the new rhythm");
+            let before = [read(conn, series)?, read(conn, payments)?, read(conn, indexes)?];
+            assert_eq!([before[0].len(), before[1].len(), before[2].len()], [2, 2, 2]);
+
+            assert_eq!(migrate_with(conn, &all[..33])?, 1);
+
+            let after = [read(conn, series)?, read(conn, payments)?, read(conn, indexes)?];
+            assert_eq!(after, before);
+            conn.execute(water, [])?;
+            assert!(conn.last_insert_rowid() > 50, "the id of a deleted row is not reused");
+            assert!(super::super::query_foreign_key_violations(conn)?.is_empty());
+            Ok(())
+        })
+        .expect("v33");
+        db.with_conn(|conn| Ok(migrate_with(conn, &all)?))
+            .expect("the later migrations");
+        db.verify_schema().expect("schema parity after V33");
     }
 }
