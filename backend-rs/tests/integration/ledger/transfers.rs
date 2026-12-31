@@ -121,6 +121,88 @@ async fn an_uncategorised_debit_and_credit_on_two_owned_accounts_become_an_inter
     assert_eq!(f.category_of(inc).await, Some(f.virement.id));
 }
 
+/// A friend's refund of the same amount is not the other side of a purchase.
+#[tokio::test]
+async fn a_card_purchase_is_not_the_other_side_of_a_refund_on_another_account() {
+    let f = Fixture::new().await;
+    let checking = f.account(AccountType::Checking).await;
+    let livret = f.account(AccountType::LivretA).await;
+    let card = f.account(AccountType::CreditCard).await;
+    let purchase = f.tx(card, "2026-11-02", "-15.00").await;
+    let refund = f.tx(checking, "2026-11-03", "15.00").await;
+    assert_eq!(f.pair().await, 0);
+    assert_eq!(f.category_of(purchase).await, None);
+    assert_eq!(f.category_of(refund).await, None);
+
+    // Its amount does not make a true transfer ambiguous either.
+    let out = f.tx(livret, "2026-11-03", "-15.00").await;
+    assert_eq!(f.pair().await, 2);
+    assert_eq!(f.category_of(purchase).await, None);
+    assert_eq!(f.category_of(out).await, Some(f.virement.id));
+    assert_eq!(f.category_of(refund).await, Some(f.virement.id));
+}
+
+#[tokio::test]
+async fn a_card_repayment_is_a_transfer() {
+    let f = Fixture::new().await;
+    let checking = f.account(AccountType::Checking).await;
+    let card = f.account(AccountType::CreditCard).await;
+    let paid = f.tx(checking, "2026-11-05", "-80.00").await;
+    let repaid = f.tx(card, "2026-11-05", "80.00").await;
+    assert_eq!(f.pair().await, 2);
+    assert_eq!(f.category_of(paid).await, Some(f.virement.id));
+    assert_eq!(f.category_of(repaid).await, Some(f.virement.id));
+}
+
+/// The wallet's side is filed as a transfer when it is imported; what the wallet then pays is counted.
+#[tokio::test]
+async fn a_wallet_topped_up_by_card_is_a_transfer() {
+    let f = Fixture::new().await;
+    let card = f.account(AccountType::CreditCard).await;
+    let wallet = f.account(AccountType::Checking).await;
+    let out = f.tx(card, "2026-11-02", "-100.00").await;
+    let mut topped_up = Fixture::row(wallet, "2026-11-02", "100.00");
+    topped_up.category_id = Some(f.virement.id);
+    f.insert(topped_up).await;
+    assert_eq!(f.pair().await, 1);
+    assert_eq!(f.category_of(out).await, Some(f.virement.id));
+}
+
+#[tokio::test]
+async fn a_purchase_refunded_on_the_card_leaves_an_equal_expense_alone() {
+    let f = Fixture::new().await;
+    let checking = f.account(AccountType::Checking).await;
+    let card = f.account(AccountType::CreditCard).await;
+    f.tx(card, "2026-11-02", "-30.00").await;
+    let expense = f.tx(checking, "2026-11-03", "-30.00").await;
+    let refunded = f.tx(card, "2026-11-04", "30.00").await;
+    assert_eq!(f.pair().await, 0);
+    assert_eq!(f.category_of(expense).await, None);
+    assert_eq!(f.category_of(refunded).await, None);
+}
+
+/// Their bill is paid from the current account and never listed on the card: a merchant gave the
+/// money back.
+#[tokio::test]
+async fn money_into_a_deferred_or_immediate_debit_card_is_no_repayment() {
+    let f = Fixture::new().await;
+    let checking = f.account(AccountType::Checking).await;
+    for (nature, amount) in [("DEFERRED_DEBIT", "20.00"), ("IMMEDIATE_DEBIT", "25.00")] {
+        let card = f.account(AccountType::CreditCard).await;
+        picsou::db::query("UPDATE account SET card_nature = $1 WHERE id = $2")
+            .bind(nature)
+            .bind(card)
+            .execute(&f.app.state.db)
+            .await
+            .unwrap();
+        let bill = f.tx(checking, "2026-11-12", &format!("-{amount}")).await;
+        let refunded = f.tx(card, "2026-11-13", amount).await;
+        assert_eq!(f.pair().await, 0, "{nature}");
+        assert_eq!(f.category_of(bill).await, None, "{nature}");
+        assert_eq!(f.category_of(refunded).await, None, "{nature}");
+    }
+}
+
 /// The case in the issue: one leg already a transfer, the Livret credit uncategorised.
 #[tokio::test]
 async fn a_leg_already_in_a_transfer_category_keeps_it_and_its_partner_is_categorised() {

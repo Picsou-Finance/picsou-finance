@@ -672,11 +672,13 @@ fn candidate(
 /// The rows of a transfer category, and those without a category whose other leg is in another
 /// account: a first import is detected before its transfers are categorised. That leg has no category
 /// either, or a transfer one when the money comes in, since a false income costs more than a missed
-/// bill. A loan's side of a repayment is no other leg, as when transfers are paired.
+/// bill. As when transfers are paired, a loan's side of a repayment is no other leg, nor is a card
+/// purchase that of a refund.
 fn internal_transfers(
     transactions: &[Transaction],
     categories: &HashSet<i64>,
     loans: &HashSet<i64>,
+    cards: &transfers::Cards,
 ) -> HashSet<i64> {
     let mut legs: HashMap<Decimal, Vec<&Transaction>> = HashMap::new();
     for t in transactions {
@@ -688,7 +690,13 @@ fn internal_transfers(
     let has_other_leg = |t: &Transaction| {
         legs.get(&-t.amount).is_some_and(|legs| {
             legs.iter().any(|leg| {
+                let (debit, credit) = if t.amount.is_sign_negative() {
+                    (t, *leg)
+                } else {
+                    (*leg, t)
+                };
                 leg.account_id != t.account_id
+                    && transfers::may_face(debit, credit, cards, categories)
                     && (leg.category_id.is_none() || t.amount.is_sign_positive())
                     && (leg.date - t.date).num_days().unsigned_abs() <= transfers::MAX_DAY_GAP
             })
@@ -1046,7 +1054,12 @@ async fn find(state: &AppState, member_id: i64, today: NaiveDate) -> AppResult<F
         AccountType::CreditCard,
     ]);
     // With the dividends: one may be the other leg of a transfer.
-    let transfers = internal_transfers(&transactions, &categories, &loans);
+    let transfers = internal_transfers(
+        &transactions,
+        &categories,
+        &loans,
+        &transfers::card_natures(&visible),
+    );
     let answered = recurring::answered(&state.db, member_id).await?;
     let mut last_dividends = HashMap::new();
     for t in transactions.iter().filter(|t| is_dividend(t)) {
