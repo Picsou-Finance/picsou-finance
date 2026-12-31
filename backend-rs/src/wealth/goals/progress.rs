@@ -204,12 +204,10 @@ fn is_on_track_from_actuals(
         let value = manuals
             .and_then(|rows| rows.get(&key))
             .copied()
-            .or_else(|| {
-                if actual.incomplete {
-                    None
-                } else {
-                    actual.actual
-                }
+            .or(if actual.incomplete {
+                None
+            } else {
+                actual.actual
             })?;
         objective += overrides
             .and_then(|rows| rows.get(&key))
