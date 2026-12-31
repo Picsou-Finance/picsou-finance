@@ -3,6 +3,7 @@
 //! upcoming-payments calendar. Detection is in [super::detection].
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -12,15 +13,17 @@ use serde::{Deserialize, Serialize};
 
 use super::categories::require;
 use super::params::Params;
-use super::repo::{amount_in_eur, column_scale};
+use super::repo::{self, amount_in_eur, column_scale};
 use super::{detection, jdec};
 use crate::AppState;
 use crate::auth::Auth;
-use crate::db::{DbExec, DbFromRow, DbTx};
+use crate::db::{DbExec, DbFromRow, DbHandle, DbTx};
 use crate::error::{AppError, AppResult};
 use crate::http::json::{Errors, Json, Path, Validate};
 use crate::ledger::accounts;
-use crate::ledger::model::{AccountType, Category, RecurringCadence};
+use crate::ledger::categorize;
+use crate::ledger::merchants::KnowledgeBase;
+use crate::ledger::model::{AccountType, Category, RecurringCadence, Transaction};
 use crate::ledger::sync_values::java_trim;
 use crate::routes::Routes;
 
@@ -289,6 +292,57 @@ pub async fn delete_dividend_suggestions<'e>(
     .bind(member_id)
     .fetch_all(db)
     .await
+}
+
+/// The category the member gave each series they follow.
+pub async fn followed_categories<'e>(
+    db: impl DbExec<'e>,
+    member_id: i64,
+) -> sqlx::Result<HashMap<i64, i64>> {
+    let rows: Vec<(i64, i64)> = crate::db::query_as(
+        "SELECT id, category_id FROM recurring_series \
+         WHERE member_id = $1 AND status = 'CONFIRMED' AND category_id IS NOT NULL",
+    )
+    .bind(member_id)
+    .fetch_all(db)
+    .await?;
+    Ok(rows.into_iter().collect())
+}
+
+/// Files a payment under the category of its series, unless it has one.
+pub fn take_category(t: &mut Transaction, followed: &HashMap<i64, i64>) -> bool {
+    let of_series = t.recurring_series_id.and_then(|id| followed.get(&id));
+    match of_series {
+        Some(category) if t.category_id.is_none() => {
+            t.category_id = Some(*category);
+            true
+        }
+        _ => false,
+    }
+}
+
+/// Files the payments of the followed series that have no category, as a recategorization would: the
+/// rules and the brands first, since several banks leave their rows to it and a rule may be newer
+/// than the payment.
+pub async fn file_payments(
+    conn: &mut DbHandle<'_>,
+    member_id: i64,
+    now: DateTime<Utc>,
+) -> sqlx::Result<()> {
+    let followed = followed_categories(&mut *conn, member_id).await?;
+    let series: Vec<i64> = followed.keys().copied().collect();
+    let rows = repo::uncategorized_of_series(&mut *conn, member_id, &series).await?;
+    if rows.is_empty() {
+        return Ok(());
+    }
+    let brands = Arc::new(KnowledgeBase::load_on(&mut *conn).await?);
+    let context = categorize::load_context_on(&mut *conn, brands, member_id, now).await?;
+    for mut row in rows {
+        if categorize::auto_categorize(&mut row, &context) || take_category(&mut row, &followed) {
+            repo::save_automatic_categorization(&mut *conn, &row).await?;
+        }
+    }
+    Ok(())
 }
 
 /// Lets the detection bring the series up to date again: a payment came that the member's edit did not

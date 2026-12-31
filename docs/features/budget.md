@@ -220,7 +220,7 @@ category. The offline brand KB therefore slots in as a pure **fallback** after t
 touching neither the engine nor its invariant. Precedence, highest first:
 
 ```
-USER rule  >  learned AUTO rule  >  brand KB fallback  >  uncategorized
+USER rule  >  learned AUTO rule  >  brand KB fallback  >  category of the recurring series  >  uncategorized
 ```
 
 The pipeline for one transaction is `CategorizationService.autoCategorize`:
@@ -234,6 +234,16 @@ The pipeline for one transaction is `CategorizationService.autoCategorize`:
    against the member's `categoriesBySlug`. **No per-member `BRAND` rows are ever written** — the
    KB is consulted directly in memory, so a member who never wrote a rule is still fully
    categorized.
+5. **Category of the series** (`recurring::take_category`): a payment linked to a `CONFIRMED` series
+   takes the category the member gave it. Rules read the wording, which may say nothing of what is
+   paid (`PAYPAL EUROPE`, a reference); the link does. An import categorizes a row before the
+   detection links it, so this step is not in the import: `recurring::file_payments` runs at the end
+   of each detection (a sync of the same day that brings nothing new runs none), and recategorize runs
+   it over every row. Both try the steps above first: several banks leave their rows to the next
+   recategorize, and a rule may be newer than the payment. A suggested or ignored series gives nothing.
+   Changing the category of a series later leaves the payments already filed as they are. A series
+   filed as savings stays one: the detection does not count the payments of a followed series as
+   transfers.
 
 `recategorizeUncategorized(member)` (`POST /api/categorization-rules/recategorize`) re-runs the
 whole pipeline over everything still uncategorized — useful after a new rule, a fresh sync, or a

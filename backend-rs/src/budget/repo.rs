@@ -295,6 +295,23 @@ pub async fn uncategorized<'e>(
     .await
 }
 
+/// The rows of [`uncategorized`] that belong to one of the series.
+pub async fn uncategorized_of_series<'e>(
+    db: impl DbExec<'e>,
+    member_id: i64,
+    series: &[i64],
+) -> sqlx::Result<Vec<Transaction>> {
+    crate::db::query_as::<Transaction>(&format!(
+        "SELECT {TX} {} WHERE a.member_id = $1 AND a.hidden = false AND t.category_id IS NULL \
+         AND t.budget_neutral = false AND t.recurring_series_id = ANY($2) ORDER BY t.date DESC, t.id DESC",
+        member_join()
+    ))
+    .bind(member_id)
+    .bind(series)
+    .fetch_all(db)
+    .await
+}
+
 /// findChangeable: rows on visible accounts a new rule could change (no category, or one not set
 /// by hand).
 pub async fn changeable<'e>(db: impl DbExec<'e>, member_id: i64) -> sqlx::Result<Vec<Transaction>> {

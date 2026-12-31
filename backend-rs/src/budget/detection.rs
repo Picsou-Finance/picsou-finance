@@ -716,8 +716,13 @@ struct Context {
 }
 
 impl Context {
+    /// A payment of a series the member follows is none, whatever its category: savings filed as a
+    /// transfer are still paid every month.
     fn is_transfer(&self, t: &Transaction) -> bool {
-        self.transfers.contains(&t.id)
+        let followed = t
+            .recurring_series_id
+            .is_some_and(|s| self.followed.contains_key(&s));
+        self.transfers.contains(&t.id) && !followed
     }
 
     /// The series of the group, when the member follows it.
@@ -1148,6 +1153,7 @@ pub async fn detect(state: &AppState, member_id: i64, today: NaiveDate) -> AppRe
     for (row, series) in copies.filter(|(_, s)| stored.contains(s)) {
         link(&mut conn.as_handle(), series, &[row]).await?;
     }
+    recurring::file_payments(&mut conn.as_handle(), member_id, state.clock.now()).await?;
     conn.commit().await?;
     Ok(upserted)
 }

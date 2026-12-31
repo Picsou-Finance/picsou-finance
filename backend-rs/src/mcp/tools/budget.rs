@@ -182,7 +182,7 @@ pub fn specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "apply_rule_to_transactions",
-            description: "Re-run the authenticated member's full categorization pipeline (rules, then the offline merchant knowledge base) over every still-uncategorized transaction. Never overrides an existing category. Returns how many transactions were assigned a category.",
+            description: "Re-run the authenticated member's full categorization pipeline (rules, then the offline merchant knowledge base, then the category of the recurring series the transaction belongs to) over every still-uncategorized transaction. Never overrides an existing category. Returns how many transactions were assigned a category.",
             scope: "budget:rules-write",
             input_schema: schema_empty(),
         },
