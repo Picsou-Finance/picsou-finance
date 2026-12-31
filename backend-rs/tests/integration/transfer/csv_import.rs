@@ -163,6 +163,284 @@ async fn invalid_rows_are_reported_and_valid_ones_still_imported() {
     assert_eq!(stored[1].2, Some("100.00000000".parse().unwrap()));
 }
 
+/// The shape of Trade Republic's own export: a timestamp before the date, an account type before
+/// the side, fees and sold shares printed as negative figures, and income lines that carry shares.
+const TRADE_REPUBLIC: &str = "datetime,date,account_type,category,type,asset_class,name,symbol,shares,price,amount,fee,tax,currency\n\
+2024-01-02T09:00:00.000Z,2024-01-02,DEFAULT,TRADING,BUY,STOCK,Airbus,AIR.PA,10,100.00,-1000.00,-1.00,,EUR\n\
+2024-01-03T09:00:00.000Z,2024-01-03,DEFAULT,TRADING,BUY,STOCK,Airbus,AIR.PA,5,110.00,-550.00,,,EUR\n\
+2024-01-04T09:00:00.000Z,2024-01-04,DEFAULT,TRADING,SELL,STOCK,Airbus,AIR.PA,-3,120.00,360.00,-1.00,,EUR\n\
+2024-01-05T09:00:00.000Z,2024-01-05,DEFAULT,CASH,DIVIDEND,STOCK,Airbus,AIR.PA,12,0.50,6.00,,,EUR\n";
+
+async fn import_as_suggested(
+    client: &Client,
+    account_id: i64,
+    content: &str,
+) -> picsou::testing::Response {
+    let body = preview(client, account_id, content).await.json();
+    let mut request = commit(&body, body["suggestedMapping"].clone());
+    request["sideValueMap"] = Value::Null;
+    client
+        .post(&format!("/api/accounts/{account_id}/transactions/import"))
+        .json(&request)
+        .send()
+        .await
+}
+
+#[tokio::test]
+async fn a_trade_republic_export_imports_its_trades_with_the_suggested_mapping() {
+    let app = TestApp::with_admin().await;
+    let client = app.login_admin().await;
+    let cto = account(
+        &app,
+        admin_member(&app).await,
+        AccountType::CompteTitres,
+        true,
+    )
+    .await;
+
+    let response = import_as_suggested(&client, cto.id, TRADE_REPUBLIC).await;
+
+    assert_eq!(response.status, 201, "{}", response.text());
+    assert_eq!(
+        response.json(),
+        json!({"imported": 3, "skipped": 1, "duplicates": 0, "errors": [
+            {"rowNumber": 5, "message": "'DIVIDEND' is income, not a BUY or SELL"},
+        ]})
+    );
+    let stored = rows(&app, cto.id).await;
+    let amounts: Vec<(&str, Decimal)> = stored.iter().map(|r| (r.0.as_str(), r.1)).collect();
+    assert_eq!(
+        amounts,
+        [
+            ("BUY", "-1001".parse().unwrap()),
+            ("BUY", "-550".parse().unwrap()),
+            ("SELL", "359".parse().unwrap()),
+        ]
+    );
+    let quantity: Decimal = picsou::db::query_scalar(
+        "SELECT quantity FROM account_holding WHERE account_id = $1 AND ticker = 'AIR.PA'",
+    )
+    .bind(cto.id)
+    .fetch_one(&app.state.db)
+    .await
+    .unwrap();
+    assert_eq!(quantity, Decimal::from(12));
+}
+
+#[tokio::test]
+async fn income_lines_are_refused_and_other_unknown_sides_still_follow_the_amount() {
+    let app = TestApp::with_admin().await;
+    let client = app.login_admin().await;
+    let pea = account(&app, admin_member(&app).await, AccountType::Pea, true).await;
+    let csv = "date,side,ticker,qty,price,amount\n\
+2024-01-02,Souscription,AIR.PA,5,100,-500\n\
+2024-01-03,Dividende,AIR.PA,5,1,5\n\
+2024-01-04,Coupon,AIR.PA,5,1,5\n\
+2024-01-05,Intérêts,AIR.PA,5,1,5\n\
+2024-01-06,DISTRIBUTION,AIR.PA,5,1,5\n";
+
+    let response = import_as_suggested(&client, pea.id, csv).await;
+
+    assert_eq!(
+        response.json(),
+        json!({"imported": 1, "skipped": 4, "duplicates": 0, "errors": [
+            {"rowNumber": 3, "message": "'Dividende' is income, not a BUY or SELL"},
+            {"rowNumber": 4, "message": "'Coupon' is income, not a BUY or SELL"},
+            {"rowNumber": 5, "message": "'Intérêts' is income, not a BUY or SELL"},
+            {"rowNumber": 6, "message": "'DISTRIBUTION' is income, not a BUY or SELL"},
+        ]})
+    );
+    assert_eq!(rows(&app, pea.id).await[0].0, "BUY");
+}
+
+/// The rows that got in and the reasons of the others, for a file read as suggested.
+async fn trades_of(csv: &str) -> (Vec<(String, Decimal)>, Vec<String>) {
+    let app = TestApp::with_admin().await;
+    let client = app.login_admin().await;
+    let pea = account(&app, admin_member(&app).await, AccountType::Pea, true).await;
+    let response = import_as_suggested(&client, pea.id, csv).await;
+    assert_eq!(response.status, 201, "{}", response.text());
+    let errors = response.json()["errors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| format!("{}: {}", e["rowNumber"], e["message"].as_str().unwrap()))
+        .collect();
+    let stored = rows(&app, pea.id).await;
+    (stored.into_iter().map(|r| (r.0, r.1)).collect(), errors)
+}
+
+#[tokio::test]
+async fn a_negative_quantity_is_refused_on_a_purchase_and_on_a_side_read_from_the_amount() {
+    let (stored, errors) = trades_of(
+        "date,side,ticker,qty,price,amount\n\
+2024-01-02,buy,AIR.PA,5,100,-500\n\
+2024-01-03,buy,AIR.PA,-2,100,-200\n\
+2024-01-04,sell,AIR.PA,-2,100,200\n\
+2024-01-05,Transfert sortant,AIR.PA,-1,100,0\n",
+    )
+    .await;
+    assert_eq!(
+        stored,
+        [
+            ("BUY".to_owned(), Decimal::from(-500)),
+            ("SELL".to_owned(), Decimal::from(200)),
+        ]
+    );
+    assert_eq!(
+        errors,
+        [
+            "3: Missing or non-positive quantity",
+            "5: Missing or non-positive quantity",
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_cancelled_sale_is_never_a_sale_even_when_the_file_holds_no_other() {
+    let beside_its_sale = "date,side,ticker,qty,price,amount\n\
+2024-01-02,buy,AIR.PA,5,100,-500\n\
+2024-01-04,sell,AIR.PA,2,100,200\n\
+2024-01-05,sell,AIR.PA,-2,100,-200\n";
+    let (stored, errors) = trades_of(beside_its_sale).await;
+    assert_eq!(stored.len(), 2);
+    assert_eq!(errors, ["4: Missing or non-positive quantity"]);
+
+    let alone = "date,side,ticker,qty,price,amount\n\
+2024-01-02,buy,AIR.PA,5,100,-500\n\
+2024-01-05,sell,AIR.PA,-2,100,-200\n";
+    let (stored, errors) = trades_of(alone).await;
+    assert_eq!(stored.len(), 1);
+    assert_eq!(errors, ["3: Missing or non-positive quantity"]);
+
+    let both_signs_reversed = "date,side,ticker,qty,price,amount\n\
+2024-01-02,buy,AIR.PA,5,100,-500\n\
+2024-01-04,sell,AIR.PA,-2,100,200\n\
+2024-01-05,sell,AIR.PA,2,100,-200\n";
+    let (stored, errors) = trades_of(both_signs_reversed).await;
+    assert_eq!(stored.len(), 2);
+    assert_eq!(errors, ["4: Missing or non-positive quantity"]);
+
+    let without_its_amount = "date,side,ticker,qty,price,amount\n\
+2024-01-02,buy,AIR.PA,5,100,-500\n\
+2024-01-04,sell,AIR.PA,2,100,200\n\
+2024-01-05,sell,AIR.PA,-2,100,\n";
+    let (stored, errors) = trades_of(without_its_amount).await;
+    assert_eq!(stored.len(), 2);
+    assert_eq!(errors, ["4: Missing or non-positive quantity"]);
+}
+
+#[tokio::test]
+async fn a_side_the_member_maps_wins_over_the_income_words_and_reads_a_negative_sale() {
+    let app = TestApp::with_admin().await;
+    let client = app.login_admin().await;
+    let pea = account(&app, admin_member(&app).await, AccountType::Pea, true).await;
+    let csv = "date,side,ticker,qty,price,amount\n\
+2024-01-03,Dividende,AIR.PA,5,1,5\n\
+2024-01-04,Cession,AIR.PA,-2,100,200\n";
+    let body = preview(&client, pea.id, csv).await.json();
+    let mut request = commit(&body, body["suggestedMapping"].clone());
+    request["sideValueMap"] = json!({"Dividende": "BUY", "Cession": "SELL"});
+    let response = client
+        .post(&format!("/api/accounts/{}/transactions/import", pea.id))
+        .json(&request)
+        .send()
+        .await;
+    assert_eq!(response.json()["imported"], 2, "{}", response.text());
+    let stored = rows(&app, pea.id).await;
+    assert_eq!(stored[0].0, "BUY");
+    assert_eq!(
+        (stored[1].0.as_str(), stored[1].1),
+        ("SELL", Decimal::from(200))
+    );
+}
+
+#[tokio::test]
+async fn fees_of_both_signs_stay_ambiguous_but_a_line_that_is_no_trade_does_not_count() {
+    let mixed = "date,side,ticker,qty,price,fees,amount\n\
+2024-01-02,buy,AIR.PA,5,100,-1,-500\n\
+2024-01-03,buy,AIR.PA,5,100,1,-500\n";
+    assert_eq!(trades_of(mixed).await.1, ["2: Fees cannot be negative"]);
+
+    let refund = "date,side,ticker,qty,price,fees,amount\n\
+2024-01-02,buy,AIR.PA,5,100,-1,-500\n\
+2024-01-03,Remboursement,,,,1,1\n";
+    let (stored, errors) = trades_of(refund).await;
+    assert_eq!(stored, [("BUY".to_owned(), Decimal::from(-501))]);
+    assert_eq!(errors, ["3: Missing or non-positive quantity"]);
+
+    let income = "date,side,ticker,qty,price,fees,amount\n\
+2024-01-02,buy,AIR.PA,5,100,-1,-500\n\
+2024-01-03,Dividende,AIR.PA,5,1,1,5\n";
+    let (stored, errors) = trades_of(income).await;
+    assert_eq!(stored, [("BUY".to_owned(), Decimal::from(-501))]);
+    assert_eq!(errors, ["3: 'Dividende' is income, not a BUY or SELL"]);
+}
+
+#[tokio::test]
+async fn a_detached_coupon_or_a_reversed_dividend_trades_nothing_and_a_reinvested_one_buys() {
+    let (stored, errors) = trades_of(
+        "date,side,ticker,qty,price,amount\n\
+2024-01-02,Titres achetés,AIR.PA,5,100,500\n\
+2024-01-03,Détachement de droits,AIRDS.PA,10,0,0\n\
+2024-01-04,Détachement de coupon,AIR.PA,5,1,5\n\
+2024-01-05,Dividend Reinvestment,AIR.PA,2,100,-200\n\
+2024-01-08,DIVIDEND,AIR.PA,5,1,-5\n",
+    )
+    .await;
+    assert_eq!(
+        stored,
+        [
+            ("BUY".to_owned(), Decimal::from(-500)),
+            ("BUY".to_owned(), Decimal::ZERO),
+            ("BUY".to_owned(), Decimal::from(-200)),
+        ]
+    );
+    assert_eq!(
+        errors,
+        [
+            "4: 'Détachement de coupon' is income, not a BUY or SELL",
+            "6: 'DIVIDEND' is income, not a BUY or SELL",
+        ]
+    );
+}
+
+#[tokio::test]
+async fn other_headers_with_several_type_or_date_columns_keep_their_guess() {
+    let app = TestApp::with_admin().await;
+    let client = app.login_admin().await;
+    let pea = account(&app, admin_member(&app).await, AccountType::Pea, true).await;
+    for (header, date, side, instrument) in [
+        (
+            "Date,Instrument type,Side,ISIN,Quantity,Price,Amount",
+            0,
+            1,
+            3,
+        ),
+        (
+            "Date,Transaction Type,Type,Symbol,Quantity,Price,Amount",
+            0,
+            1,
+            3,
+        ),
+        (
+            "Date valeur,Date,Sens,Valeur,Quantité,Cours,Montant",
+            0,
+            2,
+            3,
+        ),
+        ("Datetime,Side,Symbol,Quantity,Price", 0, 1, 2),
+    ] {
+        let body = preview(&client, pea.id, &format!("{header}\n"))
+            .await
+            .json();
+        let guess = &body["suggestedMapping"];
+        assert_eq!(guess["date"], date, "{header}");
+        assert_eq!(guess["side"], side, "{header}");
+        assert_eq!(guess["tickerOrIsin"], instrument, "{header}");
+    }
+}
+
 #[tokio::test]
 async fn figures_too_large_for_a_decimal_are_reported_on_their_row() {
     let app = TestApp::with_admin().await;
