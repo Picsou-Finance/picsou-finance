@@ -43,7 +43,7 @@ pub enum RateBasis {
     Net,
 }
 
-/// The official rates and ceilings of the regulated books (service-public.fr, in force since 2026-08-01).
+/// The official rates and ceilings of the regulated books (service-public.fr, in force on 2026-12-31).
 pub struct RegulatedRates;
 
 impl RegulatedRates {
