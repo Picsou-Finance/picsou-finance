@@ -22,9 +22,9 @@ const PRODUCTS: SavingsProduct[] = ['LIVRET_A', 'LDDS', 'LEP', 'COMMERCIAL']
 const REGULATED: SavingsProduct[] = ['LIVRET_A', 'LDDS', 'LEP']
 
 const DEFAULT_RATES: Record<SavingsProduct, number> = {
-  LIVRET_A: 2.40,
-  LDDS: 2.40,
-  LEP: 3.50,
+  LIVRET_A: 1.70,
+  LDDS: 1.70,
+  LEP: 2.50,
   COMMERCIAL: 2.00,
 }
 

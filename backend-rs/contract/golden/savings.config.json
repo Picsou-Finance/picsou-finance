@@ -7,7 +7,7 @@
         {
           "accountId": "<id:1>",
           "accountName": "LIVRET A M DUPONT",
-          "defaultAnnualRate": 2.40,
+          "defaultAnnualRate": 1.70,
           "suggestedProduct": "LIVRET_A",
           "uncertain": false
         }

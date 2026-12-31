@@ -1,0 +1,1 @@
+- Livret A and LDDS now default to 1.70 % and LEP to 2.50 %, the rates in force since 1 August 2026.
