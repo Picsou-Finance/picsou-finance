@@ -1135,7 +1135,14 @@ VALIDATION_HTML = SECURISATION_HTML.replace(
 )
 
 
-def securisation_handler(*, home_lands_on_securisation, requested, account_list=None):
+def securisation_handler(
+    *,
+    home_lands_on_securisation,
+    requested,
+    account_list=None,
+    home=HOME_LINKING_TO_SECURISATION_HTML,
+    confirmation_status=302,
+):
     """The pages after an accepted password; the app push is approved at once."""
     if account_list is None:
         account_list = httpx.Response(200, text=DASHBOARD_HTML)
@@ -1147,7 +1154,7 @@ def securisation_handler(*, home_lands_on_securisation, requested, account_list=
         if request.url.path == "/":
             if home_lands_on_securisation:
                 return httpx.Response(302, headers={"Location": "/securisation"})
-            return httpx.Response(200, text=HOME_LINKING_TO_SECURISATION_HTML)
+            return httpx.Response(200, text=home)
         if request.url.path == "/dashboard/liste-comptes":
             if isinstance(account_list, Exception):
                 raise account_list
@@ -1156,7 +1163,7 @@ def securisation_handler(*, home_lands_on_securisation, requested, account_list=
             return httpx.Response(200, text=SECURISATION_HTML)
         if request.url.path == "/securisation/validation":
             if request.method == "POST":
-                return httpx.Response(302, headers={"Location": "/"})
+                return httpx.Response(confirmation_status, headers={"Location": "/"})
             return httpx.Response(200, text=VALIDATION_HTML)
         raise AssertionError(f"unexpected request: {request.url}")
 
@@ -1226,12 +1233,12 @@ class SecurisationLoginTest(unittest.IsolatedAsyncioTestCase):
     async def asyncTearDown(self):
         await _pending.close_all()
 
-    async def _initiate(self, *, home_lands_on_securisation, account_list=None):
+    async def _initiate(self, *, home_lands_on_securisation, **pages):
         requested: list[str] = []
         handler = securisation_handler(
             home_lands_on_securisation=home_lands_on_securisation,
             requested=requested,
-            account_list=account_list,
+            **pages,
         )
         with (
             mock.patch("main._new_client", return_value=build_client(handler)),
@@ -1240,9 +1247,9 @@ class SecurisationLoginTest(unittest.IsolatedAsyncioTestCase):
             result = await initiate(InitiateRequest(customerId="12345678", password="1234"))
         return result, requested
 
-    async def _complete(self, *, home_lands_on_securisation, account_list=None):
+    async def _complete(self, *, home_lands_on_securisation, **pages):
         handler = securisation_handler(
-            home_lands_on_securisation=home_lands_on_securisation, requested=[], account_list=account_list
+            home_lands_on_securisation=home_lands_on_securisation, requested=[], **pages
         )
         await _pending.put(
             "attempt",
@@ -1271,12 +1278,14 @@ class SecurisationLoginTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_a_signed_in_home_with_a_parked_account_list_asks_for_the_app_push(self):
         # Without the push, the session is stored and every sync reads it as expired.
-        result, _ = await self._initiate(
-            home_lands_on_securisation=False,
-            account_list=httpx.Response(302, headers={"Location": "/securisation/validation"}),
-        )
-
-        self.assertTrue(result["mfaRequired"])
+        for home in (HOME_HTML, HOME_LINKING_TO_SECURISATION_HTML):
+            with self.subTest(links_to_securisation=home != HOME_HTML):
+                result, _ = await self._initiate(
+                    home_lands_on_securisation=False,
+                    account_list=httpx.Response(302, headers={"Location": "/securisation/validation"}),
+                    home=home,
+                )
+                self.assertTrue(result["mfaRequired"])
 
     async def test_only_a_redirect_of_the_account_list_to_securisation_asks_for_the_app_push(self):
         # An outage is for the sync to report, and /securisation-info is another page.
@@ -1311,9 +1320,20 @@ class SecurisationLoginTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(raised.exception.status_code, 502)
         self.assertEqual(raised.exception.detail, "UPSTREAM_FORMAT_CHANGED")
 
+    async def test_an_outage_on_the_confirmation_is_not_a_format_change(self):
+        for status in (408, 429, 503):
+            with self.subTest(status=status):
+                with self.assertLogs(level="WARNING") as logs, self.assertRaises(HTTPException) as raised:
+                    await self._complete(home_lands_on_securisation=True, confirmation_status=status)
+                self.assertEqual(raised.exception.detail, "UPSTREAM_UNAVAILABLE")
+                self.assertIn(f"HTTP {status} on /securisation/validation", "\n".join(logs.output))
+
     async def test_a_validation_that_reaches_the_signed_in_home_returns_the_session(self):
-        result = await self._complete(home_lands_on_securisation=False)
-        self.assertIsNotNone(result["sessionState"])
+        # An error page on the confirmation does not undo a session that is signed in.
+        for status in (302, 503):
+            with self.subTest(status=status):
+                result = await self._complete(home_lands_on_securisation=False, confirmation_status=status)
+                self.assertIsNotNone(result["sessionState"])
 
 
 if __name__ == "__main__":

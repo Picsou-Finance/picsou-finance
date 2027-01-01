@@ -987,7 +987,8 @@ impl NativeBourso {
             ));
         }
 
-        self.confirm_validation(&state.session, &state.validation_token)
+        let outage = self
+            .confirm_validation(&state.session, &state.validation_token)
             .await?;
 
         let home = self.home(&state.session).await?;
@@ -996,10 +997,9 @@ impl NativeBourso {
                 "BoursoBank session not usable after the app validation (home on securisation: {})",
                 home.on_securisation
             );
-            return Err(NativeError::new(
-                StatusCode::BAD_GATEWAY,
-                "UPSTREAM_FORMAT_CHANGED",
-            ));
+            return Err(outage.unwrap_or_else(|| {
+                NativeError::new(StatusCode::BAD_GATEWAY, "UPSTREAM_FORMAT_CHANGED")
+            }));
         }
 
         Ok(SessionResponse {
@@ -1241,14 +1241,16 @@ impl NativeBourso {
         Ok(false)
     }
 
+    /// Submits the securisation form once the push has been approved. Returns the outage it met,
+    /// if any: only the session tells whether the form still went through.
     async fn confirm_validation(
         &self,
         session: &SessionClient,
         validation_token: &str,
-    ) -> Result<(), NativeError> {
+    ) -> Result<Option<NativeError>, NativeError> {
         let origin = self.config.base_url.trim_end_matches('/');
         let referer = format!("{origin}{VALIDATION_PATH}");
-        let _ = session
+        let response = session
             .no_redirect
             .post(session.url(VALIDATION_PATH))
             .header(http::header::ORIGIN, origin)
@@ -1257,7 +1259,7 @@ impl NativeBourso {
             .send()
             .await
             .map_err(http_err)?;
-        Ok(())
+        Ok(outage(&response, VALIDATION_PATH))
     }
 
     // ─── Accounts collection ────────────────────────────────────────────────

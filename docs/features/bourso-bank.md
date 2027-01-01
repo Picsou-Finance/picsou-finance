@@ -556,15 +556,22 @@ See [the ADR](../decisions/2026-08-11-boursobank-httpx-sidecar.md).
 - **An unattended login sends the stored password once.** When it meets a second
   factor or a page Picsou cannot read, the session is deactivated and the panel
   asks to reconnect: otherwise every scheduled sync would send the password again.
+  The connector's answer does not say how far the login went, so an unreadable page
+  met before the password is sent ends the session too.
   If the factor is the app push, the member receives one that nothing waits for.
   Two answers keep the session, and the next sync signs in again:
   `UPSTREAM_UNAVAILABLE` (a 408, 429 or 5xx answer or a network failure at any step
   of the login, or a refused app push), and `FRAUD_ACK_REQUIRED`, whose message says
   what to do on the bank's site.
 - **Known limit: several identities.** The login checks the account list before
-  the switch to the personal identity. A list parked only after the switch reads
-  as `SESSION_EXPIRED`, and the next login does not ask for the push. Nobody has
+  the switch to the personal identity, and before any profile notice is dismissed.
+  A list parked only after the switch, or behind such a notice, reads as
+  `SESSION_EXPIRED`, and the next login does not ask for the push. Nobody has
   reported it.
+- **Known limit: servers at a hosting provider or behind a VPN.** From such an
+  address, `/securisation/validation` can answer "Opération non autorisée" instead
+  of the push form (live test described on #856). No notification is sent, and the
+  login fails with `UPSTREAM_FORMAT_CHANGED`: nothing tells that refusal apart yet.
 - **`API_URL` in `BRS_CONFIG` has escaped slashes** (`https:\/\/…`).
 - **The trading summary splits `account` and `positions` across sections.** Do
   not read them off the same list entry; that is the bug that reported a funded

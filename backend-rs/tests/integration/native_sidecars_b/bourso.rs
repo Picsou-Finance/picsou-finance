@@ -3281,21 +3281,59 @@ async fn a_refused_password_on_an_error_page_is_still_a_refused_password() {
 #[tokio::test]
 async fn a_signed_in_home_with_a_parked_account_list_asks_for_the_app_push() {
     // Without the push, the session is stored and every sync reads it as expired.
-    let server = MockServer::start().await;
-    mount_securisation_login(&server, false).await;
-    Mock::given(method("GET"))
-        .and(path("/dashboard/liste-comptes"))
-        .respond_with(
-            ResponseTemplate::new(302).insert_header("Location", "/securisation/validation"),
-        )
-        .mount(&server)
-        .await;
-    let bourso = bourso_for_server(&server);
+    for home in [home_html, home_linking_to_securisation_html] {
+        let server = MockServer::start().await;
+        mount_securisation_login(&server, false).await;
+        let api = format!("{}/services/api/v1.7", server.uri());
+        Mock::given(method("GET"))
+            .and(path("/"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(home(&api)))
+            .with_priority(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/dashboard/liste-comptes"))
+            .respond_with(
+                ResponseTemplate::new(302).insert_header("Location", "/securisation/validation"),
+            )
+            .mount(&server)
+            .await;
+        let bourso = bourso_for_server(&server);
 
-    let init = initiate_securisation_login(&bourso).await;
+        let init = initiate_securisation_login(&bourso).await;
 
-    assert_eq!(init["mfaRequired"], true);
-    assert_eq!(bourso.pending_len().await, 1);
+        assert_eq!(init["mfaRequired"], true);
+        assert_eq!(bourso.pending_len().await, 1);
+    }
+}
+
+#[tokio::test]
+async fn an_outage_on_the_confirmation_is_not_a_format_change() {
+    for status in [408, 429, 503] {
+        let server = MockServer::start().await;
+        mount_securisation_login(&server, true).await;
+        Mock::given(method("POST"))
+            .and(path("/securisation/validation"))
+            .respond_with(ResponseTemplate::new(status))
+            .with_priority(1)
+            .expect(1)
+            .mount(&server)
+            .await;
+        let bourso = bourso_for_server(&server);
+        let init = initiate_securisation_login(&bourso).await;
+        let process_id = init["processId"].as_str().expect("an app push attempt");
+
+        let (_, code) = bourso
+            .call(
+                Method::POST,
+                "/complete",
+                Some(json!({ "processId": process_id })),
+            )
+            .await
+            .unwrap_err();
+
+        assert_eq!(code, "UPSTREAM_UNAVAILABLE", "HTTP {status}");
+    }
 }
 
 #[tokio::test]

@@ -544,9 +544,12 @@ async def _await_app_push(client: httpx.AsyncClient, state: dict[str, Any]) -> b
     return False
 
 
-async def _confirm_validation(client: httpx.AsyncClient, validation_token: str) -> None:
-    """Submit the securisation form once the push has been approved."""
-    await client.post(
+async def _confirm_validation(client: httpx.AsyncClient, validation_token: str) -> HTTPException | None:
+    """Submit the securisation form once the push has been approved.
+
+    Returns the outage it met, if any: only the session tells whether the form still went through.
+    """
+    response = await client.post(
         VALIDATION_PATH,
         data={"form[_token]": validation_token},
         headers={
@@ -554,6 +557,7 @@ async def _confirm_validation(client: httpx.AsyncClient, validation_token: str) 
             "Referer": f"{BASE_URL}{VALIDATION_PATH}",
         },
     )
+    return _outage(response, VALIDATION_PATH)
 
 
 # ─── Accounts ───────────────────────────────────────────────────────────────
@@ -1046,14 +1050,14 @@ async def complete(req: CompleteRequest) -> dict:
     try:
         if not await _await_app_push(client, state):
             raise HTTPException(status_code=408, detail="APP_VALIDATION_TIMEOUT")
-        await _confirm_validation(client, state["validationToken"])
+        outage = await _confirm_validation(client, state["validationToken"])
         home = await _home(client)
         if not is_signed_in(home) or await _account_list_is_parked(client):
             log.warning(
                 "BoursoBank session not usable after the app validation (home on securisation: %s)",
                 landed_on_securisation(home),
             )
-            raise HTTPException(status_code=502, detail="UPSTREAM_FORMAT_CHANGED")
+            raise outage or HTTPException(status_code=502, detail="UPSTREAM_FORMAT_CHANGED")
         return {"sessionState": serialize_cookies(client)}
     except AccountsFormatError as exc:
         log.warning("BoursoBank validation rejected (code=%s): %s", exc.code, exc)
