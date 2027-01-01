@@ -512,7 +512,10 @@ async fn value<'a>(
     let quantities = port::quantities_in_range(exchange, positions)?;
     // Crypto-only: an unmapped coin must never be valued as the equity under the same symbol.
     let tickers: BTreeSet<String> = quantities.keys().cloned().collect();
-    let quotes = state.ledger.prices.quotes(&tickers, true, today).await;
+    let mut quotes = state.ledger.prices.quotes(&tickers, true, today).await;
+    if exchange == ExchangeType::Bitvavo {
+        quotes.retain(|_, q| valuation::usable_bitvavo_price(q.price));
+    }
     // Keep Bitvavo quotes on this account. A stock can use the very same ticker.
     let markets = if exchange == ExchangeType::Bitvavo
         && tickers.iter().any(|ticker| !quotes.contains_key(ticker))

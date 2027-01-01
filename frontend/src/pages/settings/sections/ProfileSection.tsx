@@ -11,6 +11,7 @@ import { useMemberProfile, useSaveMemberProfile } from '@/features/profile/hooks
 import { CurrencyDisplay } from '@/components/shared/CurrencyDisplay'
 import { DateField } from '@/components/shared/DateField'
 import { ErrorState } from '@/components/shared/ErrorState'
+import { FactRow, FactTable } from '@/components/shared/FactTable'
 import { NumericField } from '@/components/shared/NumericInput'
 import { PrivateAmountField } from '@/components/shared/PrivateAmountField'
 import { extractErrorMessage } from '@/lib/errors'
@@ -220,12 +221,9 @@ function ProfileForm({
         </div>
         {profile.monthlyNetIncome != null && (
           // Worked out by the server from the saved figures, so it follows a save, not the typing.
-          <div className="flex items-baseline justify-between gap-4 rounded-lg bg-muted/60 px-4 py-3">
-            <Text type="supporting" color="secondary">
-              {t('settings.profile.netIncomeDerived')}
-            </Text>
-            <CurrencyDisplay value={profile.monthlyNetIncome} className="font-semibold tabular-nums text-foreground" />
-          </div>
+          <FactTable>
+            <FactRow wide label={t('settings.profile.netIncomeDerived')} value={<CurrencyDisplay value={profile.monthlyNetIncome} />} />
+          </FactTable>
         )}
       </ProfileGroup>
 

@@ -51,7 +51,7 @@ export function LifeContractSection({ account }: { account: Account }) {
     : null
 
   return (
-    // Laid out as the other facts of an account page (a loan, an SCPI): one fact a line.
+    // Laid out as the other facts of an account page (a loan, an SCPI).
     <Card padding={5}>
       <Heading level={2}>{t('accounts.lifeContract.title')}</Heading>
       <FactTable className="mt-4">

@@ -16,6 +16,7 @@ import { ACCOUNT_COLORS, ACCOUNT_TYPES, NON_LEDGER_ACCOUNT_TYPES, SUPPORTED_CURR
 import { formatDate } from '@/lib/utils'
 import { extractErrorMessage } from '@/lib/errors'
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog'
+import { FactRow, FactTable } from '@/components/shared/FactTable'
 import { FileDropZone } from '@/components/shared/FileDropZone'
 import { useImportHomeBank, usePreviewHomeBank } from '@/features/homebank/hooks'
 import type {
@@ -484,16 +485,12 @@ export function HomeBankTab() {
 
       {result && (
         <div className="flex flex-col gap-5">
-          {/* Counts, not money: one ink for all, the labels say which is which. Rows rather than
-              tiles, so a label that wraps on a phone never pushes its number out of line. */}
-          <dl className="flex flex-col divide-y divide-border">
+          {/* Counts, not money: one ink for all, the labels say which is which. */}
+          <FactTable>
             {(['accountsCreated', 'accountsMapped', 'accountsSkipped', 'categoriesCreated', 'transactionsImported', 'transactionsSkipped'] as const).map(key => (
-              <div key={key} className="flex items-baseline justify-between gap-3 py-2 first:pt-0">
-                <dt><Text color="secondary">{t(`sync.homebank.${key}`)}</Text></dt>
-                <dd><Text weight="semibold" hasTabularNumbers>{result[key]}</Text></dd>
-              </div>
+              <FactRow key={key} id={key} label={t(`sync.homebank.${key}`)} value={result[key]} />
             ))}
-          </dl>
+          </FactTable>
           <div>
             <Button label={t('sync.homebank.done')} variant="primary" onClick={resetWizard} />
           </div>

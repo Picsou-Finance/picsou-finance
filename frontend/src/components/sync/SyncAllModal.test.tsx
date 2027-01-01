@@ -33,6 +33,8 @@ vi.mock('react-router', () => ({
 }))
 
 const { SyncAllModal } = await import('./SyncAllModal')
+// The sign-in view is a chunk of its own: loaded here, so that no test waits on it.
+await import('./SyncAllSignIn')
 
 const TR_ACCOUNT = {
   id: 1,
@@ -266,6 +268,13 @@ function makeClient() {
 }
 
 const REVOLUT_ACCOUNT = { ...TR_ACCOUNT, id: 3, name: 'Revolut Main', type: 'CHECKING', provider: 'Revolut' }
+
+/** Signing in happens in the dialog, in the connector's own panel: never on the Sync page. */
+async function expectSignInView(field: string, title = 'sync.all.reconnect') {
+  expect(await screen.findByLabelText(field)).toBeInTheDocument()
+  expect(screen.getByRole('heading', { name: title })).toBeInTheDocument()
+  expect(navigate).not.toHaveBeenCalled()
+}
 
 function renderModal(
   onOpenChange: (open: boolean) => void = () => {},
@@ -537,12 +546,12 @@ describe('SyncAllModal session providers', () => {
     await waitFor(() => expect(apiPost).toHaveBeenCalledWith('/yomoni/sync'))
   })
 
-  it('sends a Yomoni row requiring re-authentication to its tab instead of retrying it', async () => {
+  it('signs in to a Yomoni row requiring re-authentication in the dialog instead of retrying it', async () => {
     yomoniStatus = { connected: true, status: 'REAUTH_REQUIRED', lastSyncedAt: '2026-12-06T08:00:00Z' }
     renderModal()
     const row = (await screen.findByText('Yomoni')).closest('li') as HTMLElement
     fireEvent.click(within(row).getByRole('button'))
-    await waitFor(() => expect(navigate).toHaveBeenCalledWith('/sync?tab=yomoni'))
+    await expectSignInView('sync.yomoni.email')
     expect(apiPost).not.toHaveBeenCalledWith('/yomoni/sync')
   })
 
@@ -558,18 +567,18 @@ describe('SyncAllModal session providers', () => {
     await waitFor(() => expect(apiPost).toHaveBeenCalledWith('/wise/sync'))
   })
 
-  it('sends a Wise Jars row whose token Wise refused to its tab instead of retrying it', async () => {
+  it('asks a Wise Jars row whose token Wise refused for a new one in the dialog instead of retrying it', async () => {
     wiseStatus = { ...SIMPLEFIN_DISCONNECTED, connected: true, connectionId: 1, status: 'REAUTH_REQUIRED' }
     renderModal()
 
     const row = (await screen.findByText('Wise Jars')).closest('li') as HTMLElement
     fireEvent.click(within(row).getByRole('button'))
 
-    await waitFor(() => expect(navigate).toHaveBeenCalledWith('/sync?tab=wise'))
+    await expectSignInView('sync.wise.token')
     expect(apiPost).not.toHaveBeenCalledWith('/wise/sync')
   })
 
-  it('sends an Interactive Brokers row whose Flex token expired to its tab and says to reconnect', async () => {
+  it('asks an Interactive Brokers row whose Flex token expired for a new one and says to reconnect', async () => {
     ibkrStatus = { ...SIMPLEFIN_DISCONNECTED, connected: true, connectionId: 1, status: 'REAUTH_REQUIRED' }
     renderModal()
 
@@ -577,7 +586,7 @@ describe('SyncAllModal session providers', () => {
     expect(within(row).getByText('sync.failure.reconnect')).toBeInTheDocument()
     fireEvent.click(within(row).getByRole('button'))
 
-    await waitFor(() => expect(navigate).toHaveBeenCalledWith('/sync?tab=ibkr'))
+    await expectSignInView('sync.ibkr.token')
     expect(apiPost).not.toHaveBeenCalledWith('/ibkr/sync')
   })
 
@@ -648,7 +657,7 @@ describe('SyncAllModal session providers', () => {
     const row = (await screen.findByText('La Banque Postale')).closest('li') as HTMLElement
     fireEvent.click(within(row).getByRole('button'))
 
-    await waitFor(() => expect(navigate).toHaveBeenCalledWith('/sync?tab=lbp'))
+    await expectSignInView('sync.lbp.customerId')
   })
 
   it('syncs La Banque Postale through /lbp/sync when its session is live', async () => {
@@ -683,18 +692,17 @@ describe('SyncAllModal session providers', () => {
   })
 
   /**
-   * An expired session cannot be repaired from this modal -- its provider needs credentials,
-   * an MFA code or a Flex token. Firing the sync would only return a 401, so the row hands the
-   * user to the tab that owns that form instead.
+   * An expired session needs credentials, an MFA code or a Flex token. Firing the sync would only
+   * return a 401, so the row opens the connector's sign-in in the dialog instead.
    */
-  it('opens the provider tab instead of firing a doomed sync when the session has expired', async () => {
+  it('opens the sign-in instead of firing a doomed sync when the session has expired', async () => {
     accountsFixture = [TR_ACCOUNT, AMUNDI_ACCOUNT]
     renderModal()
 
     const amundiRow = (await screen.findByText('Amundi')).closest('li') as HTMLElement
     fireEvent.click(within(amundiRow).getByRole('button'))
 
-    await waitFor(() => expect(navigate).toHaveBeenCalledWith('/sync?tab=amundi'))
+    await expectSignInView('sync.amundi.login')
     expect(apiPost).not.toHaveBeenCalledWith('/amundi/sync')
   })
 
@@ -771,7 +779,7 @@ describe('SyncAllModal session providers', () => {
     expect(navigate).not.toHaveBeenCalled()
   })
 
-  it('routes a rejected session to its own tab and excludes it from later batches', async () => {
+  it('offers a rejected session its sign-in and excludes it from later batches', async () => {
     amundiStatus = { ...AMUNDI_INACTIVE, isActive: true, syncStatus: 'SUCCESS' }
     apiPost.mockRejectedValueOnce({ response: { status: 422, data: { code: 'SESSION_EXPIRED' } } })
     renderModal()
@@ -780,7 +788,7 @@ describe('SyncAllModal session providers', () => {
     expect(await row.findByText('sync.failure.reconnect')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /sync\.all\.syncAll/ })).toHaveAttribute('aria-disabled', 'true')
     fireEvent.click(row.getByRole('button', { name: 'sync.all.reconnect' }))
-    expect(navigate).toHaveBeenCalledWith('/sync?tab=amundi')
+    await expectSignInView('sync.amundi.login')
     expect(apiPost).toHaveBeenCalledTimes(1)
   })
 
@@ -853,7 +861,7 @@ describe('SyncAllModal session providers', () => {
     expect(row.queryByText(/private bank detail/)).not.toBeInTheDocument()
     expect(row.queryByText('sync.failure.code')).not.toBeInTheDocument()
     fireEvent.click(row.getByRole('button', { name: 'sync.all.reconnect' }))
-    await waitFor(() => expect(navigate).toHaveBeenCalledWith('/sync?tab=amundi'))
+    await expectSignInView('sync.amundi.login')
     expect(apiPost).not.toHaveBeenCalled()
   })
 
@@ -873,6 +881,89 @@ describe('SyncAllModal session providers', () => {
     fireEvent.click(row.getByRole('button', { name: 'sync.all.syncOne' }))
     await waitFor(() => expect(row.queryByText('sync.failure.rateLimited')).not.toBeInTheDocument())
     expect(row.queryByText('sync.connectionStatus.FAILED')).not.toBeInTheDocument()
+  })
+
+  /**
+   * A bank can end a session before the server knows: the row then failed on a session still marked
+   * as open. The member signs in again from here, without disconnecting anything first.
+   */
+  it('signs in again over an open session whose sync failed, then comes back to the list', async () => {
+    amundiStatus = { ...AMUNDI_INACTIVE, isActive: true, syncStatus: 'FAILED', lastSyncError: 'INTERNAL_ERROR' }
+    renderModal()
+
+    const row = within((await screen.findByText('Amundi')).closest('li') as HTMLElement)
+    fireEvent.click(row.getByRole('button', { name: 'sync.all.reconnect' }))
+    await expectSignInView('sync.amundi.login')
+    expect(screen.queryByRole('button', { name: /sync\.all\.syncAll/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'sync.amundi.clearSession' })).not.toBeInTheDocument()
+
+    amundiStatus = { ...AMUNDI_INACTIVE, isActive: true, syncStatus: 'QUEUED' }
+    apiPost.mockResolvedValue({ data: { processId: null, mfaRequired: false } })
+    fireEvent.change(screen.getByLabelText('sync.amundi.login'), { target: { value: 'member' } })
+    fireEvent.change(screen.getByLabelText('sync.amundi.password'), { target: { value: 'secret' } })
+    fireEvent.click(screen.getByRole('button', { name: 'sync.amundi.connect' }))
+
+    // Back on the list, where the row shows the import the new session queued.
+    const back = within((await screen.findByText('Amundi')).closest('li') as HTMLElement)
+    await waitFor(() => expect(back.getByRole('button', { name: 'sync.all.syncOne' })).toHaveAttribute('aria-busy', 'true'))
+    expect(back.queryByText('sync.connectionStatus.FAILED')).not.toBeInTheDocument()
+    expect(apiDelete).not.toHaveBeenCalled()
+  })
+
+  it('goes back to the list without signing in, the failure still on its row', async () => {
+    amundiStatus = { ...AMUNDI_INACTIVE, isActive: true, syncStatus: 'FAILED', lastSyncError: 'INTERNAL_ERROR' }
+    renderModal()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'sync.all.reconnect' }))
+    await expectSignInView('sync.amundi.login')
+    fireEvent.click(screen.getByRole('button', { name: 'common.back' }))
+
+    const row = within((await screen.findByText('Amundi')).closest('li') as HTMLElement)
+    expect(row.getByText('sync.connectionStatus.FAILED')).toBeInTheDocument()
+    expect(apiPost).not.toHaveBeenCalled()
+  })
+
+  /** The question was about one bank, whichever it is: none may send the member elsewhere. */
+  it.each(Object.values(SIDECAR_PROVIDER_TO_CONNECTOR_ID))('offers to sign in again to %s after a failed sync', async (id) => {
+    const failed = { ...AMUNDI_INACTIVE, isActive: true, syncStatus: 'FAILED', lastSyncError: 'UPSTREAM_UNAVAILABLE', unsupported: [] }
+    mockStatusEndpoints([], new Map([[`/${id}/status`, failed]]))
+    renderModal()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'sync.all.reconnect' }))
+    expect(await screen.findByRole('heading', { name: 'sync.all.reconnect' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'common.back' })).toBeInTheDocument()
+    expect(navigate).not.toHaveBeenCalled()
+  })
+
+  it('offers a healthy row its sync alone', async () => {
+    amundiStatus = { ...AMUNDI_INACTIVE, isActive: true, syncStatus: 'SUCCESS' }
+    renderModal()
+
+    const row = within((await screen.findByText('Amundi')).closest('li') as HTMLElement)
+    expect(row.getAllByRole('button')).toHaveLength(1)
+    expect(row.getByRole('button', { name: 'sync.all.syncOne' })).toBeInTheDocument()
+  })
+
+  it.each([
+    ['KRAKEN', 'Kraken'],
+    ['BITVAVO', 'Bitvavo'],
+  ])('takes a new key for %s when it refused the old one', async (exchangeType, name) => {
+    mockStatusEndpoints([{ id: 4, exchangeType, status: 'ERROR', lastSyncedAt: null }])
+    renderModal()
+
+    const row = within((await screen.findByText(name)).closest('li') as HTMLElement)
+    expect(row.getByRole('button', { name: 'sync.all.syncOne' })).toBeInTheDocument()
+    fireEvent.click(row.getByRole('button', { name: 'sync.all.reconnect' }))
+    await expectSignInView('sync.exchanges.apiKey')
+    // Its key and no other exchange's.
+    expect(screen.queryByLabelText('sync.exchanges.type')).not.toBeInTheDocument()
+
+    apiPost.mockResolvedValue({ data: {} })
+    fireEvent.change(screen.getByLabelText('sync.exchanges.apiKey'), { target: { value: 'key' } })
+    fireEvent.change(screen.getByLabelText('sync.exchanges.apiSecret'), { target: { value: 'secret' } })
+    fireEvent.click(screen.getByRole('button', { name: 'sync.exchanges.connect' }))
+    await waitFor(() => expect(apiPost).toHaveBeenCalledWith('/crypto/exchange', { type: exchangeType, apiKey: 'key', apiSecret: 'secret' }))
+    expect(await screen.findByText(name)).toBeInTheDocument()
   })
 
   /** A Flex outage or a rate limit clears on its own, so a failed-but-live row keeps its retry. */
@@ -899,14 +990,14 @@ describe('SyncAllModal session providers', () => {
     expect(navigate).not.toHaveBeenCalled()
   })
 
-  it('keeps an expired American Express row with its card and routes to its tab', async () => {
+  it('keeps an expired American Express row with its card and signs in from the dialog', async () => {
     accountsFixture = [TR_ACCOUNT, AMEX_ACCOUNT]
     renderModal()
 
     const row = (await screen.findByText('American Express')).closest('li') as HTMLElement
     expect(within(row).getByText('sync.all.sessionExpired')).toBeInTheDocument()
     fireEvent.click(within(row).getByRole('button'))
-    await waitFor(() => expect(navigate).toHaveBeenCalledWith('/sync?tab=amex'))
+    await expectSignInView('sync.amex.login')
     expect(apiPost).not.toHaveBeenCalledWith('/amex/sync')
   })
 
@@ -921,15 +1012,15 @@ describe('SyncAllModal session providers', () => {
     expect(navigate).not.toHaveBeenCalled()
   })
 
-  /** Its login is the bank's keypad plus a Sécur'Pass approval, which only its tab can run. */
-  it("keeps an expired Caisse d'Epargne row with its accounts and routes to its tab", async () => {
+  /** Its login is the bank's keypad plus a Sécur'Pass approval, all run by its own panel. */
+  it("keeps an expired Caisse d'Epargne row with its accounts and signs in from the dialog", async () => {
     accountsFixture = [TR_ACCOUNT, CAISSE_EPARGNE_ACCOUNT]
     renderModal()
 
     const row = (await screen.findByText("Caisse d'Epargne")).closest('li') as HTMLElement
     expect(within(row).getByText('sync.all.sessionExpired')).toBeInTheDocument()
     fireEvent.click(within(row).getByRole('button'))
-    await waitFor(() => expect(navigate).toHaveBeenCalledWith('/sync?tab=caisse-epargne'))
+    await expectSignInView('sync.caisseEpargne.customerId')
     expect(apiPost).not.toHaveBeenCalledWith('/caisse-epargne/sync')
   })
 
@@ -946,14 +1037,14 @@ describe('SyncAllModal session providers', () => {
   })
 
   /** Same BPCE keypad plus Sécur'Pass login as Caisse d'Epargne: only its tab can run it. */
-  it('keeps an expired Banque Populaire row with its accounts and routes to its tab', async () => {
+  it('keeps an expired Banque Populaire row with its accounts and signs in from the dialog', async () => {
     accountsFixture = [TR_ACCOUNT, BANQUE_POPULAIRE_ACCOUNT]
     renderModal()
 
     const row = (await screen.findByText('Banque Populaire')).closest('li') as HTMLElement
     expect(within(row).getByText('sync.all.sessionExpired')).toBeInTheDocument()
     fireEvent.click(within(row).getByRole('button'))
-    await waitFor(() => expect(navigate).toHaveBeenCalledWith('/sync?tab=banque-populaire'))
+    await expectSignInView('sync.banquePopulaire.customerId')
     expect(apiPost).not.toHaveBeenCalledWith('/banque-populaire/sync')
   })
 
@@ -1051,7 +1142,7 @@ describe('SyncAllModal session providers', () => {
 
     const row = (await screen.findByText('Crédit Mutuel / CIC Épargne Salariale')).closest('li') as HTMLElement
     fireEvent.click(within(row).getByRole('button', { name: 'sync.all.reconnect' }))
-    await waitFor(() => expect(navigate).toHaveBeenCalledWith('/sync?tab=cmes'))
+    await expectSignInView('sync.cmes.login')
     expect(apiPost).not.toHaveBeenCalledWith('/cmes/sync')
   })
 
@@ -1062,15 +1153,15 @@ describe('SyncAllModal session providers', () => {
     expect(screen.queryByText('Crédit Mutuel / CIC Épargne Salariale')).not.toBeInTheDocument()
   })
 
-  /** Its login can need a code by SMS or a confirmation in the app, which only its tab can take. */
-  it('keeps an expired Crédit Mutuel / CIC Épargne Salariale row with its accounts and routes to its tab', async () => {
+  /** Its login can need a code by SMS or a confirmation in the app, both taken by its own panel. */
+  it('keeps an expired Crédit Mutuel / CIC Épargne Salariale row with its accounts and signs in from the dialog', async () => {
     accountsFixture = [TR_ACCOUNT, CMES_ACCOUNT]
     renderModal()
 
     const row = (await screen.findByText('Crédit Mutuel / CIC Épargne Salariale')).closest('li') as HTMLElement
     expect(within(row).getByText('sync.all.sessionExpired')).toBeInTheDocument()
     fireEvent.click(within(row).getByRole('button'))
-    await waitFor(() => expect(navigate).toHaveBeenCalledWith('/sync?tab=cmes'))
+    await expectSignInView('sync.cmes.login')
     expect(apiPost).not.toHaveBeenCalledWith('/cmes/sync')
   })
 
@@ -1142,7 +1233,8 @@ describe('SyncAllModal session providers', () => {
     if (!(row instanceof HTMLElement)) throw new Error('Missing CIC connection card')
     fireEvent.click(within(row).getByRole('button', { name: 'sync.all.reconnect' }))
 
-    await waitFor(() => expect(navigate).toHaveBeenCalledWith('/sync?tab=cic&reconnect=1'))
+    await waitFor(() => expect(apiPost).toHaveBeenCalledWith('/cic/auth/reconnect'))
+    expect(navigate).not.toHaveBeenCalled()
     expect(apiPost).not.toHaveBeenCalledWith('/cic/sync')
   })
 
@@ -1153,27 +1245,28 @@ describe('SyncAllModal session providers', () => {
     expect(screen.queryByText('CIC / Crédit Mutuel (livrets)')).not.toBeInTheDocument()
   })
 
-  /** CIC asks for a confirmation in its app at least once a day, which only its tab can wait for. */
-  it('keeps an expired CIC / Crédit Mutuel (livrets) row with its accounts and routes to its tab', async () => {
+  /** CIC asks for a confirmation in its app at least once a day, waited for by its own panel. */
+  it('keeps an expired CIC / Crédit Mutuel (livrets) row with its accounts and signs in from the dialog', async () => {
     accountsFixture = [TR_ACCOUNT, CIC_ACCOUNT]
     renderModal()
 
     const row = (await screen.findByText('CIC / Crédit Mutuel (livrets)')).closest('li') as HTMLElement
     expect(within(row).getByText('sync.all.sessionExpired')).toBeInTheDocument()
     fireEvent.click(within(row).getByRole('button'))
-    await waitFor(() => expect(navigate).toHaveBeenCalledWith('/sync?tab=cic'))
+    await expectSignInView('sync.cic.login')
     expect(apiPost).not.toHaveBeenCalledWith('/cic/sync')
   })
 
-  /** Stored credentials only need the phone confirmation, so the tab starts the reconnect itself. */
-  it('asks the CIC tab to reconnect at once when credentials are stored', async () => {
+  /** Stored credentials only need the phone confirmation, so the panel starts the reconnect itself. */
+  it('reconnects CIC at once when credentials are stored', async () => {
     cicStatus = { ...AMUNDI_INACTIVE, canReconnect: true }
     accountsFixture = [TR_ACCOUNT, CIC_ACCOUNT]
     renderModal()
 
     const row = (await screen.findByText('CIC / Crédit Mutuel (livrets)')).closest('li') as HTMLElement
     fireEvent.click(within(row).getByRole('button'))
-    await waitFor(() => expect(navigate).toHaveBeenCalledWith('/sync?tab=cic&reconnect=1'))
+    await waitFor(() => expect(apiPost).toHaveBeenCalledWith('/cic/auth/reconnect'))
+    expect(navigate).not.toHaveBeenCalled()
   })
 
   it('reports a failed American Express run on a live session', async () => {
@@ -1218,7 +1311,7 @@ describe('SyncAllModal session providers', () => {
   })
 
   /**
-   * An expired SCPI session must stay listed and route to its tab, like every other session
+   * An expired SCPI session must stay listed with its sign-in, like every other session
    * connector: the reconciler stamps `provider` on the accounts it creates.
    */
   it.each([
@@ -1231,7 +1324,7 @@ describe('SyncAllModal session providers', () => {
     const row = (await screen.findByText(provider)).closest('li') as HTMLElement
     expect(within(row).getByText('sync.all.sessionExpired')).toBeInTheDocument()
     fireEvent.click(within(row).getByRole('button'))
-    await waitFor(() => expect(navigate).toHaveBeenCalledWith(`/sync?tab=${tab}`))
+    await expectSignInView(`sync.${tab}.login`)
     expect(apiPost).not.toHaveBeenCalledWith(`/${tab}/sync`)
   })
 
@@ -1258,7 +1351,7 @@ describe('SyncAllModal exchange sync', () => {
     apiPost.mockReset().mockResolvedValue({ data: [] })
     renderModal()
 
-    await screen.findByText('BITVAVO')
+    await screen.findByText('Bitvavo')
     const syncAll = screen.getByRole('button', { name: /sync\.all\.syncAll/ })
     await waitFor(() => expect(syncAll).toBeEnabled())
     fireEvent.click(syncAll)
@@ -1282,8 +1375,8 @@ describe('SyncAllModal exchange sync', () => {
 
 /**
  * #207: "Sync all" used to reach Revolut's navigate('/sync?tab=revolut') for a stored
- * session, closing the modal mid-batch. Revolut now syncs in place; only its own row button
- * (without an active Desktop session) opens the tab.
+ * session, closing the modal mid-batch. Revolut now syncs in place, and only its own row button
+ * signs in to it.
  */
 describe('SyncAllModal Revolut and "Sync all"', () => {
   beforeEach(() => {
@@ -1335,20 +1428,37 @@ describe('SyncAllModal Revolut and "Sync all"', () => {
     expect(onOpenChange).not.toHaveBeenCalledWith(false)
   })
 
-  it('still opens the Revolut tab from the row button when there is no session', async () => {
-    revolutStatus = REVOLUT_DISCONNECTED
+  it('signs in to Revolut from the row button when there is no session', async () => {
+    revolutStatus = { ...REVOLUT_DISCONNECTED, webviewLoginSupported: true }
     const onOpenChange = vi.fn()
     renderModal(onOpenChange)
 
     const row = (await screen.findByText('Revolut')).closest('li') as HTMLElement
-    fireEvent.click(within(row).getByRole('button', { name: 'sync.all.openRevolut' }))
+    fireEvent.click(within(row).getByRole('button', { name: 'sync.all.connectOne' }))
 
-    await waitFor(() => expect(navigate).toHaveBeenCalledWith('/sync?tab=revolut'))
-    expect(onOpenChange).toHaveBeenCalledWith(false)
+    // The click asked for Revolut's window: the panel opens it without a second one.
+    await waitFor(() => expect(apiPost).toHaveBeenCalledWith('/revolut/webview/start', { viewport: expect.anything() }))
+    expect(screen.getByRole('heading', { name: 'sync.all.connectOne' })).toBeInTheDocument()
+    expect(navigate).not.toHaveBeenCalled()
+    expect(onOpenChange).not.toHaveBeenCalled()
     expect(apiPost).not.toHaveBeenCalledWith('/revolut/sync')
   })
 
-  it('sends a connected remote-browser Revolut row to its tab and leaves it out of "Sync all"', async () => {
+  /** Revolut ended the session and the server still lists it: only a new login helps. */
+  it('offers the sign-in, and no other sync, once Revolut says the session ran out', async () => {
+    revolutStatus = REVOLUT_DESKTOP_CONNECTED
+    revolutProgress = { ...REVOLUT_RUNNING, running: false, error: 'Session expired', errorCode: 'SESSION_EXPIRED' }
+    renderModal()
+
+    const row = within((await screen.findByText('Revolut')).closest('li') as HTMLElement)
+    fireEvent.click(row.getByRole('button', { name: 'sync.all.syncOne' }))
+
+    expect(await row.findByText('sync.revolut.errors.sessionExpired')).toBeInTheDocument()
+    expect(row.getByRole('button', { name: 'sync.all.reconnect' })).toBeInTheDocument()
+    expect(row.queryByRole('button', { name: 'sync.all.syncOne' })).not.toBeInTheDocument()
+  })
+
+  it('signs in again to a connected remote-browser Revolut row and leaves it out of "Sync all"', async () => {
     revolutStatus = REVOLUT_REMOTE_CONNECTED
     const onOpenChange = vi.fn()
 
@@ -1357,8 +1467,10 @@ describe('SyncAllModal Revolut and "Sync all"', () => {
     expect(apiPost).not.toHaveBeenCalledWith('/revolut/sync')
 
     const row = (await screen.findByText('Revolut')).closest('li') as HTMLElement
-    fireEvent.click(within(row).getByRole('button', { name: 'sync.all.openRevolut' }))
-    await waitFor(() => expect(navigate).toHaveBeenCalledWith('/sync?tab=revolut'))
+    fireEvent.click(within(row).getByRole('button', { name: 'sync.all.connectOne' }))
+    expect(await screen.findByRole('heading', { name: 'sync.all.connectOne' })).toBeInTheDocument()
+    expect(navigate).not.toHaveBeenCalled()
+    expect(onOpenChange).not.toHaveBeenCalled()
     expect(apiPost).not.toHaveBeenCalledWith('/revolut/sync')
   })
 
@@ -1561,9 +1673,10 @@ describe('SyncAllModal Revolut and "Sync all"', () => {
     await waitFor(() => expect(apiPost).toHaveBeenCalledWith('/amundi/sync'))
     expect(apiPost).not.toHaveBeenCalledWith('/revolut/sync')
 
-    fireEvent.click(within(row).getByRole('button', { name: 'sync.all.openRevolut' }))
-    await waitFor(() => expect(navigate).toHaveBeenCalledWith('/sync?tab=revolut'))
-    expect(onOpenChange).toHaveBeenCalledWith(false)
+    fireEvent.click(within(row).getByRole('button', { name: 'sync.all.connectOne' }))
+    expect(await screen.findByRole('heading', { name: 'sync.all.connectOne' })).toBeInTheDocument()
+    expect(navigate).not.toHaveBeenCalled()
+    expect(onOpenChange).not.toHaveBeenCalled()
   })
 
   it('keeps server-mode Revolut not ready with the manual tooltip even when connected is true without webviewLoginSupported', async () => {
@@ -1582,9 +1695,10 @@ describe('SyncAllModal Revolut and "Sync all"', () => {
     await waitFor(() => expect(apiPost).toHaveBeenCalledWith('/amundi/sync'))
     expect(apiPost).not.toHaveBeenCalledWith('/revolut/sync')
 
-    fireEvent.click(within(row).getByRole('button', { name: 'sync.all.openRevolut' }))
-    await waitFor(() => expect(navigate).toHaveBeenCalledWith('/sync?tab=revolut'))
-    expect(onOpenChange).toHaveBeenCalledWith(false)
+    fireEvent.click(within(row).getByRole('button', { name: 'sync.all.connectOne' }))
+    expect(await screen.findByRole('heading', { name: 'sync.all.connectOne' })).toBeInTheDocument()
+    expect(navigate).not.toHaveBeenCalled()
+    expect(onOpenChange).not.toHaveBeenCalled()
   })
 })
 
@@ -1631,7 +1745,7 @@ describe('SyncAllModal Enable Banking NO_ACCOUNTS', () => {
 
     const buttons = within(row).getAllByRole('button')
     expect(buttons).toHaveLength(1)
-    expect(within(row).getByRole('button', { name: 'sync.banks.reconnect' })).toBeInTheDocument()
+    expect(within(row).getByRole('button', { name: 'sync.all.reconnect' })).toBeInTheDocument()
 
     await waitFor(() =>
       expect(screen.getByRole('button', { name: /sync\.all\.syncAll/ })).toHaveAttribute('aria-disabled', 'true'))
@@ -1696,10 +1810,21 @@ describe('SyncAllModal Enable Banking NO_ACCOUNTS', () => {
 
     expect(await within(row).findByText('common.errors.serverError')).toBeInTheDocument()
 
-    fireEvent.click(within(row).getByRole('button', { name: 'sync.banks.reconnect' }))
+    fireEvent.click(within(row).getByRole('button', { name: 'sync.all.reconnect' }))
     await waitFor(() => expect(apiPost).toHaveBeenCalledWith('/sync/11/reconnect'))
     await waitFor(() =>
       expect(within(row).queryByText('common.errors.serverError')).not.toBeInTheDocument())
+  })
+
+  /** A consent lasts 180 days at most: once over, a sync is refused and only a new one helps. */
+  it('offers an expired consent its reconnection alone', async () => {
+    banksFixture = [{ ...NO_ACCOUNTS_BANK, status: 'EXPIRED', errorCode: null }]
+    renderModal()
+
+    const row = within((await screen.findByText('Test Bank')).closest('li') as HTMLElement)
+    expect(row.getAllByRole('button')).toHaveLength(1)
+    expect(row.getByRole('button', { name: 'sync.all.reconnect' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /sync\.all\.syncAll/ })).toHaveAttribute('aria-disabled', 'true')
   })
 
   it('blocks a non-HTTP authLink returned on Reconnect and shows a row error', async () => {
@@ -1716,7 +1841,7 @@ describe('SyncAllModal Enable Banking NO_ACCOUNTS', () => {
         : Promise.reject(new Error(`Unexpected POST ${url}`)))
       renderModal()
       const row = (await screen.findByText('Test Bank')).closest('li') as HTMLElement
-      fireEvent.click(within(row).getByRole('button', { name: 'sync.banks.reconnect' }))
+      fireEvent.click(within(row).getByRole('button', { name: 'sync.all.reconnect' }))
       expect(await within(row).findByText('sync.banks.initiateError')).toBeInTheDocument()
       expect(assignedHref).toBeNull()
     } finally {

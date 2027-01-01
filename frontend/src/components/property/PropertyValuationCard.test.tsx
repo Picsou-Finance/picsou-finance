@@ -82,7 +82,7 @@ describe('PropertyValuationCard', () => {
     render(<PropertyValuationCard accountId={8} metadata={metadata({ lastValuedAt: '2026-12-01' })} confidence="MEDIUM" />)
 
     // The value is the page's figure, above this card: here only how it was obtained.
-    // Two facts, one a line, each named once.
+    // Two facts, each in its cell and named once.
     expect(value('property.valuation.lastValuedLabel')).toHaveTextContent(/\d/)
     expect(value('property.valuation.confidenceLabel')).toHaveTextContent('property.valuation.confidenceLevel.MEDIUM')
     expect(screen.queryByText(/412/)).not.toBeInTheDocument()

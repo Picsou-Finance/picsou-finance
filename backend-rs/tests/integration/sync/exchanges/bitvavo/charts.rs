@@ -119,9 +119,14 @@ async fn intraday_only_counts_an_edited_bitvavo_cost_from_the_first_hour_with_a_
     .await
     .unwrap();
     let at = (app.state.clock.now() - chrono::Duration::hours(12)).timestamp_millis();
+    // The first quote rounds to zero at storage precision. It cannot establish a value.
+    let early = at - 3_600_000;
     Mock::given(method("GET"))
         .and(path("/coins/coin-bvtest/market_chart/range"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"prices": [[at, 4]]})))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({"prices": [[early, 0.000000001], [at, 4]]})),
+        )
         .mount(&server)
         .await;
 

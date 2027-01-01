@@ -200,6 +200,13 @@ impl ExchangePort for Bitvavo<'_> {
                     "Duplicate asset within one product.",
                 ));
             }
+            // Products are stored separately. Rounding them independently can change their sum.
+            if quantity.normalize().scale() > 8 {
+                return Err(port::invalid_response(
+                    EXCHANGE,
+                    "A position quantity exceeds eight decimal places.",
+                ));
+            }
             if !quantity.is_zero() {
                 positions.push(ExchangePosition {
                     product,

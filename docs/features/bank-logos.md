@@ -1,12 +1,12 @@
 # Feature: Logos on Account Cards
 
-> Last updated: 2026-12-16
+> Last updated: 2026-12-28
 
 ## Context
 
 Account cards on the Accounts page (`/accounts`) previously showed only a flat color swatch as the account's visual identity. Enable Banking's institution search already returns a real bank logo URL (`InstitutionData.logoUrl`) that was captured but never surfaced anywhere in the UI. This feature threads that logo through to the account and displays it as a circular avatar, falling back to the existing color when no logo is available.
 
-Connectors integrated by hand against a single provider have no catalog to ask for a logo, so a second, much smaller source was added: a map of brand assets that ship with the frontend, keyed by `Account.provider`. Meria, Amundi, BoursoBank, La Banque Postale, Trade Republic, CORUM, Natixis Interépargne and Louve Invest are the entries so far.
+Connectors integrated by hand against a single provider have no catalog to ask for a logo, so a second, much smaller source was added: a map of brand assets that ship with the frontend, keyed by `Account.provider`. Meria, Amundi, BoursoBank, La Banque Postale, Trade Republic, CORUM, Natixis Interépargne, Louve Invest, BNP Paribas, Revolut, American Express, Wise, Fortuneo, CIC, Crédit Mutuel and Société Générale are among its entries.
 
 A manual account had neither source for a long while: nothing syncs it, so no connector could be asked, and its `provider` is a free-text field a user types — "Crédit Agricole" matched no bundled brand asset and the card fell back to its color circle. It now borrows the *first* source's catalog: the bank named in the account form can be picked from Enable Banking's institution list, and the server resolves that pick's logo onto the account exactly as it does for a real connection.
 
@@ -20,9 +20,9 @@ There are three logo sources, in priority order:
 
 1. **A bundled asset the account points at** (`Account.logoKey`). Only **on-chain wallets** carry one — the API lets a client swap that key, never attach one to an account that has none, so a crypto *exchange* account can't be given a wallet mark either. It wins over everything else because it is the only source a user chose by hand.
 2. **A provider-supplied URL on the account** (`Account.logoUrl`), from the institution catalog. Three paths write it, all server-side and all through `BankLogoResolver`: a **connected** account inherits it from the requisition it was created under, a **manual** account gets it from the bank named in its form (see [The bank a manual account names](#the-bank-a-manual-account-names)), and a **Banque Populaire** sidecar account gets it from its regional bank's name (see [Banque Populaire accounts](#banque-populaire-accounts)). Only **Enable Banking** supplies that catalog — it's the sole active `BankConnectorPort` implementation that returns logos (see [bank-sync.md](./bank-sync.md)). Powens (disabled, experimental) hardcodes `logoUrl = null`.
-3. **A bundled brand asset**, matched on `Account.provider` when neither of the above applies. Currently `MERIA`, Amundi, BoursoBank, La Banque Postale, Trade Republic, CORUM (its SCPI and CORUM Life accounts alike), Natixis Interépargne and Louve Invest.
+3. **A bundled brand asset**, matched on `Account.provider` when neither of the above applies. Currently `MERIA`, Amundi, BoursoBank, La Banque Postale, Trade Republic, CORUM (its SCPI and CORUM Life accounts alike), Natixis Interépargne, Louve Invest, BNP Paribas, Revolut, American Express, Wise, Fortuneo, CIC, Crédit Mutuel (its bank and employee savings accounts alike) and Société Générale.
 
-Properties take none of the three: they have no `provider` to key on, no connector to ask, and no logo key of their own, so `AccountCard` marks them with the glyph for their `propertyKind` instead — see [accounts-overview.md](./accounts-overview.md#account-card-anatomy). The kind is picked in the property form, so that mark follows a user choice too, but it is chosen as a property attribute rather than from a logo picker.
+Properties take none of the three: they have no `provider` to key on, no connector to ask, and no logo key of their own, so `AccountCard` marks them with the glyph for their `propertyKind` instead — see [accounts-overview.md](./accounts-overview.md#account-list). The kind is picked in the property form, so that mark follows a user choice too, but it is chosen as a property attribute rather than from a logo picker.
 
 Everything else — Binance, Bourse Direct, Finary, and any manual account whose bank the catalog does not list — still shows the color fallback. The user-editable visual fields are `color`, the bank a manual account names, and, on a wallet, that logo key: there is still no free-form logo upload, and no account ever takes a logo URL a client supplied.
 
@@ -108,6 +108,8 @@ Nothing is written to the database and no backend change was needed: an existing
 
 ### Rendering
 
+`AccountMark` (`frontend/src/components/shared/AccountMark.tsx`) is the mark of an account wherever one is listed: the accounts page, the home page's favourites, a goal's accounts, the accounts the family shares, the deleted accounts, and the connections page's lists (once per connection there, beside its name). Lists of checkboxes (a goal's form, the export, what to share) keep the bare name: Astryx's `CheckboxInput` takes a text label only. It tries the key, `logoUrl`, the bundled asset, then the bank behind a bridge (`useInstitutionLogoUrl`), and ends on a neutral glyph for the kind of account.
+
 `AccountAvatar` resolves `logoKeyUrl(logoKey) ?? logoUrl ?? providerLogoUrl(provider)` — the three sources of the Scope section, in that order. `AccountCard.tsx`'s `AccountAvatar` and `AddAccountModal.tsx`'s `InstitutionLogo` are built on the shared `Avatar`/`AvatarImage`/`AvatarFallback` primitives (`frontend/src/components/ui/avatar.tsx`, Radix-based) rather than a hand-rolled `<img onError>` + `useState`. Radix re-attempts loading whenever `src` changes (e.g. a null logo becoming valid after backfill) and falls back to the color circle / `Landmark` icon automatically on load failure, with no risk of a stale `failed` flag latching across re-renders. The account detail page (`AccountDetailPage.tsx`) was intentionally left untouched — it uses `account.color` as a small decorative dot, not as the account's primary identity. (The accounts page's PnL chart, which coloured its lines the same way, has since been replaced by one green curve.)
 
 ### Key files
@@ -122,7 +124,7 @@ Nothing is written to the database and no backend change was needed: an existing
 - `frontend/src/components/shared/BankPicker.tsx` — the bank field: free text that also searches the catalog
 - `backend-rs/migrations/V50__account_bank_logo.sql`
 - `frontend/src/components/shared/AccountCard.tsx` — `AccountAvatar` and `PropertyAvatar` sub-components
-- `frontend/src/pages/accounts/AccountRow.tsx` — `AccountMark`, the same order on the accounts list, with a neutral group glyph as the last resort
+- `frontend/src/components/shared/AccountMark.tsx` — `AccountMark`, the same order in every list of accounts, with a neutral group glyph as the last resort
 - `frontend/src/components/shared/AddAccountModal.tsx` — `InstitutionLogo` (bank search list preview)
 - `frontend/src/components/ui/avatar.tsx` — shared Radix Avatar primitives
 - `backend-rs/migrations/V75__account_logo_key.sql` — `account.logo_key` + wallet backfill
@@ -137,6 +139,7 @@ Nothing is written to the database and no backend change was needed: an existing
 - `frontend/public/providers/trade-republic.svg` — Trade Republic's mark
 - `frontend/public/providers/corum.svg` — CORUM's "R" monogram: the copper `R` path taken verbatim from the wordmark at `https://www.corum.fr/themes/custom/corum_v2/logo.svg` (the same glyph corum.fr ships as its favicon), colour unchanged, with a square `viewBox` padded ~15% around the glyph
 - `frontend/public/providers/natixis-interepargne.svg` — Natixis's brush emblem, the PNG embedded in the saver space's own logo SVG, centred in a padded square
+- `frontend/public/providers/{bnp-paribas,revolut,american-express,wise,fortuneo,cic,credit-mutuel}.svg` — the drawings of the Connections page (`IntegrationLogos.tsx`), in a padded square. Banks whose drawing there only approximates the logo (Caisse d'Epargne, Banque Populaire, Bourse Direct, Interactive Brokers) stay out
 - `frontend/public/providers/louve-invest.png` — Louve Invest's "lo" mark: the 256px square favicon louveinvest.com ships (`Favicon_RVB 1.png`), unchanged; the white glyph sits well inside the blue square, so the circular avatar crops only background
 - `frontend/public/wallets/blockchain.svg`, `frontend/public/wallets/ledger.svg` — the two wallet marks
 

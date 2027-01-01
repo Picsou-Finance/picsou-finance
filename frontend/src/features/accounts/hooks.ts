@@ -4,7 +4,8 @@ import { useQuery, useQueries, useMutation, useQueryClient } from '@tanstack/rea
 import type { QueryKey } from '@tanstack/react-query'
 import { useInvalidatingMutation } from '@/hooks/use-invalidating-mutation'
 import { accountsApi, realEstateApi, type PriceLine } from './api'
-import type { AccountRequest, Account, CrowdfundingLoan, DebtRequest, HoldingResponse, OwnershipRequest, RealEstateMetadataRequest, ScpiPositionRequest, ScpiProvider, TransactionImportRequest, TransactionRequest } from '@/types/api'
+import type { AccountRequest, Account, CrowdfundingLoan, CrowdfundingLoanDetail, DebtRequest, ManualLoanRequest, HoldingResponse, OwnershipRequest, RealEstateMetadataRequest, ScpiPositionRequest, ScpiProvider, TransactionImportRequest, TransactionRequest } from '@/types/api'
+import { managedMemberId } from '@/lib/managed-member'
 import { euroFundLabelKey, hasSyncedEuroFund } from './euro-fund'
 import { HOLDING_ACCOUNT_TYPES, QUERY_STALE_TIMES } from '@/lib/constants'
 
@@ -834,6 +835,47 @@ export function useCrowdfundingLoan(accountId: number, loanId: number | null) {
     retry: false,
     enabled: isValidAccountId(accountId) && loanId != null,
   })
+}
+
+/**
+ * The writes on a crowdfunding account's loans entered by hand. Each refreshes the account's loans,
+ * their coming instalments and repayments, all under `['accounts', accountId]`.
+ */
+export function useManualLoanMutations(accountId: number) {
+  const queryClient = useQueryClient()
+  const invalidates = [['accounts', accountId]]
+  // The answer is the loan as saved: the sheet shows it at once, before the refetch (which may
+  // fail). Kept only for the member it was sent for, as `writesTo` does: a profile switched
+  // meanwhile reads its own loans.
+  const adopting = async (loanId: number, save: () => Promise<CrowdfundingLoanDetail>) => {
+    const sentFor = managedMemberId()
+    const detail = await save()
+    if (managedMemberId() === sentFor) queryClient.setQueryData(['accounts', accountId, 'loans', loanId], detail)
+    return detail
+  }
+  return {
+    create: useInvalidatingMutation({
+      mutationFn: (data: ManualLoanRequest) => accountsApi.createManualLoan(accountId, data),
+      invalidates,
+    }),
+    update: useInvalidatingMutation({
+      mutationFn: ({ loanId, data }: { loanId: number; data: ManualLoanRequest }) =>
+        adopting(loanId, () => accountsApi.updateManualLoan(accountId, loanId, data)),
+      invalidates,
+      awaitRefresh: true,
+    }),
+    remove: useInvalidatingMutation({
+      mutationFn: (loanId: number) => accountsApi.deleteManualLoan(accountId, loanId),
+      invalidates,
+    }),
+    // Pending until the loan has refetched: a second press never toggles what is already toggled.
+    setPaid: useInvalidatingMutation({
+      mutationFn: ({ loanId, number, paid }: { loanId: number; number: number; paid: boolean }) =>
+        adopting(loanId, () => accountsApi.setInstalmentPaid(accountId, loanId, number, paid)),
+      invalidates,
+      awaitRefresh: true,
+    }),
+  }
 }
 
 /** The instalments of a crowdfunding account due within `months`, the late loans' overdue ones included. */

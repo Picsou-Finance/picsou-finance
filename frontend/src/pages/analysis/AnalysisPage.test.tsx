@@ -111,7 +111,7 @@ describe('AnalysisPage', () => {
     render(<AnalysisPage />)
 
     expect(screen.getByRole('tab', { name: 'analysis.tabs.pyramid' })).toHaveAttribute('aria-selected', 'true')
-    expect(screen.getByText('analysis.balance.conclusion.onTarget')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'analysis.score.cardTitle' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /analysis.editTargets/ })).not.toHaveAttribute('aria-disabled')
   })
 

@@ -60,7 +60,7 @@ export type AddAccountSourceKey =
   | 'amex' | 'wise' | 'simplefin' | 'yomoni' | 'tr' | 'bourseDirect' | 'degiro' | 'ibkr' | 'amundi' | 'natixis'
   | 'corum' | 'sofidy' | 'premiereBrique' | 'louve' | 'exchanges' | 'wallets' | 'finary' | 'property' | 'manual'
 
-/** A connector's own page on the Connections page; the sync-all dialog's reconnect links open it too. */
+/** A connector's own page on the Connections page. */
 export function connectorPath(id: SyncConnectorId): string {
   return `/sync?tab=${id}`
 }

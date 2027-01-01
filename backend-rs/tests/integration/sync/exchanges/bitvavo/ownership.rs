@@ -137,6 +137,58 @@ async fn a_second_category_change_keeps_the_manual_wallet_out_of_sync_and_discon
 }
 
 #[tokio::test]
+async fn renaming_bitvavo_to_a_savings_provider_keeps_market_prices_and_daily_history() {
+    let (app, client, _server, account) = connected().await;
+    let id = account["id"].as_i64().unwrap();
+    let db = &app.state.db;
+    let label = picsou::ledger::providers::NATIXIS;
+    let provider = edit_account(
+        &app,
+        &client,
+        "crypto_exchange_bitvavo",
+        "BROKERAGE",
+        Some(label),
+    )
+    .await;
+    assert_eq!(provider, label);
+
+    // The wallet holds two ETH across spot and staking, plus ten reserved euros.
+    app.clock.advance(std::time::Duration::from_secs(86_400));
+    picsou::db::query("UPDATE price_snapshot SET date = $1, price_eur = 200 WHERE ticker = 'ETH'")
+        .bind(app.state.clock.today())
+        .execute(db)
+        .await
+        .unwrap();
+    let client = app.login_admin().await;
+    let wallet = get(&client, &format!("/api/accounts/{id}")).await;
+    assert_eq!(d(&wallet["currentBalanceEur"].to_string()), d("410"));
+    let lines = get(&client, &format!("/api/accounts/{id}/holdings")).await;
+    let batch = get(&client, &format!("/api/accounts/holdings?accountIds={id}")).await;
+    assert_eq!(lines, batch[id.to_string()]);
+    let eth = lines
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|line| line["ticker"] == "ETH")
+        .unwrap();
+    assert_eq!(d(&eth["currentValueEur"].to_string()), d("400"));
+    assert_eq!(eth["priceAsOf"], app.state.clock.today().to_string());
+    assert!(
+        stored_holdings::distinct_market_priced_tickers(db)
+            .await
+            .unwrap()
+            .contains(&"ETH".to_owned())
+    );
+
+    picsou::jobs::scheduler::daily_snapshots(&app.state)
+        .await
+        .unwrap();
+    let history = snapshots::find_by_account(db, id).await.unwrap();
+    assert_eq!(history.len(), 2);
+    assert!(history.iter().any(|point| point.balance == d("410")));
+}
+
+#[tokio::test]
 async fn reclassifying_a_bitvavo_wallet_preserves_its_quote_and_cost_only_edits() {
     let server = MockServer::start().await;
     let spot = r#"[{"symbol":"BVTEST","available":"3","inOrder":"0"}]"#;

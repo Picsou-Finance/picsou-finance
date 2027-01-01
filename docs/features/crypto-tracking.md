@@ -1,6 +1,6 @@
 # Feature: Crypto Tracking
 
-> Last updated: 2026-12-25
+> Last updated: 2027-01-01
 
 ## Context
 
@@ -74,9 +74,12 @@ The connection check reads both endpoints before saving credentials. A late repl
 replaced key cannot overwrite the current wallet or set the new connection to an error.
 An invalid or incomplete response, a negative amount or a duplicate asset within one
 product fails the sync and preserves the previous holdings. Both lists may be empty.
+Each product quantity must fit eight decimal places after adding any reserved units.
+Rounding spot and staking separately could make their sum differ from the holding.
 Picsou reads balances without trade history.
 
-If the price service lacks a quote, Picsou fetches the [public ticker prices](https://docs.bitvavo.com/docs/rest-api/get-ticker-prices/)
+Picsou treats a missing price, a negative price or one that rounds to zero at eight
+decimal places as unavailable. To fill gaps it fetches the [public ticker prices](https://docs.bitvavo.com/docs/rest-api/get-ticker-prices/)
 once for all markets. This unsigned request sends neither credentials nor a list of holdings.
 Only a unique, positive `<symbol>-EUR` price that fits the eight-decimal storage precision
 can fill a gap. The dated price belongs to this holding alone. It never enters the shared cache.
@@ -84,7 +87,8 @@ The first available quote seeds the editable cost basis. The holdings form and t
 [MCP tool](mcp-server.md) update that cost independently of the quantity, price and quote date.
 Only a successful sync can remove a Bitvavo holding. The background ISIN repair updates
 manual trades without rebuilding imported positions. Changing a synced wallet's type or
-label keeps these protections and the crypto price source. A synced wallet can be
+label keeps these protections and the crypto price source, even when the new label
+matches an employee savings provider. A synced wallet can be
 classified as a brokerage account. Loan and credit card categories would count
 the balance as debt, so they are unavailable while the wallet is synced.
 A manual account stays editable.
@@ -155,8 +159,8 @@ key is registered. Global (okx.com) uses `https://www.okx.com`, EEA (my.okx.com)
 connection and saved for later syncs. Tests can point `OKX_GLOBAL_BASE_URL`, `OKX_EEA_BASE_URL`
 and `OKX_US_BASE_URL` at stub servers, like `MERIA_BASE_URL`. OKX error
 `50119` returns `OKX_REGION_MISMATCH` to the frontend, which shows translated guidance when adding
-the connection and in the Sync all dialog. Use **Add exchange** to submit the credentials for the
-correct region and update the existing OKX connection.
+the connection and in the Sync all dialog. **Reconnect** in that dialog, or **Add exchange**, takes the
+credentials for the correct region and updates the existing OKX connection.
 [OKX API FAQ](https://www.okx.com/en-eu/help/api-faq)
 
 Each GET sends `User-Agent: Picsou` and four `OK-ACCESS-*` headers. The signature is Base64 of

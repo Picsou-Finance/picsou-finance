@@ -175,13 +175,15 @@ pub async fn distinct_market_priced_tickers<'e>(db: impl DbExec<'e>) -> sqlx::Re
     crate::db::query_scalar(
         "SELECT DISTINCT h.ticker FROM account_holding h JOIN account a ON a.id = h.account_id \
          WHERE h.ticker IS NOT NULL AND a.deleted_at IS NULL \
-         AND (a.provider IS NULL OR NOT (a.provider = ANY($1))) \
+         AND (a.provider IS NULL OR NOT (a.provider = ANY($1)) \
+              OR (a.is_manual = false AND a.external_account_id = $3)) \
          AND (a.is_manual = true OR a.external_account_id IS NULL \
               OR SUBSTR(a.external_account_id, 1, LENGTH($2)) <> $2) \
          ORDER BY h.ticker",
     )
     .bind(super::providers::NEVER_MARKET_PRICED)
     .bind(super::model::LINXEA_EXTERNAL_ID_PREFIX)
+    .bind(BITVAVO_EXTERNAL_ID)
     .fetch_all(db)
     .await
 }

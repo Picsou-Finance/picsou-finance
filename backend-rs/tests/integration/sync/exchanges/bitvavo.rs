@@ -111,6 +111,50 @@ async fn bitvavo_signs_both_reads_and_counts_reserved_orders_and_fixed_staking_o
 }
 
 #[tokio::test]
+async fn nonpositive_registry_prices_cannot_erase_a_bitvavo_holding() {
+    let (app, client, server, account) = connected().await;
+    let id = account["id"].as_i64().unwrap();
+    let status = get(&client, &format!("{EXCHANGE}/status")).await;
+    let sync = format!("{EXCHANGE}/{}/sync", status[0]["id"]);
+    let db = &app.state.db;
+    let history = snapshots::find_by_account(db, id).await.unwrap();
+
+    // A missing public quote must leave the complete import in place.
+    picsou::db::query("UPDATE price_snapshot SET price_eur = 0 WHERE ticker = 'ETH'")
+        .execute(db)
+        .await
+        .unwrap();
+    public_prices(&server, ok("[]")).await;
+    let failed = client.post(&sync).send().await;
+    assert_eq!(failed.status, 422, "{}", failed.text());
+    assert_eq!(snapshots::find_by_account(db, id).await.unwrap(), history);
+    let detail = get(&client, &format!("/api/accounts/{id}")).await;
+    assert_eq!(d(&detail["currentBalanceEur"].to_string()), d("210"));
+
+    // A public price must also win on subsequent reads of both products.
+    picsou::db::query("UPDATE price_snapshot SET price_eur = -1 WHERE ticker = 'ETH'")
+        .execute(db)
+        .await
+        .unwrap();
+    replies(&server, ok(WALLET), ok(FIXED)).await;
+    public_prices(&server, ok(r#"[{"market":"ETH-EUR","price":"200"}]"#)).await;
+    let updated = client.post(&sync).send().await;
+    assert_eq!(updated.status, 200, "{}", updated.text());
+    assert_eq!(d(&updated.json()["currentBalance"].to_string()), d("410"));
+    let detail = get(&client, &format!("/api/accounts/{id}")).await;
+    assert_eq!(d(&detail["currentBalanceEur"].to_string()), d("410"));
+    let positions = get(&client, &format!("/api/accounts/{id}/positions")).await;
+    let eth: Vec<_> = positions
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|row| row["ticker"] == "ETH")
+        .map(|row| d(&row["currentPriceEur"].to_string()))
+        .collect();
+    assert_eq!(eth, [d("200"), d("200")]);
+}
+
+#[tokio::test]
 async fn bitvavo_fills_only_missing_prices_and_keeps_recent_quotes_on_resync() {
     let server = MockServer::start().await;
     let app = app_with(&server).await;
@@ -587,6 +631,12 @@ async fn an_invalid_bitvavo_read_keeps_the_entire_previous_snapshot() {
             r#"[{"symbol":"ETH","available":"1","inOrder":"-1"}]"#,
             FIXED,
         ),
+        // A product must fit storage exactly, even if the combined holding would fit.
+        (
+            r#"[{"symbol":"ETH","available":"1","inOrder":"0.000000004"}]"#,
+            r#"[{"symbol":"ETH","amount":"0.000000006"}]"#,
+        ),
+        (changed, r#"[{"symbol":"ETH","amount":"0.000000004"}]"#),
         (changed, r#"[{"symbol":"ETH","amount":"oops"}]"#),
         (changed, r#"[{"symbol":"ETH","amount":"1","amount":"2"}]"#),
         (

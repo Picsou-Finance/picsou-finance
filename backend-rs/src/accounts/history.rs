@@ -659,7 +659,11 @@ pub async fn get_intraday(
                         .series
                         .as_ref()
                         .and_then(|s| series_prices.get(s))
-                        .and_then(|m| m.range(..=ts).next_back().map(|(_, p)| *p));
+                        .and_then(|m| {
+                            m.range(..=ts).rev().map(|(_, p)| *p).find(|p| {
+                                !account.is_synced_bitvavo() || valuation::usable_bitvavo_price(*p)
+                            })
+                        });
                     // A quote the provider contradicts is another listing's: valuation() drops it
                     // for the daily chart, so the hourly one must too (#683).
                     let overruled = |p: Decimal| {

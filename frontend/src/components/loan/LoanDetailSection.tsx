@@ -118,9 +118,8 @@ function LoanTermsCard({ summary, debt }: { summary: LoanSummary; debt: DebtInfo
           <FactRow label={t('debt.creditCost')} value={money.amount(costs.reduce((sum, cost) => sum + cost, 0))} />
         )}
         <FactRow label={t('debt.paidSoFar')} value={money.amount(summary.totalRepaid)} />
-        {/* A name, often long: on a row of its own rather than wrapped into a narrow column. */}
         {linked && (
-          <FactRow label={t(linked.type === 'REAL_ESTATE' ? 'debt.financedProperty' : 'debt.paidFrom')} value={<><Link href={`/accounts/${linked.id}`}>{linked.name}</Link></>} />
+          <FactRow wide label={t(linked.type === 'REAL_ESTATE' ? 'debt.financedProperty' : 'debt.paidFrom')} value={<><Link type="inherit" href={`/accounts/${linked.id}`}>{linked.name}</Link></>} />
         )}
       </FactTable>
     </Card>

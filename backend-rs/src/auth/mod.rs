@@ -71,6 +71,11 @@ pub trait BearerAuthenticator: Send + Sync {
 #[derive(Debug, Clone, Copy)]
 pub struct SsoRevalidate;
 
+/// Set by the remember-me check when it signed the request in: its own cookies, bound to the
+/// device, are already on the response.
+#[derive(Debug, Clone, Copy)]
+pub struct RestoredSession;
+
 /// The signed-in user for a handler. Rejects with the 401 problem when there is none.
 #[derive(Debug, Clone)]
 pub struct Auth {

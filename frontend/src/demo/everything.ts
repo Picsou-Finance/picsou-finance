@@ -5,8 +5,8 @@ import { APP_VERSION } from '@/lib/app-version'
  * answers as an instance whose administrator turned on every option and where a few things went
  * wrong: single sign-on and two-factor authentication on, AI categorisation and Enable Banking
  * configured, telemetry offered and not yet answered, an update out, two bank services in trouble,
- * one bank connection and one exchange failing. A review then sees each screen in its fullest
- * state, alerts included.
+ * one bank connection, one bank session and one exchange failing. A review then sees each screen in
+ * its fullest state, alerts included.
  *
  * The published demo and the browser suite run without it: an alert on every page would read as
  * a broken demo, and the specs expect the quiet instance. Every value is made up.
@@ -61,6 +61,8 @@ export const everything = {
     authLink: null,
     lastSyncedAt: daysAgo(12),
   },
+  /** An open BNP Paribas session whose last import failed: signing in again repairs it. */
+  failedBnpSync: { lastSyncError: 'UPSTREAM_UNAVAILABLE', lastSyncCompletedAt: daysAgo(1) },
   /** The second demo exchange, no longer connected. */
   failingExchangeId: 2,
 }

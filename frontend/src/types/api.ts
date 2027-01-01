@@ -1619,6 +1619,22 @@ export type NatixisAuthInitResponse = SidecarAuthInitResponse<'SMS' | 'VOICE' | 
 /** La Première Brique: one sign-in call, no second factor; the answer is the session status. */
 export type PremiereBriqueSessionStatus = SidecarSessionStatusOf<PremiereBriqueErrorCode>
 
+/** The sign-in window of Picsou Desktop; the only place it exists. */
+export interface PremiereBriqueWebviewStartResponse {
+  processId: string
+  status: 'WAITING_LOGIN'
+}
+
+export interface PremiereBriqueWebviewStatusResponse {
+  status: 'WAITING_LOGIN' | 'SYNCING' | 'CANCELLED' | 'FAILED'
+  errorCode?: PremiereBriqueErrorCode
+  session?: PremiereBriqueSessionStatus
+}
+
+export interface PremiereBriqueWebviewCancelResponse {
+  cancelled: boolean
+}
+
 export type PremiereBriqueErrorCode =
   | 'INVALID_CREDENTIALS'
   | 'SESSION_EXPIRED'
@@ -2484,6 +2500,23 @@ export interface CrowdfundingLoan {
   overdueCount?: number
   nextDueOn?: string
   lastSyncedAt: string
+  /**
+   * A loan entered by hand, still running: the interest accrued since its last paid instalment,
+   * up to today. Shown on its page only, never part of the account's value.
+   */
+  accruedInterestEur?: number
+}
+
+/** A loan entered by hand in a crowdfunding account no connector imports into. */
+export interface ManualLoanRequest {
+  name: string
+  investedEur: number
+  ratePercent: number
+  startOn: string
+  maturityOn: string
+  /** At maturity; a monthly instalment of capital and interest; or monthly interest, the capital at maturity. */
+  repayment: 'BULLET' | 'MONTHLY' | 'MONTHLY_INTEREST'
+  bonusEur?: number | null
 }
 
 /** One instalment of a loan's schedule, paid or scheduled. Amounts are gross. */

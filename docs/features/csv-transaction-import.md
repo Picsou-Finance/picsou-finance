@@ -1,6 +1,6 @@
 # Feature: CSV transaction import (trades and bank/card statements)
 
-> Last updated: 2026-12-16
+> Last updated: 2026-12-28
 
 ## Context
 
@@ -100,6 +100,12 @@ compared with the account's transactions over the file's date range on **date + 
 the file against one already stored import one, so a genuine repeat (two coffees the same day)
 is kept. The result reports them as `duplicates`, separate from the `skipped` errors.
 
+### Transfers
+
+Once saved, a line that no rule or brand filed as income or spending is paired with its other side on
+another account of the member, whatever its age, so the transfer leaves income and spending
+([Internal transfer pairing](budget.md#internal-transfer-pairing)).
+
 ### Balance
 
 Shares `manual_transactions::recompute_derived_state` with the hand-typed lines:
@@ -147,7 +153,7 @@ Shares `manual_transactions::recompute_derived_state` with the hand-typed lines:
 - A synced account that later syncs the same period can hold a line twice (once from the CSV, once
   from the provider): the duplicate check runs at import time only, and provider labels rarely
   match the CSV's word for word.
-- Multipart limit was raised to **10 MB** (`application.yml`) for multi-year histories; the endpoint
+- The upload limit is **10 MB** (`MAX_UPLOAD_BYTES`, `backend-rs/src/transfer/upload.rs`) for multi-year histories; the endpoint
   is member-scoped and throttled.
 - Demo mode returns `{}` for unhandled endpoints — UI consumers must guard accordingly.
 

@@ -3,8 +3,8 @@ import { Bank, DeviceMobile } from '@phosphor-icons/react'
 import { useTranslation } from "react-i18next"
 import { Text } from "@astryxdesign/core/Text"
 import {
-  ConnectorField, ConnectorNote, ConnectorSection, ConnectorSessionActions, ConnectorStatus, ConnectorSubmit,
-  ConnectorWaiting,
+  ConnectorField, ConnectorNote, ConnectorSection, ConnectorSessionActions, ConnectorSignInCancel, ConnectorStatus,
+  ConnectorSubmit, ConnectorWaiting,
 } from "./ConnectorControls"
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog"
 import { ConnectorErrorCard } from "./ConnectorDiagnostic"
@@ -15,6 +15,7 @@ import {
   useProviderStatus,
   useProviderSync,
 } from "@/features/sync/hooks"
+import { useSignInAgain } from "@/features/sync/sign-in-again"
 import { extractTypedErrorCode } from "@/lib/connector-report"
 import { useSidecarErrors } from "@/features/sync/sidecar-errors"
 import { formatDate } from "@/lib/utils"
@@ -44,11 +45,13 @@ export function BoursoPanel({ onConnected }: BoursoPanelProps = {}) {
   const sync = useProviderSync("bourso")
   const logout = useProviderClear("bourso")
   const { mutate: completeMutate } = complete
+  const signIn = useSignInAgain(status.data?.isActive === true)
+  const { connected } = signIn
 
   const {
     error, setError, formatSyncError, formatError,
     statusError, visibleError, visibleErrorCode, canReportError,
-  } = useSidecarErrors("sync.bourso", status)
+  } = useSidecarErrors("sync.bourso", status, signIn.signingIn)
 
   const resetAuth = () => {
     setAuthState("IDLE")
@@ -70,6 +73,7 @@ export function BoursoPanel({ onConnected }: BoursoPanelProps = {}) {
           } else {
             void status.refetch()
           }
+          signIn.done()
         },
         onError: (value) => {
           setError(formatError(value), extractTypedErrorCode(value))
@@ -79,7 +83,6 @@ export function BoursoPanel({ onConnected }: BoursoPanelProps = {}) {
     )
   }
 
-  const connected = status.data?.isActive === true
   if (confirmingDisconnect && !connected && !logout.isPending) {
     setConfirmingDisconnect(false)
   }
@@ -171,6 +174,11 @@ export function BoursoPanel({ onConnected }: BoursoPanelProps = {}) {
               onError: (value) => setError(formatSyncError(value), extractTypedErrorCode(value)),
             })
           }}
+          onSignInAgain={visibleError && !statusError ? () => {
+            setError(null)
+            resetAuth()
+            signIn.start()
+          } : undefined}
           onDisconnect={() => setConfirmingDisconnect(true)}
         />
       )}
@@ -228,6 +236,7 @@ export function BoursoPanel({ onConnected }: BoursoPanelProps = {}) {
                   setCustomerId("")
                   setAuthState("IDLE")
                   void status.refetch()
+                  signIn.done()
                 },
                 onError: (value) => {
                   setPassword("")
@@ -259,6 +268,14 @@ export function BoursoPanel({ onConnected }: BoursoPanelProps = {}) {
           title={t("sync.bourso.appValidationPrompt")}
           hint={t("sync.bourso.appValidationHint")}
         />
+      )}
+
+      {signIn.cancel && (authState === "IDLE" || authState === "ERROR") && !initiate.isPending && (
+        <ConnectorSignInCancel onCancel={() => {
+          setError(null)
+          resetAuth()
+          signIn.close()
+        }} />
       )}
     </div>
   )

@@ -563,6 +563,18 @@ pub struct ValuedHolding {
     pub price_stale: bool,
 }
 
+/// A price that becomes zero in storage cannot replace a Bitvavo import or its history.
+pub(crate) fn usable_bitvavo_price(price: Decimal) -> bool {
+    price.round_dp_with_strategy(8, HALF_UP) > Decimal::ZERO
+}
+
+fn market_quote(account: &Account, quotes: &HashMap<String, Quote>, key: &str) -> Option<Quote> {
+    quotes
+        .get(key)
+        .copied()
+        .filter(|q| !account.is_synced_bitvavo() || usable_bitvavo_price(q.price))
+}
+
 /// Decide once per wallet so an expired price doesn't mix two valuation dates
 /// across its balance, holdings, product breakdown and export.
 fn uses_saved_import<'h>(
@@ -574,7 +586,7 @@ fn uses_saved_import<'h>(
     account.is_synced_bitvavo()
         && holdings.into_iter().any(|h| {
             h.current_price.is_some()
-                && !quotes.contains_key(&h.ticker)
+                && market_quote(account, quotes, &h.ticker).is_none()
                 && recent_exchange_quote(account, h, today).is_none()
         })
 }
@@ -628,7 +640,7 @@ impl<'a> DisplayPrices<'a> {
         key: &str,
         holding: Option<&AccountHolding>,
     ) -> (Option<Decimal>, Option<NaiveDate>, bool) {
-        if let Some(q) = self.quotes.and_then(|m| m.get(key)) {
+        if let Some(q) = self.quotes.and_then(|m| market_quote(self.account, m, key)) {
             return (Some(q.price), Some(q.as_of), !q.live);
         }
         if self.account.is_synced_bitvavo()
@@ -901,8 +913,7 @@ fn quote_for(
     let key = price_key(account, holding);
     let quote = key
         .as_ref()
-        .and_then(|k| quotes.get(k))
-        .copied()
+        .and_then(|k| market_quote(account, quotes, k))
         .or_else(|| exchange_quote(account, holding));
     (key, quote)
 }

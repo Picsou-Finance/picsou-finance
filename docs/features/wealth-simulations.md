@@ -1,6 +1,6 @@
 # Feature: Wealth simulations (what-if scenarios)
 
-> Last updated: 2026-12-17
+> Last updated: 2026-12-25
 
 ## Context
 
@@ -29,9 +29,9 @@ the scenario, the assumptions and today's date:
 1. Each class value is multiplied by `1 + shock / 100`. Cash (cushion plus current accounts) is a
    class of its own.
 2. Property falls on its gross value while the loan stays fixed. The loan is
-   `sum(grossValueEur ?? valueEur) - tier.valueEur` and appears as its own row in the per-account table.
+   `sum(grossValueEur ?? valueEur) - tier.valueEur` and appears as its own row in the per-account view.
 3. Loss of income for N months removes N × monthly expenses and pauses savings for N months.
-   The expenses appear as their own row in both tables, so each table adds up to the result.
+   The expenses appear as their own row in both views, so each one adds up to the result.
 4. Recovery is the number of months for the shocked wealth to reach today's level again, saving
    the monthly amount after the paused months and compounding the assumed return monthly. Capped
    at 600 months, shown as "not reached" beyond.
@@ -47,7 +47,7 @@ The result starts from the dashboard's net worth, the figure the member already 
 pyramid's total leaves out non-property loans, credit cards and money lent to relatives (peer
 loans), so the tab used to open on "net worth today: 341 700 €" beside a dashboard reading
 294 525 €. The difference, `totalNetWorth − pyramid total`, is shown as a row of its own in both
-tables ("Other loans, cards and loans to friends and family") and carried over unchanged: a
+views ("Other loans, cards and loans to friends and family") and carried over unchanged: a
 market shock does not move a car loan. The row is left out when the two figures agree to the
 euro. Recovery is still computed on the shocked assets alone: the return applies to what is
 invested, not to the debts.
@@ -58,21 +58,28 @@ invested, not to the debts.
   a phone), grouped as Markets, Past crises and Economy and income, each option described by
   what it does ("Stocks and ETFs −50 %, real estate −15 % and crypto −70 %"). `PRESET_GROUPS`
   lists them, and a test fails if a preset is in no group. Under the selector, the same
-  description in a sentence: "Shock applied: …".
-- **A table first.** Three rows: the net worth today, after the shock with the change under it
-  (−p % beside the euros, in the loss colour), and how long it takes to come back, or "Not within
-  50 years". The savings and the return the duration rests on, and the months without income when
-  there are some, are behind that row's info icon. Past a year, the duration reads in years and
-  months. It was two sentences until 2026-12-17, the figures buried in them.
-- **Before and after in one card.** A segmented control switches between the class and the
-  account breakdowns, which share one table: today, then after the shock with the change under it
-  in whole euros. The change takes the gain or loss colour through `signedAmountClass`; a debt
-  that does not move stays in ink. On a phone, today's figure folds under each name. The
-  expenses paid without income come last in both, so each table reads down to the total.
+  description, only when the name does not say it (`NAMED_SHOCKS`): "Stocks down 20%" is the whole
+  shock already, "2008 financial crisis" is not.
+- **The answer in one card.** The net worth after the shock in large, the change beside it in the
+  gain or loss colour, a bar for the share that is left, and how long it takes to come back, or
+  that it does not within 50 years. Today's net worth, and the savings, the return and the months
+  without income the duration rests on, are behind the info icon. Past a year, the duration reads
+  in years and months.
+- **The detail beside it.** A segmented control switches between classes and accounts. Each row is
+  drawn as a tier of the Balance tab: its amount after the shock over a bar, and, only when the
+  shock moves it, a mark at today's level and the change in whole euros. All bars share one scale,
+  and carry shares of it rather than euros: Astryx copies a bar's values into its ARIA attributes,
+  where privacy mode could not mask them. A debt has no bar, so a home worth less than its loan
+  after the shock has today's amount written on its row. What the member does not hold has no row.
+  The expenses paid without income come last in both views, so each one reads down to the total.
 - **Goals in words.** Each savings goal says when it was due and when it would be, with an amber
   badge for the delay. A goal already at its target says so ("already reached, then reached
-  again in …") instead of "still expected this month": `GoalImpact.reached` carries it.
+  again in …") instead of "still expected this month": `GoalImpact.reached` carries it. Without a
+  savings goal the card is not shown.
 - **Amounts in whole euros.** A what-if has no use for cents.
+
+Until 2026-12-25 the answer was a table of three rows over a second table with today's amounts and
+the amounts after the shock side by side, most of them equal.
 
 ### Presets
 
@@ -131,7 +138,7 @@ without expenses, shows the missing-expenses prompt.
   on the fallback values (no goals, no return, no expenses).
 - The Analysis page opens as soon as some account carries a value, even at zero net wealth: a
   property fully offset by its mortgage still loses money under a property shock.
-- Changes under one euro count as no change, since the tables show whole euros. With no
+- Changes under one euro count as no change, since the tab shows whole euros. With no
   recurring investment the savings are 0, the recovery sentence says the return alone brings the
   net worth back, and with no return either it says it does not come back.
 - "Bonds" is not a class of the pyramid: bond funds count as equities there. A per-region or
@@ -146,7 +153,8 @@ without expenses, shows the missing-expenses prompt.
 - `CustomScenarioForm.test.ts`: field parsing, fallbacks, invalid input, the bounds each field
   message states.
 - `SimulationSection.test.tsx`: the dashboard's net worth as the start with the rest carried
-  over, the recovery sentence and its "never", the account view and its coloured change, the
-  goal slip and the reached goal, each preset described in the list, missing expenses, the
-  income loss last in both tables, the custom scenario with a per-field error, privacy masking.
+  over, the recovery and its "never", the account view with today's mark and its coloured change,
+  no row for a class not held, the goal slip and the reached goal, no goals card without a goal,
+  each preset described in the list and under it when its name does not say the shock, missing
+  expenses, the income loss last in both views, the custom scenario with a per-field error, privacy masking.
 - `AnalysisPage.test.tsx`: the page opens for a property its mortgage cancels.
