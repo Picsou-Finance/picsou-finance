@@ -4,7 +4,7 @@
 //! Faithful port of `services/bourso-auth/accounts_parser.py`. Nothing is ever
 //! coerced to zero and no row is skipped to "recover".
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::str::FromStr;
 use std::sync::LazyLock;
 
@@ -274,33 +274,34 @@ pub fn relative_difference(actual: Decimal, expected: Decimal) -> String {
 
 // ─── Dashboard ──────────────────────────────────────────────────────────────
 
-static SECTION_PATTERNS: LazyLock<[(&'static str, Regex); 6]> = LazyLock::new(|| {
-    [
-        (
-            "banking",
-            Regex::new(r"(?s)data-summary-bank>(.*?)</div>").unwrap(),
-        ),
-        (
-            "savings",
-            Regex::new(r"(?s)data-summary-savings>(.*?)</ul>").unwrap(),
-        ),
-        (
-            "trading",
-            Regex::new(r"(?s)data-summary-trading>(.*?)</div>").unwrap(),
-        ),
-        (
-            "loans",
-            Regex::new(r"(?s)data-summary-loan>(.*?)</div>").unwrap(),
-        ),
-        (
-            "insurance",
-            Regex::new(r"(?s)data-summary-(?:insurance|assurance)>(.*?)</div>").unwrap(),
-        ),
-        (
-            "children",
-            Regex::new(r"(?s)data-summary-child>(.*?)</div>").unwrap(),
-        ),
-    ]
+/// The sections of `/dashboard/liste-comptes`, by the `data-summary-*` marker of their list. Loans,
+/// insurance and children's accounts are read so they can be skipped explicitly. `others` mixes
+/// products and comes last: an account listed elsewhere too keeps the section that names it.
+const SECTIONS: [(&str, &str); 8] = [
+    ("bank", "banking"),
+    ("savings", "savings"),
+    ("trading", "trading"),
+    ("loan", "loans"),
+    ("insurance", "insurance"),
+    ("assurance", "insurance"),
+    ("child", "children"),
+    ("others", OTHERS),
+];
+const OTHERS: &str = "others";
+const SECTION_MARKER: &str = "data-summary-";
+
+/// An opening or closing tag, quoted attribute values included: they may hold a `>`.
+static TAG_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r#"<(?P<close>/?)(?P<tag>[A-Za-z][A-Za-z0-9-]*)(?P<attrs>(?:[^<>"']|"[^"]*"|'[^']*')*)>"#,
+    )
+    .expect("tag regex")
+});
+
+/// A section marker among a tag's attributes. A quoted value is consumed whole, so a marker written
+/// inside one does not count.
+static MARKER_ATTR_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#""[^"]*"|'[^']*'|\sdata-summary-(?P<marker>[a-z-]+)"#).expect("marker regex")
 });
 
 static ACCOUNT_RE: LazyLock<Regex> = LazyLock::new(|| {
@@ -375,34 +376,133 @@ pub fn is_own_account(bank_label: &str) -> bool {
     OWN_BANK_LABELS.contains(&normalized.trim())
 }
 
+/// Every known marked list of the page with its content, up to the closing tag of that same list. A
+/// card can hold a nested list (its attached bank cards), and the cards after it still belong to
+/// the section. A list that is never closed, or that holds another marked one, comes back empty:
+/// where it ends is unknown, so its cards must fail the sync.
+fn section_blocks(html: &str) -> Vec<(&str, &str)> {
+    let mut blocks: Vec<(&str, &str)> = Vec::new();
+    // The list being read: its tag, the start of its content, its open tags of the same name.
+    let mut open: Option<(&str, usize, usize)> = None;
+    for cap in TAG_RE.captures_iter(html) {
+        let whole = cap.get(0).expect("tag");
+        let tag = cap.name("tag").expect("tag name").as_str();
+        let closing = !cap["close"].is_empty();
+        let marker = MARKER_ATTR_RE
+            .captures_iter(cap.name("attrs").expect("attributes").as_str())
+            .find_map(|attr| attr.name("marker"))
+            .filter(|_| !closing)
+            .map(|m| m.as_str());
+        if let Some(marker) = marker
+            && SECTIONS.iter().any(|(known, _)| *known == marker)
+        {
+            blocks.push((marker, ""));
+            open = Some((tag, whole.end(), 1));
+            continue;
+        }
+        let Some((name, start, depth)) = open else {
+            continue;
+        };
+        if !tag.eq_ignore_ascii_case(name) {
+            continue;
+        }
+        open = match (closing, depth) {
+            // A list under an unknown marker is not part of this section.
+            _ if marker.is_some() => None,
+            (true, 1) => {
+                blocks.last_mut().expect("open list").1 = &html[start..whole.start()];
+                None
+            }
+            (true, _) => Some((name, start, depth - 1)),
+            (false, _) => Some((name, start, depth + 1)),
+        };
+    }
+    blocks
+}
+
+/// `data-summary-others` says nothing of a card's product: its link does.
+fn section_of_link(href: &str) -> Option<&'static str> {
+    match href.strip_prefix("/compte/")?.split('/').next()? {
+        "cav" => Some("banking"),
+        "epargne" => Some("savings"),
+        "pea" | "ord" | "assurance-vie" | "per" => Some("trading"),
+        _ => None,
+    }
+}
+
+/// A card's link without what identifies the account: only the first two words of the path stay,
+/// such as `/compte/cav/*/`.
+fn masked_link(href: &str) -> String {
+    let path = href.split(['?', '#']).next().unwrap_or_default();
+    let masked: Vec<&str> = path
+        .split('/')
+        .enumerate()
+        .map(|(i, part)| {
+            let word = part.len() < 20 && part.bytes().all(|b| b.is_ascii_lowercase() || b == b'-');
+            if part.is_empty() || (i <= 2 && word) {
+                part
+            } else {
+                "*"
+            }
+        })
+        .collect();
+    masked.join("/")
+}
+
+/// Where the unread cards sit, so that a report names the page's new shape without the account.
+fn describe_unread(html: &str, accounted_ids: &HashSet<String>) -> String {
+    ACCOUNT_LINK_RE
+        .captures_iter(html)
+        .filter(|cap| !accounted_ids.contains(&cap["id"]))
+        .map(|cap| {
+            let before = &html[..cap.get(0).expect("link").start()];
+            let marker = before
+                .rsplit_once(SECTION_MARKER)
+                .map_or("none", |(_, rest)| {
+                    let end = rest
+                        .find(|c: char| !c.is_ascii_lowercase() && c != '-')
+                        .unwrap_or(rest.len());
+                    &rest[..end]
+                });
+            format!("last marker {marker}, link {}", masked_link(&cap["href"]))
+        })
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
 /// Parse `/dashboard/liste-comptes` HTML. Returns `(in_scope_accounts, skipped_third_party_count)`.
 pub fn parse_dashboard(html: &str) -> Result<(Vec<DashboardAccount>, usize), AccountsFormatError> {
-    if !SECTION_PATTERNS
-        .iter()
-        .any(|(_, pattern)| pattern.is_match(html))
-    {
+    let blocks = section_blocks(html);
+    if blocks.is_empty() {
         return Err(AccountsFormatError::new(
             FORMAT_CHANGED,
             "Dashboard carried no account section",
         ));
     }
 
-    let mut linked: HashMap<String, String> = HashMap::new();
-    for cap in ACCOUNT_LINK_RE.captures_iter(html) {
-        let id = cap.name("id").expect("id").as_str().to_owned();
-        let href = cap.name("href").expect("href").as_str().to_owned();
-        linked.insert(id, href);
-    }
+    let linked_ids: HashSet<String> = ACCOUNT_LINK_RE
+        .captures_iter(html)
+        .map(|link| link["id"].to_owned())
+        .collect();
 
     let mut accounts = Vec::new();
     let mut accounted_ids: HashSet<String> = HashSet::new();
     let mut third_party: usize = 0;
 
-    for &(section, ref pattern) in SECTION_PATTERNS.iter() {
-        for block_cap in pattern.captures_iter(html) {
-            let block = block_cap.get(1).expect("section block").as_str();
+    for (marker, section) in SECTIONS {
+        for (_, block) in blocks.iter().filter(|(found, _)| *found == marker) {
             for cap in ACCOUNT_RE.captures_iter(block) {
                 let account_id = cap.name("id").expect("id").as_str().to_owned();
+                // A card without a balance or a label takes those of the next card. Left unread,
+                // it fails the sync below.
+                if ACCOUNT_LINK_RE
+                    .captures_iter(&cap[0])
+                    .any(|link| link["id"] != account_id)
+                {
+                    continue;
+                }
                 let name = clean_text(cap.name("name").expect("name").as_str(), 200);
                 let bank = clean_text(cap.name("bank").expect("bank").as_str(), 200);
                 let balance = parse_amount(cap.name("balance").expect("balance").as_str());
@@ -428,7 +528,12 @@ pub fn parse_dashboard(html: &str) -> Result<(Vec<DashboardAccount>, usize), Acc
                     continue;
                 }
 
-                let Some(href) = linked.get(&account_id).cloned() else {
+                // The card's own link: the page can link to the same account elsewhere.
+                let Some(href) = ACCOUNT_LINK_RE
+                    .captures_iter(block)
+                    .find(|link| link["id"] == account_id)
+                    .map(|link| link["href"].to_owned())
+                else {
                     return Err(AccountsFormatError::new(
                         FORMAT_CHANGED,
                         format!(
@@ -436,6 +541,19 @@ pub fn parse_dashboard(html: &str) -> Result<(Vec<DashboardAccount>, usize), Acc
                             &account_id[..account_id.len().min(8)]
                         ),
                     ));
+                };
+                let section = if section == OTHERS {
+                    section_of_link(&href).ok_or_else(|| {
+                        AccountsFormatError::new(
+                            FORMAT_CHANGED,
+                            format!(
+                                "Unsupported BoursoBank product in the other accounts: {}",
+                                masked_link(&href)
+                            ),
+                        )
+                    })?
+                } else {
+                    section
                 };
                 let kind = account_type(section, &name, &href);
                 accounts.push(DashboardAccount {
@@ -450,14 +568,14 @@ pub fn parse_dashboard(html: &str) -> Result<(Vec<DashboardAccount>, usize), Acc
         }
     }
 
-    let missing = linked
-        .keys()
-        .filter(|id| !accounted_ids.contains(*id))
-        .count();
+    let missing = linked_ids.difference(&accounted_ids).count();
     if missing > 0 {
         return Err(AccountsFormatError::new(
             FORMAT_CHANGED,
-            format!("{missing} account card(s) on the dashboard did not parse"),
+            format!(
+                "{missing} account card(s) on the dashboard did not parse ({})",
+                describe_unread(html, &accounted_ids)
+            ),
         ));
     }
 

@@ -1,6 +1,6 @@
 # Feature: BoursoBank sync
 
-> Last updated: 2026-12-14
+> Last updated: 2027-01-01
 > Status: ✅ **Validated end-to-end against a live BoursoBank account**
 > (2026-08-11) — login, dashboard, PEA with 9 positions, reconciled exactly.
 > See "Verification boundaries" for what that run did and did not exercise.
@@ -31,7 +31,7 @@ why.
 
 | Imported | Not imported |
 |---|---|
-| Current accounts → `CHECKING`, with 90 days of transactions | Loans (`data-summary-loan`), insurance, `Bourso Protect` (`data-summary-insurance` / `data-summary-assurance`), accounts held for a minor (`data-summary-child`, "Comptes de mes enfants") |
+| Current accounts → `CHECKING`, with 90 days of transactions (like every row below, also read from `data-summary-others`) | Loans (`data-summary-loan`), insurance, `Bourso Protect` (`data-summary-insurance` / `data-summary-assurance`), accounts held for a minor (`data-summary-child`, "Comptes de mes enfants") |
 | Livrets → `LIVRET_A`, `LDDS`, `LEP`, `LIVRET_JEUNE`, `PEL`, `CEL`, else `SAVINGS`, with 90 days of transactions | Accounts BoursoBank aggregates from **other banks** |
 | PEA, PEA-PME → `PEA` | Securities-account transactions |
 | Compte-titres → `COMPTE_TITRES`, with positions | Orders, statements |
@@ -212,13 +212,34 @@ than falling back to DOM order, which is shuffled.
 
 `GET /dashboard/liste-comptes?rumroute=dashboard.new_accounts&_hinclude=1`
 returns HTML grouped into `data-summary-bank` / `-savings` / `-trading` /
-`-loan` / `-insurance` / `-assurance` / `-child`. Balances come out of each card's `aria-label` (`Solde : 11 010,00 €`),
+`-loan` / `-insurance` / `-assurance` / `-child` / `-others`. Balances come out of each card's `aria-label` (`Solde : 11 010,00 €`),
 negatives use U+2212 rather than an ASCII hyphen. Insurance sections and the
 children's section ("Comptes de mes enfants", accounts the holder manages for a
 minor, which belong to the child rather than to the holder's net worth) are
 recognized so their cards can be skipped explicitly, the same way loans are:
 an unparsed card inside a known section still fails the sync, while a card in
 an unknown section keeps failing it too.
+
+**Each section is read up to the closing tag of its own list** (`section_blocks`).
+A card can hold a nested list, its attached bank cards, and the accounts after it
+are still in the section. A list that is never closed, or that holds a list under
+another marker, yields no card: where it ends is unknown, so the completeness
+check fails the sync.
+
+**`data-summary-others` mixes products**
+([#346](https://github.com/Picsou-Finance/picsou-finance/issues/346)): a member
+saw a current account, a Livret A and an LDDS there. The card's link gives the
+section it is read as: `/compte/cav/` a current account, `/compte/epargne/` a
+passbook, `/compte/pea/`, `/compte/ord/`, `/compte/assurance-vie/` and
+`/compte/per/` an investment account. Any other product fails the sync. An account
+listed in another section too keeps that section. Nothing known in the page tells
+an account held by proxy apart, and one of the unread accounts reported on #346
+was one: if BoursoBank lists it there, it is imported like the member's own.
+Deleting it in Picsou keeps it out of the next syncs.
+
+**An unread card is logged by its place**: the last `data-summary-*` marker before
+it and the first two words of its link (`/compte/cav/*/`). That is what a report
+needs, without the account id, the label or the balance.
 
 Every text field goes through `text_value()`, which strips tags, then decodes
 HTML entities once, then collapses whitespace. BoursoBank escapes apostrophes
@@ -391,8 +412,8 @@ backend makes again, refuse the whole sync. In order of how likely each is to bi
   like a valid, smaller portfolio — this is the check that catches it.
 - **Completeness of the dashboard**: every `/compte/…/{32-hex}/` link on the page
   must be accounted for. Counted over the whole page rather than per section on
-  purpose — the section regexes stop at the first closing tag, so a card gaining
-  a nested list would truncate its section and silently drop everything after it.
+  purpose: a card under an unknown marker, or outside any section, fails the sync
+  instead of being silently dropped.
 - A card that matches but whose id/name/balance/sub-label fails to parse fails
   the **whole sync**, rather than being skipped.
 - A position valued in anything but EUR → `INVALID_DATA`. A native `last`
@@ -539,9 +560,6 @@ See [the ADR](../decisions/2026-08-11-boursobank-httpx-sidecar.md).
   successful by its `302`.
 - **Negative balances use U+2212**, not ASCII `-`. Parsing a loan as positive
   would flip a debt into an asset.
-- **The section regexes stop at the first closing tag.** That is why the
-  completeness check counts account links across the whole page — a savings card
-  that gained a nested `<ul>` would truncate its section silently.
 - **The trading board is authoritative over the dashboard tile** for a securities
   account: its `total` is the figure the reconciliations ran against.
 - **`API_URL` in `BRS_CONFIG` has escaped slashes** (`https:\/\/…`).
@@ -637,6 +655,8 @@ two-section payload shape, and the existence of a separate ISIN feed.
   mapped but unexercised against *live* markup. The LDDS the parser tests assert
   on comes from `DASHBOARD_HTML`, which is transcribed from the `bourso-api`
   reference implementation rather than captured from the validated account;
+- the **`data-summary-others` list** — described by a member on #346, rebuilt here
+  as a synthetic page;
 - a **foreign-currency line**, which is why the EUR guard is written to refuse
   rather than convert.
 - a **single-fund contract** — its shape comes from the anonymised payload in
