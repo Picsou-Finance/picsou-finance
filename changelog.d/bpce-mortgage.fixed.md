@@ -1,0 +1,1 @@
+- **Banque Populaire and Caisse d'Epargne mortgages (#1788, #1789).** A deferred payment can be zero. When the next payment differs from a level instalment, Picsou uses the bank's balance and no longer treats the difference as insurance. Sync again after updating the app and connector.

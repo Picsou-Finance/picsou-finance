@@ -76,6 +76,7 @@ struct TransactionData {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct LoanDetails {
+    pub schedule_unavailable: bool,
     pub borrowed_amount: Option<Decimal>,
     pub interest_rate: Option<Decimal>,
     pub monthly_payment: Option<Decimal>,
@@ -89,6 +90,7 @@ pub struct LoanDetails {
 /// The loan terms once every field the schedule needs is known to be usable.
 #[derive(Debug, Clone)]
 pub struct UsableLoan {
+    pub schedule_unavailable: bool,
     pub borrowed_amount: Decimal,
     pub interest_rate: Decimal,
     pub monthly_payment: Decimal,
@@ -325,9 +327,14 @@ fn usable_loan(bank: &Bank, loan: Option<LoanDetails>) -> Option<UsableLoan> {
         let interest_rate = loan
             .interest_rate
             .filter(|r| *r >= Decimal::ZERO && *r <= Decimal::ONE)?;
-        let monthly_payment = loan
-            .monthly_payment
-            .filter(|a| *a > Decimal::ZERO && fits(*a))?;
+        let monthly_payment = loan.monthly_payment.filter(|a| {
+            fits(*a) && (*a > Decimal::ZERO || (loan.schedule_unavailable && a.is_zero()))
+        })?;
+        if loan.schedule_unavailable
+            && (loan.linked_iban.is_some() || loan.insurance_monthly.is_some())
+        {
+            return None;
+        }
         if loan
             .insurance_monthly
             .is_some_and(|i| i < Decimal::ZERO || !fits(i))
@@ -337,6 +344,7 @@ fn usable_loan(bank: &Bank, loan: Option<LoanDetails>) -> Option<UsableLoan> {
         let first_due_date = loan.first_due_date?;
         let last_due_date = loan.last_due_date.filter(|last| *last >= first_due_date)?;
         Some(UsableLoan {
+            schedule_unavailable: loan.schedule_unavailable,
             borrowed_amount,
             interest_rate,
             monthly_payment,

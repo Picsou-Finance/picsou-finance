@@ -491,10 +491,13 @@ pub async fn loan_summary(
         .await?
         .ok_or_else(|| AppError::NotFound("Debt details not set for account".to_owned()))?;
     let share = access::share_for(&mut conn, &account, auth.member_id).await?;
-    let schedule = loans::try_compute(&debt, state.clock.today())
-        .map_err(|e| AppError::BadRequest(e.to_string()))?
-        .weigh(share);
-    Ok(axum::Json(schedule))
+    let mut schedule = loans::try_compute(&debt, state.clock.today())
+        .map_err(|e| AppError::BadRequest(e.to_string()))?;
+    if schedule.schedule.is_empty() && !account.is_manual {
+        // The outstanding balance alone cannot establish the history of payments.
+        schedule.summary.remaining_balance = account.current_balance;
+    }
+    Ok(axum::Json(schedule.weigh(share)))
 }
 
 /// ScpiPositionRequest, read as its custom Jackson deserializer reads it: blank strings are null

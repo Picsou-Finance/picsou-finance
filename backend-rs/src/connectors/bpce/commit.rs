@@ -258,10 +258,20 @@ impl Write<'_> {
                 Some(iban) => Some(self.debited_account(conn, &iban).await?),
                 None => None,
             };
-            let start = schedule_anchor(loan.first_due_date, loan.last_due_date);
+            // Without a reliable first repayment date, keep the bank balance.
+            // A null anchor also retires a previously inferred fixed schedule.
+            let start = (!loan.schedule_unavailable)
+                .then(|| schedule_anchor(loan.first_due_date, loan.last_due_date));
             let lender = self.bank.provider();
             match liabilities::debt_of_account(&mut *conn, account.id).await? {
                 Some(debt) => {
+                    // A previous fixed schedule may contain inferred insurance. Once
+                    // unanchored, only a member can have filled in the missing premium.
+                    let insurance = if loan.schedule_unavailable && debt.start_date.is_none() {
+                        debt.insurance_monthly
+                    } else {
+                        loan.insurance_monthly
+                    };
                     crate::db::query(
                         "UPDATE debt SET linked_account_id = $2, borrowed_amount = $3, interest_rate = $4, \
                          monthly_payment = $5, insurance_monthly = $6, lender_name = $7, start_date = $8, \
@@ -272,7 +282,7 @@ impl Write<'_> {
                     .bind(loan.borrowed_amount)
                     .bind(loan.interest_rate)
                     .bind(loan.monthly_payment)
-                    .bind(loan.insurance_monthly)
+                    .bind(insurance)
                     .bind(lender)
                     .bind(start)
                     .bind(loan.last_due_date)

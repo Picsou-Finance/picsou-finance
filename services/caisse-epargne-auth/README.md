@@ -140,7 +140,9 @@ by binary doubling without subtracting nearly equal numbers. Its precision start
 at 60 digits and grows with the rate's negative exponent. Directed rounding gives
 lower and upper bounds on the exact annuity. If the bounds round to different
 cents, exact rational arithmetic resolves the rounding, with half-cent ties
-rounded up. This applies to both personal and home loans. A loan of 100.50 over
+rounded up. Both types use the same annuity calculation. Only personal loans infer positive
+insurance from the difference. On a mortgage, a zero or non-level instalment sets
+`scheduleUnavailable` and leaves insurance unknown. A negative instalment is invalid. A loan of 100.50 over
 two months at 12 percent has an exact annuity of `51.005`, rounded to `51.01`,
 leaving insurance of `28.99` from a payment of 80. Tiny positive rates remain
 supported. A loan of 12,000.24 over 48 months at `2e-100` percent with a payment
@@ -178,12 +180,9 @@ duration within the 600-month limit can still put the first due date before
 year 1 when the last due date is early enough. This refuses only that loan's
 detail (`INVALID_LOAN_DETAIL`); the other accounts are still imported. The debit
 account comes without its IBAN, so `linkedIban` is null and the backend keeps whatever account the
-user linked the loan's Debt to (often the financed property). As for a personal
-loan, the insurance is the installment minus the annuity, both to the cent:
-`0.00` when they match (e.g. the insurance is taken elsewhere), nothing when the
-installment is below the annuity.
-Amounts must be in EUR. The schedule assumes level installments, like the personal
-loan: a deferred or stepped home loan is not detected. A refusal (401) from the
+user linked the loan's Debt to (often the financed property). Amounts must be in EUR. A positive payment within one cent of the level
+annuity keeps the schedule with zero inferred insurance. Otherwise the connector
+sends the next amount, including zero during deferral, without predicting a schedule. A refusal (401) from the
 BPCE hosts, token or detail, leaves only the home loan in `unavailable`
 (`UPSTREAM_UNAVAILABLE`) and never fails the import or the session.
 

@@ -80,7 +80,7 @@ const NOW = new Date(2026, 6, 15)
 // `null` for a loan without recorded terms: an explicit `undefined` would take the default.
 function renderSection(loan: Partial<LoanSummary> = {}, debtInfo: DebtInfo | null = debt) {
   vi.mocked(useLoanSummary).mockReturnValue({
-    data: { summary: { ...summary, ...loan }, schedule },
+    data: { summary: { ...summary, ...loan }, schedule: loan.totalInstallments === 0 ? [] : schedule },
     isLoading: false,
     isError: false,
   } as never)
@@ -165,6 +165,14 @@ describe('LoanDetailSection', () => {
 
     renderSection({}, { ...debt, linkedAccountId: 99, linkedAccountName: 'Supprimé' })
     expect(screen.queryByRole('link')).not.toBeInTheDocument()
+  })
+
+  it('keeps the property and principal without claiming zero interest or payments', () => {
+    renderSection({ totalInstallments: 0, totalInterestCost: 0, totalInsuranceCost: 0, totalRepaid: 0 })
+    expect(screen.getByText('debt.borrowedAmount')).toBeInTheDocument()
+    expect(screen.getByText('debt.financedProperty')).toBeInTheDocument()
+    expect(screen.queryByText('debt.interest')).not.toBeInTheDocument()
+    expect(screen.queryByText('debt.paidSoFar')).not.toBeInTheDocument()
   })
 
   it('leaves out the terms the loan does not record', () => {

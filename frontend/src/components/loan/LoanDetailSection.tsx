@@ -31,7 +31,7 @@ export function LoanDetailSection({ account, now }: LoanDetailSectionProps) {
   if (!data) return null
   return (
     <>
-      <LoanScheduleCard schedule={data.schedule} now={now} />
+      {data.schedule.length > 0 && <LoanScheduleCard schedule={data.schedule} now={now} />}
       <LoanTermsCard summary={data.summary} debt={account.debt} />
     </>
   )
@@ -107,7 +107,7 @@ function LoanTermsCard({ summary, debt }: { summary: LoanSummary; debt: DebtInfo
           <FactRow label={t('debt.startDate')} value={formatDate(debt.startDate, locale)} />
         )}
         {months > 0 && <FactRow label={t('debt.duration')} value={loanDuration(months, t)} />}
-        <FactRow label={t('debt.interest')} value={money.amount(summary.totalInterestCost)} />
+        {months > 0 && <FactRow label={t('debt.interest')} value={money.amount(summary.totalInterestCost)} />}
         {summary.totalInsuranceCost > 0 && (
           <FactRow label={t('debt.insurance')} value={money.amount(summary.totalInsuranceCost)} />
         )}
@@ -117,7 +117,7 @@ function LoanTermsCard({ summary, debt }: { summary: LoanSummary; debt: DebtInfo
         {costs.length > 1 && (
           <FactRow label={t('debt.creditCost')} value={money.amount(costs.reduce((sum, cost) => sum + cost, 0))} />
         )}
-        <FactRow label={t('debt.paidSoFar')} value={money.amount(summary.totalRepaid)} />
+        {months > 0 && <FactRow label={t('debt.paidSoFar')} value={money.amount(summary.totalRepaid)} />}
         {linked && (
           <FactRow wide label={t(linked.type === 'REAL_ESTATE' ? 'debt.financedProperty' : 'debt.paidFrom')} value={<><Link type="inherit" href={`/accounts/${linked.id}`}>{linked.name}</Link></>} />
         )}

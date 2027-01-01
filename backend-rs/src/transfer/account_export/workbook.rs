@@ -866,10 +866,12 @@ fn write_debt_sheet(
         row.money(d.debt.file_fees)?;
         row.date(d.debt.start_date)?;
         row.date(d.debt.end_date)?;
-        row.integer(Some(i64::from(s.paid_installments)))?;
-        row.integer(Some(i64::from(s.total_installments)))?;
-        row.money(Some(s.total_interest_cost))?;
-        row.money(Some(s.total_insurance_cost))?;
+        if !d.schedule.schedule.is_empty() {
+            row.integer(Some(i64::from(s.paid_installments)))?;
+            row.integer(Some(i64::from(s.total_installments)))?;
+            row.money(Some(s.total_interest_cost))?;
+            row.money(Some(s.total_insurance_cost))?;
+        }
     }
     Ok(())
 }
@@ -1065,6 +1067,10 @@ fn write_loan(c: &mut Cursor<'_>, labels: &SheetLabels, d: &DebtData) -> Result<
     c.field(labels.get(L::StartDate), debt.start_date)?;
     c.field(labels.get(L::EndDate), debt.end_date)?;
     c.field(labels.get(L::LinkedAccount), d.financed_account_name())?;
+    if d.schedule.schedule.is_empty() {
+        c.field(labels.get(L::RemainingBalance), d.outstanding())?;
+        return Ok(());
+    }
     let s = &d.schedule.summary;
     c.field(labels.get(L::RemainingBalance), s.remaining_balance)?;
     c.field(
@@ -1078,9 +1084,6 @@ fn write_loan(c: &mut Cursor<'_>, labels: &SheetLabels, d: &DebtData) -> Result<
     c.field(labels.get(L::TotalInterestCost), s.total_interest_cost)?;
     c.field(labels.get(L::TotalInsuranceCost), s.total_insurance_cost)?;
     c.field(labels.get(L::CapitalRepaid), s.capital_repaid)?;
-    if d.schedule.schedule.is_empty() {
-        return Ok(());
-    }
     c.blank();
     c.title(labels.get(L::Amortization))?;
     c.header_row(&[

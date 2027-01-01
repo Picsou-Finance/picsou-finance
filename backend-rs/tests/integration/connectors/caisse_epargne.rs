@@ -1129,6 +1129,106 @@ async fn a_loan_gets_its_debt_and_its_disbursement_and_installments_are_tagged()
 }
 
 #[tokio::test]
+async fn a_deferred_or_stepped_mortgage_keeps_the_bank_balance_without_a_fake_schedule() {
+    let sidecar = MockServer::start().await;
+    let (app, client, member_id) = app(&sidecar).await;
+    let snapshot = |payment: &str, balance: &str, unavailable: bool| {
+        json!({ "accounts": [account("4", "LOAN", balance, json!({ "loan": {
+            "borrowedAmount": "12000", "interestRate": "0", "monthlyPayment": payment,
+            "firstDueDate": "2025-11-05", "lastDueDate": "2035-10-05",
+            "scheduleUnavailable": unavailable
+        } }))] })
+    };
+    let carried = "SELECT count(*) FROM balance_snapshot WHERE carried_back = TRUE";
+    // A previous import already inferred a schedule. Its projections must go away.
+    sync_with(
+        &sidecar,
+        &app,
+        &client,
+        member_id,
+        snapshot("100", "-11700", false),
+    )
+    .await;
+    assert!(count(&app, carried).await > 0);
+    let id: i64 = picsou::db::query_scalar("SELECT account_id FROM debt")
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap();
+    let house: i64 = picsou::db::query_scalar(
+        "INSERT INTO account (member_id, name, type, currency, current_balance, is_manual, color, created_at, updated_at) \
+         VALUES ($1, 'House', 'REAL_ESTATE', 'EUR', 20000, true, '#000000', now(), now()) RETURNING id",
+    )
+    .bind(member_id)
+    .fetch_one(&app.state.db)
+    .await
+    .unwrap();
+    for (payment, balance) in [(0, 12000), (150, 11850)] {
+        sidecar.reset().await;
+        let input = snapshot(&payment.to_string(), &format!("-{balance}"), true);
+        let status = sync_with(&sidecar, &app, &client, member_id, input).await;
+        assert_eq!(status["syncStatus"], "SUCCESS");
+        assert_eq!(count(&app, carried).await, 0);
+        let summary = client
+            .get(&format!("/api/accounts/{id}/loan-summary"))
+            .send()
+            .await
+            .json();
+        assert_eq!(summary["schedule"], json!([]));
+        assert_eq!(
+            summary["summary"]["monthlyPayment"].as_f64(),
+            Some(f64::from(payment))
+        );
+        assert_eq!(
+            summary["summary"]["remainingBalance"].as_f64(),
+            Some(f64::from(balance))
+        );
+        let account = client
+            .get(&format!("/api/accounts/{id}"))
+            .send()
+            .await
+            .json();
+        assert_eq!(account["currentBalance"].as_f64(), Some(f64::from(balance)));
+        assert_eq!(
+            account["currentBalanceEur"].as_f64(),
+            Some(f64::from(balance))
+        );
+        if payment == 0 {
+            let saved = client
+                .put(&format!("/api/accounts/{id}/debt"))
+                .json(
+                    &json!({"borrowedAmount": 12000, "interestRate": 0, "monthlyPayment": 0,
+                    "endDate": "2035-10-05", "insuranceMonthly": 5, "linkedAccountId": house}),
+                )
+                .send()
+                .await;
+            assert_eq!(saved.status, 200, "{}", saved.text());
+        } else {
+            assert_eq!(account["debt"]["linkedAccountId"], house);
+            assert_eq!(account["debt"]["insuranceMonthly"].as_f64(), Some(5.0));
+        }
+    }
+    sidecar.reset().await;
+    sync_with(
+        &sidecar,
+        &app,
+        &client,
+        member_id,
+        snapshot("100", "-11700", false),
+    )
+    .await;
+    let restored = client
+        .get(&format!("/api/accounts/{id}/loan-summary"))
+        .send()
+        .await
+        .json();
+    assert_eq!(restored["schedule"].as_array().unwrap().len(), 120);
+    assert_eq!(
+        restored["summary"]["remainingBalance"].as_f64(),
+        Some(11700.0)
+    );
+}
+
+#[tokio::test]
 async fn unusable_loan_details_import_the_loan_but_leave_its_debt_alone() {
     let sidecar = MockServer::start().await;
     let (app, client, member_id) = app(&sidecar).await;

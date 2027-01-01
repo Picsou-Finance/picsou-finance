@@ -743,14 +743,8 @@ def _annuity(borrowed: Decimal, rate: Decimal, months: int) -> Decimal:
     return (Decimal(cents) * _CENT).quantize(_CENT)
 
 
-def _insurance(borrowed: Decimal, rate: Decimal, months: int, installment: Decimal) -> Optional[Decimal]:
-    """Monthly borrower insurance, derived rather than read, or None below the annuity.
-
-    The bank's installment exceeds the annuity at the nominal rate because of the
-    borrower insurance (types D and I seen live on a personal loan). Picsou's
-    amortisation schedule takes the insurance back out of the installment, so it is
-    sent apart. A home loan's insurance is often taken elsewhere: the installment then
-    matches the annuity to the cent and 0.00 is sent. Below the annuity: no figure.
+def _payment_difference(borrowed: Decimal, rate: Decimal, months: int, installment: Decimal) -> Decimal:
+    """Signed difference between the payment and the level annuity, in euros.
     The annuity uses directed Decimal bounds and exact rational rounding when
     those bounds disagree at the cent. An amount of 10^26 or more still
     cannot be rounded to the cent in the default 28-digit context: it refuses
@@ -758,11 +752,16 @@ def _insurance(borrowed: Decimal, rate: Decimal, months: int, installment: Decim
     """
     try:
         annuity = _annuity(borrowed, rate, months)
-        insurance = (installment - annuity).quantize(_CENT, rounding=ROUND_HALF_UP)
+        return (installment - annuity).quantize(_CENT, rounding=ROUND_HALF_UP)
     except ArithmeticError:
         # Every decimal signal (InvalidOperation, DivisionByZero, ...) is an ArithmeticError.
         raise ParseError(INVALID_LOAN_DETAIL, "loan: figures outside the decimal precision") from None
-    return insurance if insurance >= 0 else None
+
+
+def _insurance(borrowed: Decimal, rate: Decimal, months: int, installment: Decimal) -> Optional[Decimal]:
+    """Personal loans include borrower insurance in the monthly payment."""
+    difference = _payment_difference(borrowed, rate, months, installment)
+    return difference if difference >= 0 else None
 
 
 def parse_loan_detail(payload: Any) -> dict:
@@ -816,9 +815,12 @@ def _add_months(day: date, months: int) -> date:
     return date(year, month + 1, min(day.day, calendar.monthrange(year, month + 1)[1]))
 
 
-def _eur_amount(value: Any, where: str) -> Decimal:
-    """A positive `{value, currencyCode}` in euros: the loan account and its Debt are in EUR."""
-    amount = _positive_amount(value, where)
+def _eur_amount(value: Any, where: str, *, allow_zero: bool = False) -> Decimal:
+    """Only a home loan's next payment can be zero during deferral."""
+    obj = _object(value, INVALID_LOAN_DETAIL, where)
+    amount = _decimal(obj.get("value"), INVALID_LOAN_DETAIL, f"{where}.value")
+    if amount < 0 or (amount == 0 and not allow_zero):
+        raise ParseError(INVALID_LOAN_DETAIL, f"{where}.value: invalid amount")
     if value.get("currencyCode") != "EUR":
         raise ParseError(INVALID_LOAN_DETAIL, f"{where}.currencyCode: expected EUR")
     return amount
@@ -842,7 +844,7 @@ def parse_home_loan_detail(payload: Any) -> dict:
     rate = percent / 100
     if not 0 <= rate <= 1:
         raise ParseError(INVALID_LOAN_DETAIL, "loan.financialInformation.nextDuedateRate: expected a rate between 0 and 100 %")
-    installment = _eur_amount(money.get("nextDuedateAmount"), "loan.financialInformation.nextDuedateAmount")
+    installment = _eur_amount(money.get("nextDuedateAmount"), "loan.financialInformation.nextDuedateAmount", allow_zero=True)
     last_due = _iso_date(money.get("lastDuedate"), INVALID_LOAN_DETAIL, "loan.financialInformation.lastDuedate")
     signature = _iso_date(
         contract.get("subscriptionDate"), INVALID_LOAN_DETAIL, "loan.contractCharacteristic.subscriptionDate"
@@ -859,11 +861,14 @@ def parse_home_loan_detail(payload: Any) -> dict:
             INVALID_LOAN_DETAIL, "loan.financialInformation: first due date before the subscription date"
         )
 
+    # A single mortgage payment may be one step of a multi-phase loan. Its
+    # difference from the level annuity is not evidence of borrower insurance.
+    difference = _payment_difference(borrowed, rate, duration, installment)
     return {
         "borrowedAmount": borrowed,
         "interestRate": rate,
         "monthlyPayment": installment,
-        "insuranceMonthly": _insurance(borrowed, rate, duration, installment),
+        "insuranceMonthly": Decimal("0.00") if installment > 0 and abs(difference) <= _CENT else None,
         "signatureDate": signature,
         "firstDueDate": first_due,
         "lastDueDate": last_due,

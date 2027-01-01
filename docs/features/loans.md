@@ -21,6 +21,24 @@ and negated only at aggregation time:
   repaired the corrupted rows and snapshots (existing users saw their net worth *drop to the
   correct value*: the data was wrong before, not after).
 
+## BPCE mortgages with no reliable schedule
+
+A mortgage's next instalment can be zero during deferral or differ by more than one cent from the level
+annuity during a stepped repayment plan. The shared BPCE connector flags these
+terms with `scheduleUnavailable` and sends no inferred insurance. The import
+keeps principal, rate, next payment, maturity and the member's property link.
+It leaves the schedule start unset, so live valuation uses the bank's outstanding
+balance and history refresh removes previously carried-back projections.
+Daily points not marked as carried back stay in place, including old estimates. An insurance premium entered while the start date is blank survives further
+imports without a schedule. An older anchored estimate cannot be distinguished
+from a correction. A later level payment can restore the schedule.
+
+The account workbook uses the observed balance on both sheets and skips unknown costs.
+The loan page keeps the known terms and omits the curve, remaining instalment
+count and cost estimates without a schedule. The date when repayments begin
+and future steps cannot be recovered from a single next payment. Sync again
+after updating the application first and then the connector to replace old estimates.
+
 ## Context
 
 `LOAN` accounts represent debts (mortgage, consumer loan, etc.). Until this feature, a LOAN
