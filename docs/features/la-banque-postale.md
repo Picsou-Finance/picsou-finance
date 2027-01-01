@@ -336,8 +336,8 @@ Two real sessions were captured (trusted device and new device):
    minutes of inactivity (public guidance says ~5 min). A dead session requires
    a new login + A2F. This is the same model as Caisse d'Épargne: no keep-alive,
    the panel runs the first sync right after login, and a dead session asks for
-   a reconnect. Once the worker records an overnight expiry, Sync all
-   routes the row to `/sync?tab=lbp` for a manual login and mobile approval.
+   a reconnect. Once the worker records an overnight expiry, the Sync all
+   row offers the manual login and mobile approval in the dialog.
 6. **Transaction history** — `init-releve_ccp` returns about 90 days;
    `telechargementMouvements.ea` is the export path; the `relevePdf` history
    holds monthly statements.
@@ -417,8 +417,8 @@ layer is `httpx` cookie replay.
   (`SetupStepLbp`, catalog, route, admin toggle) expose the connector from
   Comptes → Ajouter un compte and from the first-run wizard.
 - `components/sync/SyncAllModal.tsx` lists the connector (live session or LBP
-  accounts present), syncs it in place when the session is live, and routes an
-  expired one to `/sync?tab=lbp`.
+  accounts present), syncs it in place when the session is live, and signs in
+  again in place when it has expired.
 - Tests: `LbpTab.test.tsx` (16 cases, including the remembered identifier).
 
 **Verification** — the LBP backend tests pass, plus the shared

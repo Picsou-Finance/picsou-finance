@@ -2,9 +2,9 @@ import { test, expect, type Page } from '@playwright/test'
 import { setupLocale } from './helpers'
 
 // The net worth card ends level with the to-do and month cards beside it. The room that column
-// leaves over goes to the curve, never to a blank band under the balance sheet, and the balance
-// sheet reads as a table: one figure a line, its label at the start and its amount at the end,
-// at every width (three figures side by side read as one run of numbers).
+// leaves over goes to the curve, never to a blank band under the balance sheet. The balance sheet
+// reads as tiles: an amount under its label, level with its neighbour's, each on a ground of its own
+// (bare figures side by side read as one run of numbers).
 
 async function balanceSheet(page: Page, { tallerTodo = false } = {}) {
   await setupLocale(page)
@@ -27,12 +27,25 @@ async function balanceSheet(page: Page, { tallerTodo = false } = {}) {
     const c = card.getBoundingClientRect()
     const g = table.getBoundingClientRect()
     return {
+      cardGround: getComputedStyle(card).backgroundColor,
+      width: g.width,
       blankBelow: c.bottom - g.bottom,
       rightGap: c.right - g.right,
-      rows: [...table.children].map((row) => {
-        const r = row.getBoundingClientRect()
-        const value = row.querySelector('dd')!.getBoundingClientRect()
-        return { left: r.left - c.left, top: r.top - g.top, width: r.width, valueRight: value.right - c.left, valueHeight: value.height }
+      tiles: [...table.children].map((tile) => {
+        const box = tile.getBoundingClientRect()
+        const label = tile.querySelector('dt')!.getBoundingClientRect()
+        const value = tile.querySelector('dd')!.getBoundingClientRect()
+        return {
+          left: box.left - c.left,
+          right: box.right - c.left,
+          top: box.top - g.top,
+          ground: getComputedStyle(tile).backgroundColor,
+          labelLeft: label.left - c.left,
+          labelBottom: label.bottom - g.top,
+          valueLeft: value.left - c.left,
+          valueTop: value.top - g.top,
+          valueHeight: value.height,
+        }
       }),
     }
   })
@@ -46,17 +59,31 @@ test('a taller column beside the net worth card grows its curve, not a blank ban
 })
 
 for (const width of [1440, 375]) {
-  test(`the balance sheet is one figure a line at ${width} px`, async ({ page }) => {
+  test(`the balance sheet sets each amount under its label, in tiles that fill the card, at ${width} px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 })
-    const sheet = await balanceSheet(page)
+    const { tiles, cardGround, width: tableWidth } = await balanceSheet(page)
     // Owned, owed and the monthly repayments: the demo has a loan.
-    expect(sheet.rows).toHaveLength(3)
-    // One under the other, across the card's width, amounts ending in one column.
-    for (let i = 1; i < sheet.rows.length; i++) expect(sheet.rows[i].top).toBeGreaterThan(sheet.rows[i - 1].top)
-    expect(new Set(sheet.rows.map((row) => Math.round(row.left))).size).toBe(1)
-    expect(new Set(sheet.rows.map((row) => Math.round(row.valueRight))).size).toBe(1)
-    expect(sheet.rightGap).toBeLessThanOrEqual(21)
-    // "1 337 € par mois" on one line, even on a phone.
-    for (const row of sheet.rows) expect(row.valueHeight).toBeLessThan(32)
+    expect(tiles).toHaveLength(3)
+    for (const tile of tiles) {
+      expect(tile.ground).not.toBe(cardGround)
+      expect(tile.valueTop).toBeGreaterThanOrEqual(tile.labelBottom)
+      expect(Math.abs(tile.valueLeft - tile.labelLeft)).toBeLessThan(1)
+      // "1 337 € par mois" on one line, even on a phone.
+      expect(tile.valueHeight).toBeLessThan(32)
+    }
+    // Two amounts on one line: level, and apart.
+    const [first, second, third] = tiles
+    expect(second.top).toBe(first.top)
+    expect(Math.abs(second.valueTop - first.valueTop)).toBeLessThan(1)
+    expect(second.left).toBeGreaterThan(first.right)
+    // The tiles start on the card's 20 px edge and leave no hole: three on one line, or two and one.
+    expect(Math.round(first.left)).toBe(20)
+    if (width === 375) {
+      expect(third.top).toBeGreaterThan(first.top)
+      expect(third.right - third.left).toBeCloseTo(tableWidth, 0)
+    } else {
+      expect(third.top).toBe(first.top)
+      expect(third.right - first.left).toBeCloseTo(tableWidth, 0)
+    }
   })
 }

@@ -327,7 +327,6 @@ describe('UI & design system guardrails (see DESIGN.md)', () => {
       'components/ui/sidebar.tsx',
       'components/layout/AppLayout.tsx',
       'components/shared/CashflowSankey.tsx',
-      'pages/analysis/BreakdownChart.tsx',
     ])
     const shadowRx = /(?<!drop-)\b(?:hover:)?shadow-(?:xs|sm|md)\b/
     const violations: string[] = []

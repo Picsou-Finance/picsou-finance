@@ -36,7 +36,7 @@ until a member saves a selection or signs in with approval enabled.
 
 ## Consequences
 
-PostgreSQL V185 and SQLite V32 add empty tables. The previous binary rejects
+PostgreSQL V186 and SQLite V33 add empty tables. The previous binary rejects
 these migration records even if the tables stay empty. A downgrade requires the
 [pre-upgrade database and matching keys](../features/release-deployment.md#backup-rollback-and-api-verification).
 

@@ -42,7 +42,7 @@ usable addresses in the range for the live app and a migration container. See th
 [proxy network requirements](./docker-deployment.md#trusted-proxy-client-addresses).
 
 ```sh
-bash docker/deploy.sh ghcr.io/cloeille/picsou-finance:1.3.0 \
+bash docker/deploy.sh ghcr.io/picsou-finance/picsou-finance:1.3.18 \
   https://picsou.example.internal "$HOME/picsou-backups" -p picsou_prod
 ```
 
@@ -163,9 +163,9 @@ the previous app image ID in the backup directory; keep that image locally and d
 during the upgrade.
 
 **CIC and Crédit Mutuel account selection.** The previous release rejects the migration
-history as soon as PostgreSQL V185 commits in step 4, before Compose replaces the app
+history as soon as PostgreSQL V186 commits in step 4, before Compose replaces the app
 or checks its health. The old process may still answer requests but cannot restart on
-that database. The same restriction applies to SQLite once V32 commits. It applies
+that database. The same restriction applies to SQLite once V33 commits. It applies
 even if the new tables are empty and nobody has synced a bank account.
 
 If the upgrade stops there, block writes and check the migration history on a copy.

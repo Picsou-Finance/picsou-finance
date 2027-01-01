@@ -147,10 +147,9 @@ export function AccountsSummaryCard({
         {/* The selection's own figures, below the curve and named: a gain counts since the money
             went in, not over the period, and must never read as the period's change. */}
         {facts.length > 0 && (
-          <div className="border-t border-border pt-2.5">
-            {/* One fact a line, as a table: in columns, a gain beside a debt beside an equity
-                read as one run of numbers whose labels the eye had to pair up. A gain's share
-                stays in brackets after it, as the change above the curve reads. */}
+          <div>
+            {/* A gain's share stays in brackets after it, as the change above the curve reads; in
+                a narrow tile it goes under the amount, and neither is ever cut in two. */}
             <FactTable>
               {facts.map((fact) => {
                 const tone = cn(fact.sign != null && signedAmountClass(fact.sign))
@@ -161,9 +160,9 @@ export function AccountsSummaryCard({
                     label={fact.label}
                     help={fact.help}
                     value={
-                      <span className="whitespace-nowrap">
-                        <span className={tone}>{fact.value}</span>
-                        {fact.percent && <span className={tone}>{` (${fact.percent})`}</span>}
+                      <span>
+                        <span className={cn('whitespace-nowrap', tone)}>{fact.value}</span>
+                        {fact.percent && <>{' '}<span className={cn('whitespace-nowrap', tone)}>{`(${fact.percent})`}</span></>}
                       </span>
                     }
                     detail={fact.detail}

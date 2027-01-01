@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
 import { useAppStore } from '@/stores/app-store'
 import { syncKeys } from '@/features/sync/keys'
+import { SignInContext } from '@/features/sync/sign-in-again'
 
 const { apiGet, apiPost, apiPut, apiDelete } = vi.hoisted(() => ({
   apiGet: vi.fn(),
@@ -382,12 +383,13 @@ describe('CicPanel mobile confirmation', () => {
 describe('CicPanel reconnect from stored credentials', () => {
   let canReconnect: boolean
 
-  function renderWith(props: { autoReconnect?: boolean; onAutoReconnectStarted?: () => void } = {}) {
+  /** `onSignedIn`: opened from the Sync all dialog, whose "Reconnect" was the click. */
+  function renderWith(onSignedIn: (() => void) | null = null) {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
     function Wrapper({ children }: { children: ReactNode }) {
       return <QueryClientProvider client={client}>{children}</QueryClientProvider>
     }
-    render(<CicPanel {...props} />, { wrapper: Wrapper })
+    render(<SignInContext value={onSignedIn}><CicPanel /></SignInContext>, { wrapper: Wrapper })
   }
 
   beforeEach(() => {
@@ -411,23 +413,20 @@ describe('CicPanel reconnect from stored credentials', () => {
     expect(apiPost).toHaveBeenCalledWith('/cic/auth/complete', { processId: 'p1', code: undefined })
   })
 
-  it('starts on arrival when asked to, and reports it once', async () => {
-    const onAutoReconnectStarted = vi.fn()
-    renderWith({ autoReconnect: true, onAutoReconnectStarted })
+  it('starts once from Sync all without fetching the previous account selection', async () => {
+    renderWith(vi.fn())
 
     expect(await screen.findByText('sync.cic.appValidationPrompt')).toBeInTheDocument()
     expect(apiPost.mock.calls.filter(([url]) => url === '/cic/auth/reconnect')).toHaveLength(1)
-    expect(onAutoReconnectStarted).toHaveBeenCalledOnce()
+    expect(apiGet.mock.calls.some(([url]) => url === '/cic/selection')).toBe(false)
   })
 
   it('offers only the form when no credentials are stored', async () => {
     canReconnect = false
-    const onAutoReconnectStarted = vi.fn()
-    renderWith({ autoReconnect: true, onAutoReconnectStarted })
+    renderWith(vi.fn())
 
     expect(await screen.findByLabelText('sync.cic.login')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'sync.cic.reconnect' })).not.toBeInTheDocument()
     expect(apiPost).not.toHaveBeenCalled()
-    expect(onAutoReconnectStarted).toHaveBeenCalledOnce()
   })
 })

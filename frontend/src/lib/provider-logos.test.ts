@@ -180,9 +180,28 @@ describe('providerLogoUrl', () => {
     expect(providerLogoUrl('Meria')).toBe('/exchanges/meria.svg')
   })
 
+  // Each connector's own provider string (`ledger/providers.rs`, `connectors/revolut/sync.rs`,
+  // `connectors/amex/sync.rs`, `accounts/connection.rs`): their accounts showed a generic glyph
+  // while the Connections page drew the bank's mark.
+  it.each([
+    ['BNP Paribas', '/providers/bnp-paribas.svg'],
+    ['Revolut', '/providers/revolut.svg'],
+    ['American Express', '/providers/american-express.svg'],
+    ['Wise Jars', '/providers/wise.svg'],
+    ['Fortuneo', '/providers/fortuneo.svg'],
+    ['CIC', '/providers/cic.svg'],
+    ['Crédit Mutuel', '/providers/credit-mutuel.svg'],
+    ['Crédit Mutuel Épargne Salariale', '/providers/credit-mutuel.svg'],
+    ['Société Générale', '/providers/societe-generale.svg'],
+  ])('gives the accounts of %s their bank\'s logo', (provider, url) => {
+    expect(providerLogoUrl(provider)).toBe(url)
+  })
+
+  // Their drawings on the Connections page only approximate the logo, so no account wears one.
   it('returns null for a provider with no bundled logo', () => {
     expect(providerLogoUrl('Bourse Direct')).toBeNull()
-    expect(providerLogoUrl('BNP Paribas')).toBeNull()
+    expect(providerLogoUrl("Caisse d'Epargne")).toBeNull()
+    expect(providerLogoUrl('Banque Populaire')).toBeNull()
     expect(providerLogoUrl(null)).toBeNull()
     expect(providerLogoUrl('')).toBeNull()
   })
@@ -200,7 +219,6 @@ describe('providerLogoUrl', () => {
     expect(providerLogoUrl('Sogecap')).toBeNull()
     expect(providerLogoUrl('Swiss Life')).toBeNull()
     expect(providerLogoUrl('Crédit Agricole')).toBeNull()
-    expect(providerLogoUrl('Société Générale')).toBeNull()
   })
 })
 

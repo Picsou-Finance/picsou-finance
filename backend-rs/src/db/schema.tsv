@@ -590,6 +590,7 @@ column	recurring_series	category_id	int8
 column	recurring_series	confidence	numeric
 column	recurring_series	counterparty	varchar
 column	recurring_series	created_at	timestamptz
+column	recurring_series	due_margin_days	int4
 column	recurring_series	edited	bool
 column	recurring_series	expected_amount	numeric
 column	recurring_series	id	int8

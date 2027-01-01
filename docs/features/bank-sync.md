@@ -1,6 +1,6 @@
 # Feature: Bank Sync
 
-> Last updated: 2026-12-22
+> Last updated: 2026-12-26
 
 > **Status (1.3.0).** Enable Banking is the only provider. The Powens adapter of
 > the Java backend was experimental and untested, and was not carried over to the
@@ -442,11 +442,21 @@ code. A removal records itself before its `DELETE`, never between that compariso
 Paribas, La Banque Postale, Crédit Mutuel, CIC and Natixis keep a login attempt between two requests
 and drop that attempt instead.
 
-A sync locks its connection's row, then writes the accounts. Some lock the family member before
-both: Yomoni, Louve, Interactive Brokers, and the connectors built with
-`SyncTemplate::new(.., true)`. An account deletion takes the same locks in the same order
-(`ConnectionRemoval::lock_connection`, `ledger/locks.rs`), otherwise PostgreSQL ends one of the
-two as a deadlock.
+Every sync and every import that stores transactions locks the family member before its first
+account or transaction. The pairing of transfers, the dividend and PayPal passes, the recurring
+detection and the rules do the same. Each takes the transactions in an order of its own: without that
+lock, two of them at once could each hold a row the other wants, and PostgreSQL would fail one of
+them. `members::lock_no_key` is enough, and lets a request insert a row that refers to the member
+meanwhile. `SyncTemplate::commit` and `categorize::load_context_on` take it for their callers.
+`tests/integration/foundation/after_import.rs` fails for a module that stores transactions without
+it.
+
+A sync then locks its connection's row, then writes the accounts. SimpleFIN locks its connection
+first: nothing asks for that row once it holds the member. Yomoni, Louve, Interactive Brokers and
+the connectors built with `SyncTemplate::new(.., true)` take the stronger `members::lock`, which the
+deletion of one of their accounts takes as well. An account deletion takes the locks in the same
+order (`ConnectionRemoval::lock_connection`, `ledger/locks.rs`), otherwise PostgreSQL ends one of
+the two as a deadlock.
 
 Connections made with a token or an API key (Wise, SimpleFIN, the crypto exchanges) have no login,
 but follow the same two rules: `Removals::commit_unless_removed` stores the connection only if it
@@ -911,7 +921,7 @@ the bank's consent screen), Enable Banking returns an `AUTHORIZED` session with 
 after polling, Picsou marks the requisition with `error_code = 'ENABLE_BANKING_NO_ACCOUNTS'`,
 stops background retries, explains the likely cause in `BankSyncTab` and `SyncAllModal` (with a
 direct Reconnect action and typed error code for the broken-connector report button), and reminds
-members of per-bank linking in `InstitutionSearch` and Admin → Integrations → Enable Banking.
+members of per-bank linking in `InstitutionSearch` and Settings → Banks & Integrations → Enable Banking.
 `BankSyncTab` gives the restricted-mode explanation to an administrator in advanced mode, who set
 Enable Banking up; anyone else reads what to do: reconnect and tick the accounts on the bank's
 screen.
@@ -929,9 +939,9 @@ Enable Banking needs the following, stored/loaded in **two different places** �
 
 | Piece | Stored in | Set via |
 | --- | --- | --- |
-| Application ID | DB (`app_setting`) or `ENABLEBANKING_APPLICATION_ID` | Setup wizard / Administration → Banques et intégrations |
-| Redirect URI | DB (`app_setting`) or `ENABLEBANKING_REDIRECT_URI` | Setup wizard / Administration → Banques et intégrations |
-| **RSA private key** | **Filesystem** (`/data/keys/enablebanking-private.pem` in Docker, `backend/.local/keys/enablebanking-private.pem` in dev), or `ENABLEBANKING_PRIVATE_KEY_PATH` / inline `ENABLEBANKING_PRIVATE_KEY` | Setup wizard keypair step / **Administration → Banques et intégrations, key step** |
+| Application ID | DB (`app_setting`) or `ENABLEBANKING_APPLICATION_ID` | Setup wizard / Settings → Banks & Integrations |
+| Redirect URI | DB (`app_setting`) or `ENABLEBANKING_REDIRECT_URI` | Setup wizard / Settings → Banks & Integrations |
+| **RSA private key** | **Filesystem** (`/data/keys/enablebanking-private.pem` in Docker, `backend-rs/.local/keys/enablebanking-private.pem` in dev), or `ENABLEBANKING_PRIVATE_KEY_PATH` / inline `ENABLEBANKING_PRIVATE_KEY` | Setup wizard keypair step / **Settings → Banks & Integrations, key step** |
 
 **Application ID == Key ID.** Per Enable Banking's [quick-start spec](https://enablebanking.com/docs/api/quick-start/) the JWT header `kid` *is* the application's ID and the private key file is named `<applicationId>.pem` — so the "Key ID" is never a distinct value. Picsou therefore collects **only the Application ID** (in both the wizard and the admin page) and derives the Key ID from it: `EnableBankingConfigProvider.keyId()` returns an explicitly-configured value if present (legacy `ENABLEBANKING_KEY_ID` env / `key-id` DB row, kept for backward compatibility), otherwise falls back to `applicationId()`. `SetupService.writeEnableBankingConfig(applicationId, redirectUri)` writes the `key-id` row in lock-step with `application-id` so a later app-id change can't be shadowed by a stale DB key-id (which, being DB-first in `resolve()`, would otherwise win).
 
@@ -940,14 +950,14 @@ Enable Banking needs the following, stored/loaded in **two different places** �
 Because the text fields (Application ID + Redirect URI) live in Postgres while the key is a file, they can be "saved" while the key is absent — e.g. configuring via the Admin page, abandoning the wizard after the credentials step, or losing the `/data/keys` volume while the DB survives. Symptom: institution search / sync fails with a `SyncException` (HTTP 502).
 
 **Recovery / management:**
-- The **Administration → Banques et intégrations → Enable Banking** card shows a readiness banner and two steps, each checked once the server has it: the application (ID and redirect URI) and its key. Choosing the `.pem` Enable Banking downloaded imports it; behind « Avancé », the key can be pasted, or **generated** on the server (idempotent — the stored pair's public part comes back, never a new key, so an uploaded public key stays valid). Endpoints: `POST /api/admin/settings/enablebanking/keypair` and `/keypair/import` (mirror the wizard's but without the setup-complete guard, so they work post-setup). `GET /api/admin/settings` returns `enableBanking.privateKeyPresent`.
+- The **Settings → Banks & Integrations → Enable Banking** card shows a readiness banner and two steps, each checked once the server has it: the application (ID and redirect URI) and its key. Choosing the `.pem` Enable Banking downloaded imports it; behind "Advanced", the key can be pasted, or **generated** on the server (idempotent — the stored pair's public part comes back, never a new key, so an uploaded public key stays valid). Endpoints: `POST /api/admin/settings/enablebanking/keypair` and `/keypair/import` (mirror the wizard's but without the setup-complete guard, so they work post-setup). `GET /api/admin/settings` returns `enableBanking.privateKeyPresent`.
 - Connector errors are **field-specific**: `EnableBankingBankConnector` names the single missing piece (e.g. *"Enable Banking private key is missing on the server…"*) instead of a blanket "not configured", so the operator knows exactly what to fix.
 
 ## Gotchas / Pitfalls
 
 - **Powens is gone in 1.3.0**: the adapter existed only in the Java backend. Setting `POWENS_CLIENT_ID` does nothing.
 - **Enable Banking RSA key**: The private key must be PKCS8 PEM format. The `ENABLEBANKING_PRIVATE_KEY` env var can contain literal `\n` characters -- both formats are handled in `parsePem()`. The key lives on disk, **not** in the DB — see "Enable Banking configuration" above; setting only the text fields (Application ID + Redirect URI) leaves searches failing until a key is generated/imported.
-- **Local dev key path**: the `dev` Spring profile stores the generated key under `backend/.local/keys/enablebanking-private.pem` so bare-metal macOS/Linux runs do not try to create Docker's `/data/keys` directory at filesystem root.
+- **Local dev key path**: the `dev` profile (`SPRING_PROFILES_ACTIVE=dev`) stores the generated key under `backend-rs/.local/keys/enablebanking-private.pem` so bare-metal macOS/Linux runs do not try to create Docker's `/data/keys` directory at filesystem root.
 - **The callback URI must be HTTPS — a plain-HTTP deployment cannot sync banks.** Enable Banking rejects `http://` redirect URLs for PRODUCTION applications, and PRODUCTION is the only mode that lists real banks (see the SANDBOX pitfall above), so there is no HTTP escape hatch. Docker deployments must therefore terminate TLS: add `tls` to `COMPOSE_PROFILES` for the bundled Caddy proxy (see [docker-deployment.md](./docker-deployment.md)) or use an existing reverse proxy. Note that Enable Banking never *fetches* the callback URL — the redirect is browser-side only (`window.location.href = authLink`, then the SPA POSTs the `code`) — so a certificate from Caddy's internal CA works fine on a LAN, as long as the family's browsers trust its root.
 - **Enable Banking redirect URI must be registered**: `ENABLEBANKING_REDIRECT_URI` defaults to `https://localhost:5173/sync/callback` for local development, matching Vite's HTTPS dev server. In production, set it to the public frontend callback URL (for example `https://picsou.example.com/sync/callback`). The exact same URL must be registered in the Enable Banking developer portal under the application's Redirect URIs. A mismatch causes a `REDIRECT_URI_NOT_ALLOWED` 400 error at auth initiation — it surfaces in the Add Account modal bank wizard.
 - **ALREADY_AUTHORIZED**: If the OAuth code is reused (e.g. browser back button), `SyncService.completeConnection()` catches the error and falls back to refreshing the latest linked session **of the same institution** instead of failing (a replayed Revolut callback must not resync BNP).

@@ -50,7 +50,7 @@ function monthOf(isoDate: string): string {
  * month from its start month through its end month: a plan ending on the 15th still pays that
  * month, and both screens have to agree on it.
  */
-export function planStatus(goal: GoalProgress, today: string): PlanStatus {
+export function planStatus(goal: { startDate?: string | null; endDate?: string | null }, today: string): PlanStatus {
   const month = monthOf(today)
   if (goal.startDate != null && monthOf(goal.startDate) > month) return 'upcoming'
   if (goal.endDate != null && monthOf(goal.endDate) < month) return 'ended'
@@ -65,6 +65,19 @@ export function planStatus(goal: GoalProgress, today: string): PlanStatus {
  */
 export function isActiveThisMonth(goal: GoalProgress, today: string): boolean {
   return planStatus(goal, today) === 'active'
+}
+
+const PLAN_STATUS_ORDER: Record<PlanStatus, number> = { active: 0, upcoming: 1, ended: 2 }
+
+/**
+ * The scheduled investments among `goals`, each with its status, running ones first: an ended one
+ * stays listed as a record, below what is paying in.
+ */
+export function plansByStatus(goals: readonly GoalProgress[], today: string): { goal: GoalProgress; status: PlanStatus }[] {
+  return goals
+    .filter(goal => goal.type === 'RECURRING_INVESTMENT')
+    .map(goal => ({ goal, status: planStatus(goal, today) }))
+    .sort((a, b) => PLAN_STATUS_ORDER[a.status] - PLAN_STATUS_ORDER[b.status])
 }
 
 function monthIndex(isoDate: string): number {

@@ -1,6 +1,6 @@
 # Feature: Revolut Sidecar Connector
 
-> Last updated: 2026-12-23
+> Last updated: 2026-12-27
 > Status: ⚠️ Code shipped + unit-tested; live end-to-end coverage still depends on a real Revolut
 > approval session.
 
@@ -237,7 +237,7 @@ authentication, `/health`, and sanitized logging.
   cascading `revolut_session` deletion when its owning `family_member` is removed;
   `V178__revolut_forget_stored_credentials.sql` (SQLite `V25__…`) clears `credentials_enc` and
   `remember_credentials`).
-- `frontend/src/pages/sync/RevolutTab.tsx` — auto-sync tab (live phase → auto-confirm all, no selection),
+- `frontend/src/components/sync/RevolutPanel.tsx` — auto-sync panel, on the Revolut tab and in Sync all (live phase → auto-confirm all, no selection),
   built from the shared connector parts: it names an open session only, and the last sync is a line under it.
 - `frontend/src/components/sync/RevolutSelectionCard.tsx` — Add-account selection (only not-imported;
   child-check implies parent-check, unticking a wallet unticks its pockets). *Select all* is partly
@@ -246,8 +246,8 @@ authentication, `/health`, and sanitized logging.
 - `frontend/src/features/sync/{api.ts,hooks.ts}` (`useSyncProgress`/`useStartRevolutSync`/`useConfirmRevolutSync`),
   `types/api.ts`, `components/shared/AddAccountModal.tsx` (RevolutWizard), `components/sync/SyncAllModal.tsx`.
 - `SyncAllModal` has no quick sync for Revolut on Docker and server installs: a connected member's row
-  sends them to the Revolut tab to sign in again, since no session can be reused
-  ("Sync all" never navigates by itself). `GET /api/revolut/status` carries `remoteLogin: true` there;
+  opens `RevolutPanel` in the dialog to sign in again, since no session can be reused
+  ("Sync all" never opens it by itself). `GET /api/revolut/status` carries `remoteLogin: true` there;
   the Sync tab and the modal use it to pick the sign-in flow. Desktop keeps its WebView sync.
 - While the sidecar is `FETCHING` the UI shows the fetching state, not the remote view: the member is
   done, and Firefox stays open only so the page keeps the session fresh until the harvest ends. The backend extends the attempt deadline once, on the first `FETCHING` poll (by 960 s, the
@@ -341,6 +341,9 @@ Unattended: a Revolut session cannot outlive the member's presence, so the sched
   the WebView login is the only way in, so after **Forget** the tab must return to the connect
   card even though the wallets stay; an expired WebView session after a restart reports
   `SESSION_EXPIRED` and the tab asks to reconnect in the user's language.
+- **On Picsou Desktop, a Revolut that cannot be reached is an error, not a cancelled sign-in.** On
+  macOS, a sign-in page that cannot be loaded ends the attempt with `UPSTREAM_UNAVAILABLE`
+  ([how](desktop-app.md#bank-connectors--sidecars-589)).
 - **Future phases (Invest / Revolut X)** are separate surfaces with stricter auth: `invest.revolut.com`
   (`/api/retail/trading/accounts`, `/trading-access/portfolios/<id>`, `/trading/v2/users/<id>/SECURITY/allocation`,
   `/trading/transactions`) and `exchange.revolut.com` (Revolut X crypto). Both need extra in-memory headers

@@ -37,7 +37,8 @@ def inventory():
     return sidecars
 
 
-def publish_matrix(repository):
+def publish_matrix(repository, sidecars=None):
+    """One entry per image; `sidecars` replaces the inventory of this checkout, for another commit."""
     app = {"name": "app", "image": repository, "context": ".", "dockerfile": "docker/Dockerfile", "versioned": True}
     demo = {
         "name": "demo",
@@ -55,7 +56,7 @@ def publish_matrix(repository):
             "base": sidecar["base"],
             "versioned": False,
         }
-        for sidecar in inventory()
+        for sidecar in (inventory() if sidecars is None else sidecars)
     ]
 
 
@@ -89,7 +90,8 @@ def select(every, files):
     ]
 
 
-# Camoufox sidecars need a headful browser (Xvfb in Docker): not in the desktop app v1.
+# Camoufox sidecars need a headful browser (Xvfb in Docker), which the desktop app does not ship. Its
+# WebView bridge serves BNP Paribas and La Première Brique instead; the others stay unavailable there.
 DESKTOP_EXCLUDED_BASES = {"camoufox"}
 # amex-auth and revolut-auth are on the python base but need Firefox, Xvnc and POSIX process groups.
 # The desktop app serves AMEX and Revolut natively through its WebView bridge

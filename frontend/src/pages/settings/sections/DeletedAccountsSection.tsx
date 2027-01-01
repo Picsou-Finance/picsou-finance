@@ -12,6 +12,7 @@ import { ErrorState } from '@/components/shared/ErrorState'
 import { useDeletedAccounts, useRestoreAccount } from '@/features/accounts/hooks'
 import { formatApiError, getErrorCode } from '@/lib/errors'
 import { formatDate, getLocale } from '@/lib/utils'
+import { AccountMark } from '@/components/shared/AccountMark'
 import type { DeletedAccount } from '@/types/api'
 
 function sourceLabel(account: DeletedAccount, manualFallback: string): string {
@@ -79,6 +80,7 @@ export function DeletedAccountsSection() {
         {accounts.map((account) => (
           <ListItem
             key={account.id}
+            startContent={<AccountMark account={account} />}
             label={<span className="break-words">{account.name}</span>}
             // Where it came from and when it was deleted, one a line: joined by « · », the two
             // read as one run.

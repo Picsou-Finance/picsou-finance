@@ -6,8 +6,8 @@ import { TextInput } from '@astryxdesign/core/TextInput'
 import { MagnifyingGlass } from '@phosphor-icons/react'
 import { Dialog } from '@astryxdesign/core/Dialog'
 import { DialogLayout } from '@/components/shared/DialogForm'
+import { BackButton } from '@/components/shared/BackButton'
 import {
-  BackButton,
   BankWizard,
   ExchangeWizard,
   FinaryWizard,
@@ -21,28 +21,9 @@ import { AccountForm } from '@/components/shared/AccountForm'
 import { formatApiError } from '@/lib/errors'
 import { AddPropertyModal } from '@/components/property/AddPropertyModal'
 import { ChooseAccounts } from '@/components/sync/ChooseAccounts'
-import { BourseDirectPanel } from '@/components/sync/BourseDirectPanel'
-import { BoursoPanel } from '@/components/sync/BoursoPanel'
-import { CaisseEpargnePanel } from '@/components/sync/CaisseEpargnePanel'
-import { BanquePopulairePanel } from '@/components/sync/BanquePopulairePanel'
-import { LbpPanel } from '@/components/sync/LbpPanel'
-import { BnpPanel } from '@/components/sync/BnpPanel'
-import { SgPanel } from '@/components/sync/SgPanel'
-import { DegiroPanel } from '@/components/sync/DegiroPanel'
-import { AmundiPanel } from '@/components/sync/AmundiPanel'
-import { NatixisPanel } from '@/components/sync/NatixisPanel'
-import { FortuneoPanel } from '@/components/sync/FortuneoPanel'
-import { AmexPanel } from '@/components/sync/AmexPanel'
-import { CorumPanel } from '@/components/sync/CorumPanel'
-import { SofidyPanel } from '@/components/sync/SofidyPanel'
-import { PremiereBriquePanel } from '@/components/sync/PremiereBriquePanel'
-import { LouvePanel } from '@/components/sync/LouvePanel'
-import { IbkrPanel } from '@/components/sync/IbkrPanel'
-import { SimplefinPanel } from '@/components/sync/SimplefinPanel'
-import { WisePanel } from '@/components/sync/WisePanel'
-import { YomoniPanel } from '@/components/sync/YomoniPanel'
+import { CONNECTOR_PANELS, type PanelConnectorId } from '@/components/sync/connector-panels'
 import { useAllAccounts, useCreateAccount, useUpdateDebtMetadata } from '@/features/accounts/hooks'
-import { ADD_ACCOUNT_SOURCES, type AddAccountSourceKey } from '@/features/sync/connector-catalog'
+import { ADD_ACCOUNT_SOURCES, CONNECTOR_CATALOG, type AddAccountSourceKey } from '@/features/sync/connector-catalog'
 import type { Account, AccountRequest, AccountType } from '@/types/api'
 
 interface AddAccountModalProps {
@@ -57,29 +38,13 @@ interface AddAccountModalProps {
 /** Where the dialog is: the source list, one source's connection, then the accounts it added. */
 type ModalStep = 'source' | AddAccountSourceKey | 'accounts'
 
-// Steps that are nothing but a sync Panel behind a Back button.
-const PANEL_STEPS: Partial<Record<AddAccountSourceKey, ComponentType<{ onConnected?: () => void }>>> = {
-  bourso: BoursoPanel,
-  caisseEpargne: CaisseEpargnePanel,
-  banquePopulaire: BanquePopulairePanel,
-  lbp: LbpPanel,
-  bnp: BnpPanel,
-  sg: SgPanel,
-  bourseDirect: BourseDirectPanel,
-  degiro: DegiroPanel,
-  ibkr: IbkrPanel,
-  simplefin: SimplefinPanel,
-  wise: WisePanel,
-  yomoni: YomoniPanel,
-  amundi: AmundiPanel,
-  natixis: NatixisPanel,
-  fortuneo: FortuneoPanel,
-  amex: AmexPanel,
-  corum: CorumPanel,
-  sofidy: SofidyPanel,
-  premiereBrique: PremiereBriquePanel,
-  louve: LouvePanel,
-}
+// Steps that are nothing but a sync Panel behind a Back button. Revolut has a wizard of its own.
+const PANEL_STEPS: Partial<Record<ModalStep, ComponentType<{ onConnected?: () => void }>>> = Object.fromEntries(
+  CONNECTOR_CATALOG.flatMap(({ id, addAccount }) =>
+    addAccount && id !== 'revolut' && id in CONNECTOR_PANELS
+      ? [[addAccount.key, CONNECTOR_PANELS[id as PanelConnectorId]]]
+      : []),
+)
 
 const SOURCE_LABEL = new Map(ADD_ACCOUNT_SOURCES.map((source) => [source.key, source.labelKey]))
 
@@ -295,7 +260,7 @@ function AddAccountSteps({ step, onStep, query, onQuery, onClose, onManual, onPr
 
   const back = () => onStep('source')
   const connected = () => onStep('accounts')
-  const Panel = step !== 'source' && step !== 'accounts' ? PANEL_STEPS[step] : undefined
+  const Panel = PANEL_STEPS[step]
   const title =
     step === 'source'
       ? t('addAccount.title')

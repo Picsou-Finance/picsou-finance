@@ -1,15 +1,16 @@
 import '@testing-library/jest-dom/vitest'
+import { cloneElement, type ReactElement } from 'react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { ProjectionSection } from './ProjectionSection'
 import type { Projection, ProjectionScenario } from '@/types/api'
 
-/** A fact's value, by the id its row carries: one fact a line, its name, then its value. */
-const fact = (id: string) => document.querySelector(`[data-fact="${id}"] dd`)
+/** A figure of the two cards beside the chart, by the id it carries. */
+const fact = (id: string) => document.querySelector(`[data-fact="${id}"]`)
 
 /** An explanation kept behind an info icon: in the page, but in the tip's hidden text. */
-const behindInfoIcon = (text: string) => screen.getByText(text).closest('[hidden]')
+const behindInfoIcon = (text: string | RegExp) => screen.getByText(text).closest('[hidden]')
 
 function renderProjection() {
   return render(
@@ -39,23 +40,31 @@ vi.mock('react-i18next', () => ({
   }),
 }))
 
-// Recharts measures its container, which jsdom reports as 0x0; the chart body is not what these
-// assertions are about.
+// Recharts measures its container, which jsdom reports as 0x0: given no size it draws nothing, and
+// most of these assertions are not about the chart's body. The one that is hands it a size.
+let chartSize: { width?: number; height?: number } = {}
 vi.mock('@/components/ui/chart', () => ({
-  ChartContainer: ({ children }: { children: React.ReactNode }) => <div data-slot="chart">{children}</div>,
+  ChartContainer: ({ children }: { children: ReactElement<{ width?: number; height?: number }> }) => (
+    <div data-slot="chart">{cloneElement(children, chartSize)}</div>
+  ),
   ChartTooltip: () => null,
   ChartTooltipContent: () => null,
 }))
 
 /** Two yearly points per scenario, each ending at its own value; contributions are shared. */
-function scenario(key: ProjectionScenario['key'], annualPercent: number, final: number): ProjectionScenario {
+function scenario(
+  key: ProjectionScenario['key'],
+  annualPercent: number,
+  final: number,
+  contributed = 168400,
+): ProjectionScenario {
   return {
     key,
     annualPercent,
     riskyDelta: 0,
     points: [
       { date: '2026-12-31', valueEur: 96400, contributedEur: 96400 },
-      { date: '2046-12-31', valueEur: final, contributedEur: 168400 },
+      { date: '2046-12-31', valueEur: final, contributedEur: contributed },
     ],
   }
 }
@@ -84,52 +93,97 @@ describe('ProjectionSection', () => {
     goalsData.mockReturnValue([])
   })
 
-  it('opens on the reference amount at the horizon, to the thousand', () => {
+  it('opens on the reference amount at the horizon, to the thousand, and the range around it', () => {
     renderProjection()
 
+    expect(screen.getByRole('heading', { name: 'analysis.projection.resultTitle:20' })).toBeInTheDocument()
     // "About 475 633 euros" would claim a precision the assumed rate cannot have.
-    expect(screen.getByText(/^analysis\.projection\.conclusion:20,476\s000\s\u20ac$/)).toBeInTheDocument()
+    expect(fact('result')).toHaveTextContent(/^476\s000\s\u20ac$/)
+    // From the lowest scenario to the highest.
+    expect(fact('range')).toHaveTextContent(/^analysis\.projection\.rangeLine:342\s000\s\u20ac,641\s000\s\u20ac$/)
   })
 
-  it('gives the reference rate, what was paid in, and the range from the lowest to the highest scenario', () => {
+  it('gives what is paid in each month and in total, to the euro', () => {
     renderProjection()
 
-    // One fact a line. The paid-in total is known to the euro and keeps it; the two bounds are
-    // projections.
-    expect(fact('rate')).toHaveTextContent('analysis.projection.facts.rateValue:6.4%')
-    expect(fact('range')).toHaveTextContent(/^342\s000\s\u20ac\s–\s641\s000\s\u20ac$/)
-    expect(fact('contributed')).toHaveTextContent(/^168\s400\s\u20ac$/)
+    expect(fact('monthly')).toHaveTextContent(/^300\s\u20acanalysis\.projection\.perMonth$/)
+    // Known amounts, not projected ones: they keep every euro.
+    expect(fact('contributed')).toHaveTextContent(/^analysis\.projection\.contributedTotal:168\s400\s\u20ac,20$/)
+    // The total counts what is already invested: without it in view, 300 a month over twenty years
+    // would seem to make 168 400 rather than 72 000. What it leaves out is one tap away.
+    expect(fact('base')).toHaveTextContent(/^analysis\.projection\.alreadyInvested:96\s400\s\u20ac$/)
+    expect(behindInfoIcon('analysis.projection.baseHelp')).not.toBeNull()
   })
 
-  it('says what it projects from, and why that is not the net worth', () => {
+  it('leaves out the starting point when nothing is invested yet', () => {
+    useProjection.mockReturnValue({ data: projection({ baseValueEur: 0 }) })
     renderProjection()
 
-    expect(fact('base')).toHaveTextContent(/^96\s400\s\u20ac$/)
-    expect(fact('monthly')).toHaveTextContent(/^300\s\u20ac$/)
-    // Why it is not the net worth: behind the info icon by what is already invested.
-    expect(behindInfoIcon('analysis.projection.scope')).not.toBeNull()
+    expect(fact('base')).toBeNull()
+    expect(fact('contributed')).not.toBeNull()
   })
 
-  it('explains the method behind the rate, not in a paragraph or a list of scenarios', () => {
+  it('writes neither a starting point nor a total for a few cents', () => {
+    useProjection.mockReturnValue({
+      data: projection({ baseValueEur: 0.3, monthlyInflowEur: 0, scenarios: [scenario('REFERENCE', 6.4, 1, 0.6)] }),
+    })
     renderProjection()
 
-    // The range above already gives the lowest and highest scenarios; the method is one tap away.
-    expect(behindInfoIcon('analysis.projection.howBody')).not.toBeNull()
+    expect(fact('base')).toBeNull()
+    expect(fact('contributed')).toBeNull()
+  })
+
+  it('names the horizon of the amounts on screen, not the one still loading', () => {
+    // The previous answer stays up meanwhile: under "in 30 years" its amounts would be false.
+    renderProjection()
+    fireEvent.click(screen.getByRole('radio', { name: 'analysis.projection.years:30' }))
+
+    expect(useProjection).toHaveBeenLastCalledWith(30)
+    expect(screen.getByRole('heading', { name: 'analysis.projection.resultTitle:20' })).toBeInTheDocument()
+    expect(fact('contributed')).toHaveTextContent(/,20$/)
+  })
+
+  it('keeps the rates and the method behind the info icon, each said once', () => {
+    renderProjection()
+
+    const help = /^analysis\.projection\.scopeHelp analysis\.projection\.rateHelp:6\.4% analysis\.projection\.rangeHelp:4\.4%,8\.2% analysis\.projection\.howBody$/
+    expect(behindInfoIcon(help)).not.toBeNull()
     expect(screen.queryByText(/^analysis\.projection\.scenarios\./)).not.toBeInTheDocument()
   })
 
   it('names one reference curve and one range, not four lines to tell apart', () => {
     renderProjection()
 
-    // The reference's rate is in the sentence above; the legend names the curve alone, so the
-    // rate is not read twice over the chart. The range's rates are said only here.
     const legend = screen.getByText('analysis.projection.series.reference').closest('ul')!
-    expect(within(legend).queryByText(/6\.4%/)).not.toBeInTheDocument()
-    expect(screen.getByText('analysis.projection.rangeLegend:4.4%,8.2%')).toBeInTheDocument()
-    expect(within(legend).getByText('analysis.projection.contributed')).toBeInTheDocument()
+    expect(within(legend).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      'analysis.projection.series.reference',
+      'analysis.projection.series.range',
+      'analysis.projection.series.gains',
+      'analysis.projection.contributed',
+    ])
     // No per-scenario switches any more: the range replaced the need to hide three curves to
     // compare two.
     expect(screen.queryByRole('button', { pressed: true })).not.toBeInTheDocument()
+  })
+
+  it('fills the chart from the axis to the curve, the gains standing on the payments', () => {
+    chartSize = { width: 800, height: 320 }
+    const { container } = renderProjection()
+    chartSize = {}
+
+    const band = (color: string) => container.querySelector(`.recharts-area-area[fill="var(--projection-${color})"]`)!
+    /** The corners of an area drawn over two dates, as Recharts writes them. */
+    const corners = (color: string) => band(color).getAttribute('d')!.match(/-?[\d.]+,-?[\d.]+/g)!
+    const curve = container.querySelector('.recharts-line-curve[stroke="var(--chart-1)"]')!.getAttribute('d')!
+    const [, paidEnd] = corners('paid')
+    const [, gainEnd] = corners('gain')
+
+    // Opaque, or the card would show through the middle of the chart again.
+    expect(band('paid')).toHaveAttribute('fill-opacity', '1')
+    expect(band('gain')).toHaveAttribute('fill-opacity', '1')
+    // No gap under the curve, and none between the two bands.
+    expect(curve.endsWith(gainEnd)).toBe(true)
+    expect(corners('gain').slice(2)).toContain(paidEnd)
   })
 
   it('asks for a plan rather than drawing a flat line at zero', () => {
@@ -143,16 +197,21 @@ describe('ProjectionSection', () => {
       'href',
       '/goals?create=recurring',
     )
-    expect(screen.queryByText(/analysis\.projection\.conclusion/)).not.toBeInTheDocument()
+    expect(fact('result')).toBeNull()
   })
 
   it('still projects a portfolio with no recurring plan, and says so', () => {
-    useProjection.mockReturnValue({ data: projection({ monthlyInflowEur: 0 }) })
+    useProjection.mockReturnValue({
+      data: projection({ monthlyInflowEur: 0, scenarios: [scenario('REFERENCE', 6.4, 300000, 96400)] }),
+    })
     renderProjection()
 
     expect(screen.queryByText(/analysis\.projection\.nothingToProject/)).not.toBeInTheDocument()
-    expect(fact('base')).toHaveTextContent(/^96\s400\s\u20ac$/)
-    expect(fact('monthly')).toHaveTextContent('analysis.projection.facts.noMonthly')
+    expect(fact('result')).not.toBeNull()
+    expect(fact('monthly')).toHaveTextContent(/^0\s\u20ac/)
+    // The total would only repeat the starting point: the way to start a plan takes its line.
+    expect(fact('base')).toHaveTextContent(/96\s400\s\u20ac$/)
+    expect(fact('contributed')).toBeNull()
     expect(screen.getByRole('link', { name: 'analysis.projection.createRecurringLink' })).toHaveAttribute(
       'href',
       '/goals?create=recurring',
@@ -332,6 +391,31 @@ describe('ProjectionSection', () => {
       'href',
       '/goals?create=recurring&amount=400&accountId=2',
     )
+  })
+
+  it('gives the total of a plan that has not started yet, and says when it does', () => {
+    // Nothing this month, but the backend already counts the plan from its start date.
+    useProjection.mockReturnValue({ data: projection({ monthlyInflowEur: 0 }) })
+    goalsData.mockReturnValue([
+      { id: 7, name: 'PEA', type: 'RECURRING_INVESTMENT', startDate: '2999-01-01', endDate: null },
+    ])
+    renderProjection()
+
+    expect(fact('monthly')).toHaveTextContent(/^0\s\u20ac/)
+    expect(fact('contributed')).toHaveTextContent(/contributedTotal:168\s400\s\u20ac,20$/)
+    expect(screen.getByText(/analysis\.projection\.planUpcoming:PEA/)).toBeInTheDocument()
+  })
+
+  it('keeps the total beside monthly payments that are not part of it', () => {
+    // A property fund: the backend counts the plan in the month, but not in what is projected.
+    useProjection.mockReturnValue({
+      data: projection({ monthlyInflowEur: 200, scenarios: [scenario('REFERENCE', 6.35, 330000, 96400)] }),
+    })
+    renderProjection()
+
+    expect(fact('monthly')).toHaveTextContent(/^200\s\u20ac/)
+    // The same amount as the starting point: the payments add nothing to it.
+    expect(fact('contributed')).toHaveTextContent(/contributedTotal:96\s400\s\u20ac,20$/)
   })
 
   // A plan whose end date has passed pays nothing, so the projection shows 0 \u20ac a month. Before,

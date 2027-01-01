@@ -119,19 +119,25 @@ describe('AppSidebar destinations', () => {
     expect(screen.getByRole('img', { name: 'Picsou' }).closest('a')).toHaveAttribute('href', '/')
   })
 
-  it('lists the destinations in the order a household opens them, then the household group', () => {
+  it('lists the destinations in one group, in the order a household opens them, without the settings', () => {
     renderSidebar()
-    const [main, household] = screen.getAllByRole('group')
-    const rows = (group: HTMLElement) => within(group).getAllByRole('link').map((link) => link.getAttribute('href'))
-    expect(rows(main)).toEqual(['/', '/accounts', '/budget', '/goals', '/analysis'])
-    expect(rows(household)).toEqual(['/family', '/settings'])
-    expect(within(household).getByText('nav.household')).toBeInTheDocument()
+    const groups = screen.getAllByRole('group')
+    expect(groups).toHaveLength(1)
+    expect(within(groups[0]).getAllByRole('link').map((link) => link.getAttribute('href')))
+      .toEqual(['/', '/accounts', '/budget', '/goals', '/analysis', '/family'])
   })
 
   it('marks the destination of the page shown, its sub-pages included, and nothing else', () => {
-    renderSidebar(makeClient(), '/settings/family')
+    renderSidebar(makeClient(), '/accounts/12')
     const current = screen.getAllByRole('link').filter((link) => link.getAttribute('aria-current') === 'page')
-    expect(current.map((link) => link.getAttribute('href'))).toEqual(['/settings'])
+    expect(current.map((link) => link.getAttribute('href'))).toEqual(['/accounts'])
+    expect(screen.getByRole('button', { name: 'nav.account' })).not.toHaveAttribute('aria-current')
+  })
+
+  it.each(['/settings', '/settings/family', '/admin'])('lights the account row on %s, which its menu leads to', (path) => {
+    renderSidebar(makeClient(), path)
+    expect(screen.getByRole('button', { name: 'nav.account' })).toHaveAttribute('aria-current', 'true')
+    expect(screen.getAllByRole('link').filter((link) => link.hasAttribute('aria-current'))).toEqual([])
   })
 
   it('keeps Accounts lit on the connections page, which belongs to it', () => {
@@ -225,15 +231,17 @@ describe('AppSidebar account menu', () => {
     useAuthStore.getState().login({ username: 'robin', role: 'MEMBER', memberId: 7, displayName: 'Robin' })
   })
 
-  it('opens the profile settings, and no longer the connections, which moved into Accounts', async () => {
+  it('opens the profile and the settings, and no longer the connections, which moved into Accounts', async () => {
     renderSidebar()
 
     openAccountMenu()
     const profile = await screen.findByRole('menuitem', { name: 'settings.tabs.profile' })
     expect(profile).toHaveAttribute('href', '/settings?tab=profile')
     expect(screen.queryByRole('menuitem', { name: /sync/ })).not.toBeInTheDocument()
+    const settings = screen.getByRole('menuitem', { name: 'nav.settings' })
+    expect(settings).toHaveAttribute('href', '/settings')
 
-    fireEvent.click(profile)
+    fireEvent.click(settings)
     expect(screen.getByTestId('current-path')).toHaveTextContent('/settings')
   })
 })

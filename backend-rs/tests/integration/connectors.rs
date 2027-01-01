@@ -18,7 +18,7 @@ mod corum;
 mod degiro;
 mod euro_info;
 mod fortuneo;
-mod lbp;
+pub(crate) mod lbp;
 mod natixis;
 mod premiere_brique;
 mod removal;

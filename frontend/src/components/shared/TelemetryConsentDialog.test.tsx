@@ -92,10 +92,10 @@ describe('TelemetryConsentDialog', () => {
     expect(screen.queryByText('telemetry.consent.title')).not.toBeInTheDocument()
   })
 
-  it('"Enable" PUTs enabled=true', async () => {
+  it('"Share" PUTs enabled=true', async () => {
     settings(true, 'UNSET')
     renderDialog()
-    fireEvent.click(await screen.findByText('telemetry.consent.enable'))
+    fireEvent.click(await screen.findByText('telemetry.consent.share'))
     await waitFor(() => expect(api.updateTelemetry).toHaveBeenCalledWith(true))
   })
 
@@ -104,6 +104,15 @@ describe('TelemetryConsentDialog', () => {
     renderDialog()
     fireEvent.click(await screen.findByText('telemetry.consent.decline'))
     await waitFor(() => expect(api.updateTelemetry).toHaveBeenCalledWith(false))
+  })
+
+  it('gives both answers the same look, so neither is pushed', async () => {
+    settings(true, 'UNSET')
+    renderDialog()
+    const share = await screen.findByRole('button', { name: 'telemetry.consent.share' })
+    const decline = screen.getByRole('button', { name: 'telemetry.consent.decline' })
+    expect(share.className).toBe(decline.className)
+    expect(share.dataset.variant).toBe(decline.dataset.variant)
   })
 
   it('refetches admin settings after the choice', async () => {
@@ -119,7 +128,7 @@ describe('TelemetryConsentDialog', () => {
     settings(true, 'UNSET')
     api.updateTelemetry.mockRejectedValue(new Error('offline'))
     renderDialog()
-    fireEvent.click(await screen.findByText('telemetry.consent.enable'))
+    fireEvent.click(await screen.findByText('telemetry.consent.share'))
 
     expect((await screen.findByText('telemetry.consent.error')).closest('[role="alert"]')).not.toBeNull()
     expect(screen.getByText('telemetry.consent.title')).toBeInTheDocument()

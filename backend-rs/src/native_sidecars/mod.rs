@@ -9,6 +9,9 @@
 //!
 //! CIC and Crédit Mutuel (`cic-auth`), Sofidy (`sofidy-auth`) and Linxea (`linxea-auth`)
 //! run in-process by default even when the other connectors use Python.
+//!
+//! [`premiere_brique`] is not registered: its sign-in needs a window, so Picsou Desktop's bridge
+//! serves `premiere-brique-auth` and calls the reader directly.
 
 pub mod bourso;
 pub mod cic;
@@ -18,6 +21,7 @@ pub mod degiro;
 pub mod euro_info;
 pub mod linxea;
 pub mod natixis;
+pub mod premiere_brique;
 pub mod sofidy;
 
 use std::collections::HashMap;

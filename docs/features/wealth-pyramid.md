@@ -1,6 +1,6 @@
 # Feature: Wealth pyramid (Analysis)
 
-> Last updated: 2026-12-21
+> Last updated: 2026-12-25
 
 ## Context
 
@@ -165,14 +165,27 @@ does not say whether that is wrong for this member.
 ### How the Balance tab says it
 
 The tab is named **Équilibre** (Balance), not Pyramid: the word describes what the member checks,
-the pyramid is how Picsou sorts the accounts. It opens on **one sentence**, the most pressing fact
-first: no score yet, then a cushion short of its target (« Votre matelas de sécurité couvre 50 % de
-sa cible »), then money to move once `misplacedPercent` reaches 5, else « Votre patrimoine suit vos
-cibles ». Under it, a table: the score (« 91 sur 100 », how it is computed behind its info icon,
-which also says the score cannot judge the targets themselves), then its parts, one a row
-(cushion, allocation, and the crypto penalty and the leverage bonus when they bite). The cushion
-card gives its amount alone in large, then its target, the excess (explained behind an info icon)
-and the money on current accounts as rows.
+the pyramid is how Picsou sorts the accounts. It holds three cards, and **each figure is said
+once**: the score and, under it, the cushion in one column, the tiers beside them.
+
+- **Score.** The figure out of 100 and its bar. Its info icon says how it is computed, that it cannot
+  judge the targets themselves, and, only when it applies, what the other two cards cannot show: the
+  points crypto takes off or a mortgage adds, what an overfunded cushion counts for (its bar is full,
+  yet it scores under 100), and which half is missing when the score rests on the other alone. Its
+  two parts are not written out otherwise: they are what the other two cards show.
+- **Cushion.** Its amount, its bar, and one line under it: the share of the target it covers
+  (« 50 % de la cible de 6 000 € »), that the target is reached, or the excess over it. The money on
+  current accounts, which does not count, is behind the info icon.
+- **Tiers.** One row each. A tier with neither money nor a target has no row: "0 %, target 0 %"
+  compares nothing. It stays in the targets dialog.
+
+Of the alerts, only `SINGLE_ASSET_CONCENTRATION` has a line, under the score it completes. An empty
+tier already reads 0 % on its row, and the cushion card already says its excess. The API still
+sends all three.
+
+Until 2026-12-25 the tab opened on a full-width card that repeated the two under it: a sentence with
+the share of the cushion covered, the same share as a sub-score, and one alert for each empty tier,
+even one the member had given a target of 0 %.
 
 Each tier is one green bar with its target marked on the same bar, the tier's share, and one
 line under the bar: past 5 points, the gap in euros against the target (« 17 200 € en dessous de
@@ -359,8 +372,8 @@ GET /api/analysis/pyramid
 - `AnalysisControllerTest` — the member id comes from `UserContext`
 - `tests/integration/accounts/analysis.rs` — a tracked account in its fund's tier, daily cash on
   the resolved tier, a recurring plan into a tracked account
-- `PyramidSection.test.tsx` — the conclusion's order (cushion before money to move), the score's
-  parts folded until asked, a tier gap in euros only past 5 points, the payload without nulls
+- `PyramidSection.test.tsx` — what each card says once, what the score's info icon adds and when, the
+  one alert kept, a tier gap in euros only past 5 points, the payload without nulls
 - `AnalysisPage.test.tsx`, `AllocationTargetsModal.test.tsx`, `e2e/analysis.spec.ts`
 
 ## Links

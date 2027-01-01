@@ -5,8 +5,9 @@ import { Banner } from '@astryxdesign/core/Banner'
 import { Button } from '@astryxdesign/core/Button'
 import { TextInput } from '@astryxdesign/core/TextInput'
 import { ImportArchiveEntry } from './components/ImportArchiveEntry'
+import { ReportsChoice } from './components/ReportsChoice'
 import { SetupHeader } from './components/SetupHeader'
-import { useDesktopQuickStart } from '@/features/setup/hooks'
+import { useDesktopQuickStart, useSetupStatus } from '@/features/setup/hooks'
 import { formatApiError } from '@/lib/errors'
 import { useAppStore } from '@/stores/app-store'
 
@@ -16,8 +17,8 @@ interface DesktopWelcomeStepProps {
 
 /**
  * The whole setup of the desktop app, in one screen: the app signs its single member in by
- * itself, so there is no account, security or integration step. An optional name, then the
- * dashboard; restoring an archive from another install stays one click away below.
+ * itself, so there is no account, security or integration step. An optional name and the anonymous
+ * reports question, then the dashboard; restoring an archive from another install stays one click away below.
  */
 export function DesktopWelcomeStep({ legacyPostgresDetected }: DesktopWelcomeStepProps = {}) {
   const { t } = useTranslation()
@@ -26,15 +27,33 @@ export function DesktopWelcomeStep({ legacyPostgresDetected }: DesktopWelcomeSte
   const storeLegacyPostgresDetected = useAppStore((s) => s.legacyPostgresDetected)
   const showLegacyPostgresNotice = desktopMode && (legacyPostgresDetected ?? storeLegacyPostgresDetected)
   const [displayName, setDisplayName] = useState('')
+  // No answer until the person gives one.
+  const [shareReports, setShareReports] = useState<boolean | null>(null)
+  // Set by a press of the button: the question then says it waits for an answer.
+  const [submitted, setSubmitted] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const { data: status } = useSetupStatus()
+  const reportsAvailable = Boolean(status?.reportsAvailable)
+  const reportsUnanswered = reportsAvailable && shareReports === null
   const quickStart = useDesktopQuickStart()
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
+    setSubmitted(true)
+    if (reportsUnanswered) {
+      // The focus goes to the first answer, once the question says it is missing.
+      const form = e.currentTarget as HTMLFormElement
+      requestAnimationFrame(() => form.querySelector<HTMLElement>('[data-invalid="true"] input')?.focus())
+      return
+    }
     if (quickStart.isPending) return
     setError(null)
     try {
-      await quickStart.mutateAsync({ displayName: displayName.trim() || undefined })
+      await quickStart.mutateAsync({
+        displayName: displayName.trim() || undefined,
+        // Only an answer to a question that was on screen.
+        ...(reportsAvailable && shareReports !== null ? { shareReports } : {}),
+      })
       navigate('/', { replace: true })
     } catch (err: unknown) {
       setError(formatApiError(err, t, 'desktop.onboarding.error'))
@@ -66,6 +85,15 @@ export function DesktopWelcomeStep({ legacyPostgresDetected }: DesktopWelcomeSte
           hasAutoFocus
           width="100%"
         />
+
+        {reportsAvailable && (
+          <ReportsChoice
+            value={shareReports}
+            onChange={setShareReports}
+            error={submitted && reportsUnanswered ? t('telemetry.choice.required') : undefined}
+            desktop
+          />
+        )}
 
         {error && <Banner status="error" role="alert" title={error} />}
 

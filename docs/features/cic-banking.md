@@ -1,6 +1,6 @@
 # Feature: CIC and Crédit Mutuel online-banking sync (livrets)
 
-> Last updated: 2026-12-25
+> Last updated: 2027-01-01
 
 ## Context
 
@@ -261,14 +261,14 @@ The bank supplies the whole page. The choice controls what Picsou imports.
   invalidates the previous proposals. Changing sites, clearing a session or submitting
   an obsolete list cannot approve a different balance.
 
-PostgreSQL V185 and SQLite V32 add two empty tables. The policy belongs to one member
+PostgreSQL V186 and SQLite V33 add two empty tables. The policy belongs to one member
 and bank. Pauses refer to existing account ids. No account is rewritten during migration.
 See the [selection decision](../decisions/2026-12-19-cic-account-selection.md)
 and [API contract](../../backend-rs/docs/API.md#16g-cic-and-crédit-mutuel-account-selection).
 
 **Testing an older draft.** If the database already recorded `cic_account_selection` at
-PostgreSQL V173, V174, V179, V182 or V184, or SQLite V20, V21, V26, V29 or V31, these versions now refer to
-different migrations on the main branch. A direct upgrade fails checksum validation.
+PostgreSQL V173, V174, V179, V182, V184 or V185, or SQLite V20, V21, V26, V29, V31 or V32,
+these versions now refer to different migrations on the main branch. A direct upgrade fails checksum validation.
 Keep the original database, encryption keys and matching build together. Before changing
 builds, back up the database offline. Validate any recovery on a separate copy, including
 account ids, transactions, balance history, approval revisions and paused accounts.
@@ -347,7 +347,7 @@ removes its credentials immediately. Unexpired attempts remain available for SMS
 
 An incorrect SMS code keeps the attempt and code form available, so the member can correct it
 without another login. An expired session stays in **Sync all** even when its first import created
-no accounts. Its reconnect action uses stored credentials when available.
+no accounts. Its reconnect action signs in from the dialog, with the stored credentials when there are any.
 
 MCP `get_sync_status` reports CIC alongside full synchronization, including queued, running,
 completed, and failed imports. `SESSION_EXPIRED` and `INVALID_CREDENTIALS` report `NEEDS_REAUTH`.

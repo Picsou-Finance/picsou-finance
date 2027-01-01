@@ -5,16 +5,13 @@ import { CicAccountSelection } from "./CicAccountSelection"
 
 interface CicPanelProps {
   onConnected?: () => void
-  /** Start the stored-credentials reconnect on arrival (the Sync-all row sent the user here for it). */
-  autoReconnect?: boolean
-  onAutoReconnectStarted?: () => void
 }
 
 /**
  * CIC and Crédit Mutuel online banking: the livrets and the PEL the PSD2 connection does not
  * expose. Both banks run the same site, so the login only adds which one it is for.
  */
-export function CicPanel({ onConnected, autoReconnect, onAutoReconnectStarted }: CicPanelProps = {}) {
+export function CicPanel({ onConnected }: CicPanelProps = {}) {
   const { t } = useTranslation()
   return (
     <SidecarSessionPanel
@@ -37,8 +34,6 @@ export function CicPanel({ onConnected, autoReconnect, onAutoReconnectStarted }:
       }}
       appPush
       otpRetryable
-      autoReconnect={autoReconnect}
-      onAutoReconnectStarted={onAutoReconnectStarted}
       onConnected={onConnected}
     />
   )

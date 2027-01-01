@@ -29,6 +29,10 @@ describe('dueState', () => {
     expect(dueState(series({ runtimeStatus: 'DUE_SOON', nextDueDate: '2026-12-15' }), TODAY)).toEqual({ kind: 'soon', days: 0 })
   })
 
+  it('awaits a payment that may still come a few days after its date', () => {
+    expect(dueState(series({ runtimeStatus: 'DUE_SOON', nextDueDate: '2026-12-13' }), TODAY)).toEqual({ kind: 'awaited', date: '2026-12-13' })
+  })
+
   it('gives the date of a scheduled payment, and of a suggestion whatever its runtime status', () => {
     expect(dueState(series({}), TODAY)).toEqual({ kind: 'on', date: '2026-12-22' })
     expect(dueState(series({ status: 'SUGGESTED', runtimeStatus: 'LATE' }), TODAY)).toEqual({ kind: 'on', date: '2026-12-22' })
