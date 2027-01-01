@@ -68,7 +68,7 @@ _HTML_TAG_RE = re.compile(
 )
 # A quoted value is consumed whole, so a marker written inside one does not count.
 _MARKER_ATTR_RE = re.compile(r""""[^"]*"|'[^']*'|\sdata-summary-(?P<marker>[a-z-]+)""")
-_LAST_MARKER_RE = re.compile(r"data-summary-([a-z-]*)")
+_MARKER_NAME_RE = re.compile(r"data-summary-([a-z-]*)")
 _LINK_WORD_RE = re.compile(r"[a-z-]{0,19}")
 # `data-summary-others` says nothing of a card's product: its link does.
 _SECTION_OF_PRODUCT = {
@@ -300,25 +300,25 @@ def is_own_account(bank_label: str) -> bool:
     return _deaccent(bank_label).strip() in OWN_BANK_LABELS
 
 
-def _section_blocks(html: str) -> list[tuple[str, str]]:
-    """Every known marked list of the page with its content, up to the closing tag of that same list.
+def _section_blocks(html: str) -> list[tuple[str, int, int]]:
+    """Every known marked list of the page with the start and the end of its content.
 
-    A card can hold a nested list (its attached bank cards), and the cards after
-    it still belong to the section. A list that is never closed, or that holds
-    another marked one, comes back empty: where it ends is unknown, so its cards
-    must fail the sync.
+    It ends at the closing tag of that same list. A card can hold a nested list
+    (its attached bank cards), and the cards after it still belong to the section.
+    A list that is never closed, or that holds another marked one, comes back
+    empty: where it ends is unknown, so its cards must fail the sync.
     """
     known = {marker for marker, _ in SECTIONS}
-    blocks: list[tuple[str, str]] = []
-    # The list being read: its tag, the start of its content, its open tags of the same name.
-    name, start, depth = None, 0, 0
+    blocks: list[tuple[str, int, int]] = []
+    # The list being read: its tag and its open tags of the same name.
+    name, depth = None, 0
     for match in _HTML_TAG_RE.finditer(html):
         tag, closing = match["tag"].lower(), bool(match["close"])
         attributes = () if closing else _MARKER_ATTR_RE.finditer(match["attrs"])
         marker = next((a["marker"] for a in attributes if a["marker"]), None)
         if marker in known:
-            blocks.append((marker, ""))
-            name, start, depth = tag, match.end(), 1
+            blocks.append((marker, match.end(), match.end()))
+            name, depth = tag, 1
         elif tag == name:
             if marker:
                 # A list under an unknown marker is not part of this section.
@@ -326,7 +326,7 @@ def _section_blocks(html: str) -> list[tuple[str, str]]:
                 continue
             depth += -1 if closing else 1
             if depth == 0:
-                blocks[-1] = (blocks[-1][0], html[start:match.start()])
+                blocks[-1] = (*blocks[-1][:2], match.start())
                 name = None
     return blocks
 
@@ -348,14 +348,36 @@ def _masked_link(href: str) -> str:
     )
 
 
+def _last_marker(html: str, position: int) -> str:
+    marker = html.rfind("data-summary-", 0, position)
+    return _MARKER_NAME_RE.match(html, marker)[1] if marker >= 0 else "none"
+
+
+def _named_by_another_list(html: str, blocks: list[tuple[str, int, int]]) -> set[str]:
+    """The accounts linked after a marker other than `others`, outside the `others` lists."""
+    others = [(start, end) for marker, start, end in blocks if marker == OTHERS]
+    return {
+        link["id"]
+        for link in _ACCOUNT_LINK_RE.finditer(html)
+        if not any(start <= link.start() < end for start, end in others)
+        and _last_marker(html, link.start()) not in ("none", OTHERS)
+    }
+
+
+def _holds_another_link(card: str, account_id: str) -> bool:
+    """Whether what matched as one card runs into the next one, whatever that one links to."""
+    return any(link["id"] != account_id for link in _ACCOUNT_LINK_RE.finditer(card)) or any(
+        tag["tag"].lower() == "a" and "href" in tag["attrs"].lower() and account_id not in tag["attrs"]
+        for tag in _HTML_TAG_RE.finditer(card)
+    )
+
+
 def _describe_unread(html: str, accounted_ids: set[str]) -> str:
     """Where the unread cards sit, so that a report names the page's new shape without the account."""
     places = set()
     for link in _ACCOUNT_LINK_RE.finditer(html):
         if link["id"] not in accounted_ids:
-            markers = _LAST_MARKER_RE.findall(html, 0, link.start())
-            last = markers[-1] if markers else "none"
-            places.add(f"last marker {last}, link {_masked_link(link['href'])}")
+            places.add(f"last marker {_last_marker(html, link.start())}, link {_masked_link(link['href'])}")
     return "; ".join(sorted(places))
 
 
@@ -373,17 +395,22 @@ def parse_dashboard(html: str) -> tuple[list[dict[str, Any]], int]:
         raise AccountsFormatError(FORMAT_CHANGED, "Dashboard carried no account section")
 
     linked_ids = {link["id"] for link in _ACCOUNT_LINK_RE.finditer(html)}
+    named_elsewhere = _named_by_another_list(html, blocks)
     accounts: list[dict[str, Any]] = []
     accounted_ids: set[str] = set()
     third_party = 0
 
     for marker, section in SECTIONS:
-        for block in (content for found, content in blocks if found == marker):
+        for block in (html[start:end] for found, start, end in blocks if found == marker):
             for match in _ACCOUNT_RE.finditer(block):
                 account_id = match.group("id")
                 # A card without a balance or a label takes those of the next card.
                 # Left unread, it fails the sync below.
-                if any(link["id"] != account_id for link in _ACCOUNT_LINK_RE.finditer(match.group())):
+                if _holds_another_link(match.group(), account_id):
+                    continue
+                # Another list names this account too, a child's for instance. When that
+                # list did not give it, it stays unread: `others` alone cannot say whose it is.
+                if section == OTHERS and account_id in named_elsewhere:
                     continue
 
                 name = text_value(match.group("name"), 200)

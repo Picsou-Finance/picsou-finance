@@ -232,10 +232,12 @@ saw a current account, a Livret A and an LDDS there. The card's link gives the
 section it is read as: `/compte/cav/` a current account, `/compte/epargne/` a
 passbook, `/compte/pea/`, `/compte/ord/`, `/compte/assurance-vie/` and
 `/compte/per/` an investment account. Any other product fails the sync. An account
-listed in another section too keeps that section. Nothing known in the page tells
-an account held by proxy apart, and one of the unread accounts reported on #346
-was one: if BoursoBank lists it there, it is imported like the member's own.
-Deleting it in Picsou keeps it out of the next syncs.
+listed in another section too keeps that section, and fails the sync when that
+section cannot give it: read from `others` alone, a child's account would become
+the member's own. Nothing known in the page tells an account held by proxy apart,
+and one of the unread accounts reported on #346 was one: if BoursoBank lists it
+there, it is imported like the member's own. Deleting it in Picsou keeps it out of
+the next syncs.
 
 **An unread card is logged by its place**: the last `data-summary-*` marker before
 it and the first two words of its link (`/compte/cav/*/`). That is what a report

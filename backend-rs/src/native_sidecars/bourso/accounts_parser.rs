@@ -5,6 +5,7 @@
 //! coerced to zero and no row is skipped to "recover".
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::ops::Range;
 use std::str::FromStr;
 use std::sync::LazyLock;
 
@@ -376,14 +377,14 @@ pub fn is_own_account(bank_label: &str) -> bool {
     OWN_BANK_LABELS.contains(&normalized.trim())
 }
 
-/// Every known marked list of the page with its content, up to the closing tag of that same list. A
-/// card can hold a nested list (its attached bank cards), and the cards after it still belong to
-/// the section. A list that is never closed, or that holds another marked one, comes back empty:
-/// where it ends is unknown, so its cards must fail the sync.
-fn section_blocks(html: &str) -> Vec<(&str, &str)> {
-    let mut blocks: Vec<(&str, &str)> = Vec::new();
-    // The list being read: its tag, the start of its content, its open tags of the same name.
-    let mut open: Option<(&str, usize, usize)> = None;
+/// Every known marked list of the page with the range of its content, which ends at the closing tag
+/// of that same list. A card can hold a nested list (its attached bank cards), and the cards after
+/// it still belong to the section. A list that is never closed, or that holds another marked one,
+/// comes back empty: where it ends is unknown, so its cards must fail the sync.
+fn section_blocks(html: &str) -> Vec<(&str, Range<usize>)> {
+    let mut blocks: Vec<(&str, Range<usize>)> = Vec::new();
+    // The list being read: its tag and its open tags of the same name.
+    let mut open: Option<(&str, usize)> = None;
     for cap in TAG_RE.captures_iter(html) {
         let whole = cap.get(0).expect("tag");
         let tag = cap.name("tag").expect("tag name").as_str();
@@ -396,11 +397,11 @@ fn section_blocks(html: &str) -> Vec<(&str, &str)> {
         if let Some(marker) = marker
             && SECTIONS.iter().any(|(known, _)| *known == marker)
         {
-            blocks.push((marker, ""));
-            open = Some((tag, whole.end(), 1));
+            blocks.push((marker, whole.end()..whole.end()));
+            open = Some((tag, 1));
             continue;
         }
-        let Some((name, start, depth)) = open else {
+        let Some((name, depth)) = open else {
             continue;
         };
         if !tag.eq_ignore_ascii_case(name) {
@@ -410,11 +411,11 @@ fn section_blocks(html: &str) -> Vec<(&str, &str)> {
             // A list under an unknown marker is not part of this section.
             _ if marker.is_some() => None,
             (true, 1) => {
-                blocks.last_mut().expect("open list").1 = &html[start..whole.start()];
+                blocks.last_mut().expect("open list").1.end = whole.start();
                 None
             }
-            (true, _) => Some((name, start, depth - 1)),
-            (false, _) => Some((name, start, depth + 1)),
+            (true, _) => Some((name, depth - 1)),
+            (false, _) => Some((name, depth + 1)),
         };
     }
     blocks
@@ -449,21 +450,51 @@ fn masked_link(href: &str) -> String {
     masked.join("/")
 }
 
+fn last_marker(html: &str, position: usize) -> &str {
+    html[..position]
+        .rsplit_once(SECTION_MARKER)
+        .map_or("none", |(_, rest)| {
+            let end = rest
+                .find(|c: char| !c.is_ascii_lowercase() && c != '-')
+                .unwrap_or(rest.len());
+            &rest[..end]
+        })
+}
+
+/// The accounts linked after a marker other than `others`, outside the `others` lists.
+fn named_by_another_list(html: &str, blocks: &[(&str, Range<usize>)]) -> HashSet<String> {
+    ACCOUNT_LINK_RE
+        .captures_iter(html)
+        .filter(|link| {
+            let position = link.get(0).expect("link").start();
+            !blocks
+                .iter()
+                .any(|(marker, range)| *marker == OTHERS && range.contains(&position))
+                && !matches!(last_marker(html, position), "none" | OTHERS)
+        })
+        .map(|link| link["id"].to_owned())
+        .collect()
+}
+
+/// Whether what matched as one card runs into the next one, whatever that one links to.
+fn holds_another_link(card: &str, account_id: &str) -> bool {
+    ACCOUNT_LINK_RE
+        .captures_iter(card)
+        .any(|link| &link["id"] != account_id)
+        || TAG_RE.captures_iter(card).any(|tag| {
+            tag["tag"].eq_ignore_ascii_case("a")
+                && tag["attrs"].to_ascii_lowercase().contains("href")
+                && !tag["attrs"].contains(account_id)
+        })
+}
+
 /// Where the unread cards sit, so that a report names the page's new shape without the account.
 fn describe_unread(html: &str, accounted_ids: &HashSet<String>) -> String {
     ACCOUNT_LINK_RE
         .captures_iter(html)
         .filter(|cap| !accounted_ids.contains(&cap["id"]))
         .map(|cap| {
-            let before = &html[..cap.get(0).expect("link").start()];
-            let marker = before
-                .rsplit_once(SECTION_MARKER)
-                .map_or("none", |(_, rest)| {
-                    let end = rest
-                        .find(|c: char| !c.is_ascii_lowercase() && c != '-')
-                        .unwrap_or(rest.len());
-                    &rest[..end]
-                });
+            let marker = last_marker(html, cap.get(0).expect("link").start());
             format!("last marker {marker}, link {}", masked_link(&cap["href"]))
         })
         .collect::<BTreeSet<_>>()
@@ -487,20 +518,24 @@ pub fn parse_dashboard(html: &str) -> Result<(Vec<DashboardAccount>, usize), Acc
         .map(|link| link["id"].to_owned())
         .collect();
 
+    let named_elsewhere = named_by_another_list(html, &blocks);
     let mut accounts = Vec::new();
     let mut accounted_ids: HashSet<String> = HashSet::new();
     let mut third_party: usize = 0;
 
     for (marker, section) in SECTIONS {
-        for (_, block) in blocks.iter().filter(|(found, _)| *found == marker) {
+        for (_, range) in blocks.iter().filter(|(found, _)| *found == marker) {
+            let block = &html[range.clone()];
             for cap in ACCOUNT_RE.captures_iter(block) {
                 let account_id = cap.name("id").expect("id").as_str().to_owned();
                 // A card without a balance or a label takes those of the next card. Left unread,
                 // it fails the sync below.
-                if ACCOUNT_LINK_RE
-                    .captures_iter(&cap[0])
-                    .any(|link| link["id"] != account_id)
-                {
+                if holds_another_link(&cap[0], &account_id) {
+                    continue;
+                }
+                // Another list names this account too, a child's for instance. When that list did
+                // not give it, it stays unread: `others` alone cannot say whose it is.
+                if section == OTHERS && named_elsewhere.contains(&account_id) {
                     continue;
                 }
                 let name = clean_text(cap.name("name").expect("name").as_str(), 200);

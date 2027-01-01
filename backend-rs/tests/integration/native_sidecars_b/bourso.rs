@@ -972,7 +972,7 @@ fn a_card_never_takes_the_balance_of_the_next_one() {
     let no_balance = account("1").replace("Solde : 10,00 €", "");
     // The second account is listed twice, so it alone would not fail the sync.
     let html = format!(
-        "<ul data-summary-bank>{no_balance}{}</ul><ul data-summary-others>{}</ul>",
+        "<ul data-summary-bank>{no_balance}{}</ul><ul data-summary-bank>{}</ul>",
         account("2"),
         account("2")
     );
@@ -980,6 +980,67 @@ fn a_card_never_takes_the_balance_of_the_next_one() {
     let error = parse_dashboard(&html).unwrap_err();
 
     assert!(error.message.starts_with("1 account card(s)"), "{error}");
+}
+
+#[test]
+fn a_card_never_takes_the_values_of_a_next_card_with_another_kind_of_link() {
+    let no_balance = card(
+        &format!("/compte/cav/{}/", "1".repeat(32)),
+        "Un",
+        "BoursoBank",
+        "",
+    )
+    .replace("Solde : 10,00 €", "");
+    let id = "2".repeat(32);
+    for link in [
+        format!("/credit/immobilier/{id}/"),
+        format!("/compte/cav/{id}/?rumroute=x"),
+        "/aide".to_owned(),
+    ] {
+        let next = card(&link, "Deux", "BoursoBank", "");
+        let single_quoted = next.replace(&format!("\"{link}\""), &format!("'{link}'"));
+        for next in [next, single_quoted] {
+            let error =
+                parse_dashboard(&format!("<ul data-summary-others>{no_balance}{next}</ul>"))
+                    .unwrap_err();
+            assert!(error.message.starts_with("1 account card(s)"), "{error}");
+        }
+    }
+}
+
+#[test]
+fn an_account_another_list_names_but_does_not_give_is_not_imported_from_the_others() {
+    let account = card(
+        &format!("/compte/cav/{}/", "1".repeat(32)),
+        "Un",
+        "BoursoBank",
+        "",
+    );
+    let others =
+        format!("<ul data-summary-others><li data-summary-title>Comptes</li>{account}</ul>");
+    assert_eq!(parse_dashboard(&others).unwrap().0.len(), 1);
+
+    // That list can be a child's: the account must not become the member's own.
+    for elsewhere in [
+        format!("<ul data-summary-child>{account}"),
+        format!("<ul data-summary-child>{account}<li><ul data-summary-foobar></ul></li></ul>"),
+        format!(
+            "<ul data-summary-child>{}</ul>",
+            account.replace("Solde : 10,00 €", "")
+        ),
+        format!("<ul data-summary-foobar>{account}</ul>"),
+    ] {
+        for html in [
+            format!("{others}{elsewhere}"),
+            format!("{elsewhere}{others}"),
+        ] {
+            let error = parse_dashboard(&html).unwrap_err();
+            assert!(
+                error.message.starts_with("1 account card(s)"),
+                "{error}: {html}"
+            );
+        }
+    }
 }
 
 #[test]
@@ -1013,6 +1074,7 @@ fn a_list_whose_end_is_unknown_fails_the_sync() {
         // What follows an unclosed inner list could belong to someone else.
         format!("<ul data-summary-bank><li><ul></li>{cards}</ul>"),
         format!("<ul data-summary-bank><li><ul data-summary-foobar>{cards}</ul></li></ul>"),
+        format!("<ul data-summary-bank><li><ul data-summary-loan></ul></li>{cards}</ul>"),
     ] {
         let error = parse_dashboard(&format!("{DASHBOARD_HTML}{html}")).unwrap_err();
         assert!(error.message.starts_with("1 account card(s)"), "{error}");

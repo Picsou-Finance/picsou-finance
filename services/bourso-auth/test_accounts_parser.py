@@ -247,10 +247,36 @@ class DashboardTest(unittest.TestCase):
         accounts, _ = parse_dashboard(OTHER_ACCOUNTS_HTML + children + DASHBOARD_HTML)
         self.assertEqual(len(accounts), 3)
 
+    def test_an_account_another_list_names_but_does_not_give_is_not_imported_from_the_others(self):
+        account = card(f"/compte/cav/{'1' * 32}/", "Un")
+        others = f"<ul data-summary-others><li data-summary-title>Comptes</li>{account}</ul>"
+        self.assertEqual(len(parse_dashboard(others)[0]), 1)
+        # That list can be a child's: the account must not become the member's own.
+        for elsewhere in (
+            f"<ul data-summary-child>{account}",
+            f"<ul data-summary-child>{account}<li><ul data-summary-foobar></ul></li></ul>",
+            f"<ul data-summary-child>{account.replace('Solde : 10,00 €', '')}</ul>",
+            f"<ul data-summary-foobar>{account}</ul>",
+        ):
+            for html in (others + elsewhere, elsewhere + others):
+                with self.subTest(html=html):
+                    with self.assertRaises(AccountsFormatError) as raised:
+                        parse_dashboard(html)
+                    self.assertIn("1 account card(s)", str(raised.exception))
+
+    def test_a_card_never_takes_the_values_of_a_next_card_with_another_kind_of_link(self):
+        no_balance = card(f"/compte/cav/{'1' * 32}/", "Un").replace("Solde : 10,00 €", "")
+        for link in (f"/credit/immobilier/{'2' * 32}/", f"/compte/cav/{'2' * 32}/?rumroute=x", "/aide"):
+            for following in (card(link, "Deux"), card(link, "Deux").replace(f'href="{link}"', f"href='{link}'")):
+                with self.subTest(link=link):
+                    with self.assertRaises(AccountsFormatError) as raised:
+                        parse_dashboard(f"<ul data-summary-others>{no_balance}{following}</ul>")
+                    self.assertIn("1 account card(s)", str(raised.exception))
+
     def test_a_card_never_takes_the_balance_of_the_next_one(self):
         first, second = f"/compte/cav/{'1' * 32}/", f"/compte/cav/{'2' * 32}/"
         no_balance = card(first, "Un").replace("Solde : 10,00 €", "")
-        listed_twice = f"<ul data-summary-others>{card(second, 'Deux')}</ul>"
+        listed_twice = f"<ul data-summary-bank>{card(second, 'Deux')}</ul>"
         with self.assertRaises(AccountsFormatError) as raised:
             parse_dashboard(f"<ul data-summary-bank>{no_balance}{card(second, 'Deux')}</ul>{listed_twice}")
         self.assertIn("1 account card(s)", str(raised.exception))
@@ -273,6 +299,7 @@ class DashboardTest(unittest.TestCase):
             # What follows an unclosed inner list could belong to someone else.
             f"<ul data-summary-bank><li><ul></li>{cards}</ul>",
             f"<ul data-summary-bank><li><ul data-summary-foobar>{cards}</ul></li></ul>",
+            f"<ul data-summary-bank><li><ul data-summary-loan></ul></li>{cards}</ul>",
         ):
             with self.subTest(html=html[:60]):
                 with self.assertRaises(AccountsFormatError) as raised:
