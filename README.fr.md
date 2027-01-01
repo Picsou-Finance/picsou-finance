@@ -76,7 +76,7 @@ En français, anglais, allemand et espagnol, en mode clair et sombre.
 | | |
 |---|---|
 | **Banques** | La plupart des banques européennes par [Enable Banking](docs/INSTALL.md#enable-banking) (DSP2), surtout des banques américaines par SimpleFIN |
-| **Banques, en direct** (l’épargne et les placements que la DSP2 laisse de côté) | American Express, Banque Populaire, BNP Paribas, BoursoBank, Caisse d’Epargne, CIC, Crédit Mutuel, Fortuneo, Hello bank!, La Banque Postale, Revolut, Wise, et Société Générale dès la prochaine version |
+| **Banques, en direct** (l’épargne et les placements que la DSP2 laisse de côté) | American Express, Banque Populaire, BNP Paribas, BoursoBank, Caisse d’Epargne, CIC, Crédit Mutuel, Fortuneo, Hello bank!, La Banque Postale, Revolut, Société Générale, Wise |
 | **Courtiers** | Bourse Direct, DEGIRO, Interactive Brokers, Trade Republic, Yomoni |
 | **Épargne salariale** | Amundi, Crédit Mutuel et CIC, Natixis Interépargne |
 | **SCPI et crowdfunding** | CORUM, La Première Brique, Louve Invest, Sofidy |
