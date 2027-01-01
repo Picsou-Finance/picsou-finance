@@ -54,6 +54,14 @@ export function categoryIdOf(tx: Transaction): number | null {
 }
 
 /**
+ * Whether an account's ledger shows a category on this row. The Budget leaves a neutral row out, so
+ * one without a category is not "to classify"; a category it does have is never hidden.
+ */
+export function hasBudgetCategoryCell(tx: Transaction): boolean {
+  return !tx.budgetNeutral || categoryIdOf(tx) != null
+}
+
+/**
  * The name of the row's Budget category, or null when it has none. The server sends it as
  * `categoryName` with `categoryId`; `category` is the bank's own text from the import and never
  * names the Budget category, even when it reads like one.

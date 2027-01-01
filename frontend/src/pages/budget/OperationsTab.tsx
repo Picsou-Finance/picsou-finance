@@ -8,7 +8,7 @@ import { DateRangeInput } from '@astryxdesign/core/DateRangeInput'
 import { Icon } from '@astryxdesign/core/Icon'
 import type { ISODateString } from '@astryxdesign/core/utils'
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl'
-import { Selector, type SelectorOptionType } from '@astryxdesign/core/Selector'
+import { Selector } from '@astryxdesign/core/Selector'
 import { Skeleton } from '@astryxdesign/core/Skeleton'
 import {
   Table,
@@ -43,7 +43,7 @@ import { cn, localeFromLanguage } from '@/lib/utils'
 import { resolveLocale } from '@/i18n/locales'
 import type { Transaction } from '@/types/api'
 import { useBudgetPeriod } from './BudgetPeriodContext'
-import { CategoryPicker } from './CategoryPicker'
+import { CategoryCell } from './CategoryCell'
 import { CategorySelector } from './CategorySelector'
 import { PeriodNavigator } from './PeriodNavigator'
 import { categoryNameOf, categoryOptions, currencyTotals, matchesSearch, operationLabel, shortDay } from './operations'
@@ -592,29 +592,6 @@ function Totals({ rows, net = false }: { rows: readonly Transaction[]; net?: boo
     </dl>
   )
 }
-
-/** The category cell; memoized on stable props, so ticking a row redraws none of them. */
-const CategoryCell = memo(function CategoryCell({ tx, name, label, options, onFile }: {
-  tx: Transaction
-  /** The Budget category's name, null for a row still to categorize. */
-  name: string | null
-  label: string
-  options: SelectorOptionType[]
-  onFile: (tx: Transaction, id: string) => void
-}) {
-  const { t } = useTranslation()
-  return (
-    <CategoryPicker
-      appearance="cell"
-      label={label}
-      value={tx.categoryId != null ? String(tx.categoryId) : undefined}
-      shown={name ?? t('budget.transactions.toReview')}
-      isEmpty={name == null}
-      options={options}
-      onChange={(id) => onFile(tx, id)}
-    />
-  )
-})
 
 interface RowProps {
   tx: Transaction
