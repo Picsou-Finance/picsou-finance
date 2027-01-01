@@ -1,6 +1,6 @@
 # Global Transaction View & Transaction Component
 
-> Last updated: 2026-12-17
+> Last updated: 2027-01-01
 
 ## Summary
 
@@ -98,7 +98,7 @@ is `OperationsTab` (`pages/budget/OperationsTab.tsx`, pure helpers in `operation
 
 **To classify** (`CategorizeTab`): one row per operation without a category, avatar, title, day
 (written as on the Operations tab, `shortDay`) and amount, then the category field
-(`CategoryPicker`, shared with the Operations rows: a light button until first pressed, then the
+(`CategoryPicker`, shared with the Operations rows and built on `CategorySelector`: a light button until first pressed, then the
 Astryx `Selector`, a bottom sheet on a phone). Choosing a category is the whole gesture: the row
 leaves at once and is filed through `useCategorizeMany`; the notice says where it went and offers
 "Undo" (`categoryId: null`, the row comes back) and "Create a rule" (see `budget-rules.md`) for ten
@@ -119,7 +119,7 @@ upside down.
 
 **Filters:** one line under it: the search (the displayed label, the bank wording and the merchant
 name), then an account `Selector` and a category `Selector` (with a search, in sections Spending,
-Income, Savings and transfers; a sub-category names its parent under it). Below 36rem of tab width
+Income, Savings and transfers; a sub-category is indented and names its parent beside it). Below 36rem of tab width
 the search keeps its line beside a "Filters" button, which says how many filters are on
 ("Filters (1)"), and the two selectors, labelled, wait in a sheet with "Show operations" and, when
 one is set, "Clear filters": side by side they left 167px each at 375px, where "Toutes les
