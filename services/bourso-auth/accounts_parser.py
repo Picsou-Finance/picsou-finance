@@ -4,7 +4,7 @@ Three upstream shapes are parsed here:
 
 * the account summary at `/dashboard/liste-comptes`, which is HTML grouped into
   `data-summary-bank` / `-savings` / `-trading` / `-loan` / `-insurance` /
-  `-assurance` / `-child` sections;
+  `-assurance` / `-child` / `-others` sections;
 * the trading board's `accounts/summary/{id}` JSON, which carries the cash, the
   portfolio valuation, the account total and every open position;
 * the identity selector at `/connexion/lister-identites`, which BoursoBank puts
@@ -46,18 +46,38 @@ MAX_ACCOUNTS = 60
 # would duplicate an Enable Banking connection with worse freshness.
 OWN_BANK_LABELS = {"BOURSOBANK", "BOURSORAMA", "BOURSORAMA BANQUE"}
 
-# `</ul>` for savings, `</div>` for the rest -- BoursoBank's own markup, mirrored
-# from the reference implementation. Loans, insurance and children's accounts are
-# parsed so they can be counted and skipped explicitly rather than silently missed.
-SECTION_PATTERNS = {
-    "banking": re.compile(r"data-summary-bank>(.*?)</div>", re.DOTALL),
-    "savings": re.compile(r"data-summary-savings>(.*?)</ul>", re.DOTALL),
-    "trading": re.compile(r"data-summary-trading>(.*?)</div>", re.DOTALL),
-    "loans": re.compile(r"data-summary-loan>(.*?)</div>", re.DOTALL),
-    "insurance": re.compile(r"data-summary-(?:insurance|assurance)>(.*?)</div>", re.DOTALL),
-    # "Comptes de mes enfants": accounts the holder manages for a minor. They
-    # belong to the child, not to the holder's net worth.
-    "children": re.compile(r"data-summary-child>(.*?)</div>", re.DOTALL),
+# The sections of the dashboard, by the `data-summary-*` marker of their list.
+# Loans, insurance and children's accounts ("Comptes de mes enfants": they belong
+# to the child, not to the holder's net worth) are read so they can be skipped
+# explicitly. `others` mixes products and comes last: an account listed elsewhere
+# too keeps the section that names it.
+OTHERS = "others"
+SECTIONS = (
+    ("bank", "banking"),
+    ("savings", "savings"),
+    ("trading", "trading"),
+    ("loan", "loans"),
+    ("insurance", "insurance"),
+    ("assurance", "insurance"),
+    ("child", "children"),
+    ("others", OTHERS),
+)
+# An opening or closing tag, quoted attribute values included: they may hold a `>`.
+_HTML_TAG_RE = re.compile(
+    r"""<(?P<close>/?)(?P<tag>[A-Za-z][A-Za-z0-9-]*)(?P<attrs>(?:[^<>"']|"[^"]*"|'[^']*')*)>"""
+)
+# A quoted value is consumed whole, so a marker written inside one does not count.
+_MARKER_ATTR_RE = re.compile(r""""[^"]*"|'[^']*'|\sdata-summary-(?P<marker>[a-z-]+)""")
+_LAST_MARKER_RE = re.compile(r"data-summary-([a-z-]*)")
+_LINK_WORD_RE = re.compile(r"[a-z-]{0,19}")
+# `data-summary-others` says nothing of a card's product: its link does.
+_SECTION_OF_PRODUCT = {
+    "cav": "banking",
+    "epargne": "savings",
+    "pea": "trading",
+    "ord": "trading",
+    "assurance-vie": "trading",
+    "per": "trading",
 }
 
 # Most cards link to `/compte/<kind>/<id>/`; assurance-vie cards drop the
@@ -280,6 +300,65 @@ def is_own_account(bank_label: str) -> bool:
     return _deaccent(bank_label).strip() in OWN_BANK_LABELS
 
 
+def _section_blocks(html: str) -> list[tuple[str, str]]:
+    """Every known marked list of the page with its content, up to the closing tag of that same list.
+
+    A card can hold a nested list (its attached bank cards), and the cards after
+    it still belong to the section. A list that is never closed, or that holds
+    another marked one, comes back empty: where it ends is unknown, so its cards
+    must fail the sync.
+    """
+    known = {marker for marker, _ in SECTIONS}
+    blocks: list[tuple[str, str]] = []
+    # The list being read: its tag, the start of its content, its open tags of the same name.
+    name, start, depth = None, 0, 0
+    for match in _HTML_TAG_RE.finditer(html):
+        tag, closing = match["tag"].lower(), bool(match["close"])
+        attributes = () if closing else _MARKER_ATTR_RE.finditer(match["attrs"])
+        marker = next((a["marker"] for a in attributes if a["marker"]), None)
+        if marker in known:
+            blocks.append((marker, ""))
+            name, start, depth = tag, match.end(), 1
+        elif tag == name:
+            if marker:
+                # A list under an unknown marker is not part of this section.
+                name = None
+                continue
+            depth += -1 if closing else 1
+            if depth == 0:
+                blocks[-1] = (blocks[-1][0], html[start:match.start()])
+                name = None
+    return blocks
+
+
+def _section_of_link(href: str) -> str | None:
+    if not href.startswith("/compte/"):
+        return None
+    return _SECTION_OF_PRODUCT.get(href.split("/")[2])
+
+
+def _masked_link(href: str) -> str:
+    """A card's link without what identifies the account.
+
+    Only the first two words of the path stay, such as `/compte/cav/*/`.
+    """
+    parts = re.split(r"[?#]", href, maxsplit=1)[0].split("/")
+    return "/".join(
+        part if not part or (i <= 2 and _LINK_WORD_RE.fullmatch(part)) else "*" for i, part in enumerate(parts)
+    )
+
+
+def _describe_unread(html: str, accounted_ids: set[str]) -> str:
+    """Where the unread cards sit, so that a report names the page's new shape without the account."""
+    places = set()
+    for link in _ACCOUNT_LINK_RE.finditer(html):
+        if link["id"] not in accounted_ids:
+            markers = _LAST_MARKER_RE.findall(html, 0, link.start())
+            last = markers[-1] if markers else "none"
+            places.add(f"last marker {last}, link {_masked_link(link['href'])}")
+    return "; ".join(sorted(places))
+
+
 def parse_dashboard(html: str) -> tuple[list[dict[str, Any]], int]:
     """Parse the account summary page.
 
@@ -287,20 +366,25 @@ def parse_dashboard(html: str) -> tuple[list[dict[str, Any]], int]:
     were skipped -- the caller logs that count, because a connector that quietly
     drops accounts is indistinguishable from one that is broken.
     """
-    if not any(pattern.search(html) for pattern in SECTION_PATTERNS.values()):
+    blocks = _section_blocks(html)
+    if not blocks:
         # Every real dashboard carries at least the banking section. None at all
         # means the page moved or we were served something else entirely.
         raise AccountsFormatError(FORMAT_CHANGED, "Dashboard carried no account section")
 
-    linked = {match.group("id"): match.group("href") for match in _ACCOUNT_LINK_RE.finditer(html)}
+    linked_ids = {link["id"] for link in _ACCOUNT_LINK_RE.finditer(html)}
     accounts: list[dict[str, Any]] = []
     accounted_ids: set[str] = set()
     third_party = 0
 
-    for section, pattern in SECTION_PATTERNS.items():
-        for block in pattern.findall(html):
+    for marker, section in SECTIONS:
+        for block in (content for found, content in blocks if found == marker):
             for match in _ACCOUNT_RE.finditer(block):
                 account_id = match.group("id")
+                # A card without a balance or a label takes those of the next card.
+                # Left unread, it fails the sync below.
+                if any(link["id"] != account_id for link in _ACCOUNT_LINK_RE.finditer(match.group())):
+                    continue
 
                 name = text_value(match.group("name"), 200)
                 bank = text_value(match.group("bank"), 200)
@@ -328,27 +412,39 @@ def parse_dashboard(html: str) -> tuple[list[dict[str, Any]], int]:
                     third_party += 1
                     continue
 
+                # The card's own link: the page can link to the same account elsewhere.
+                links = (link["href"] for link in _ACCOUNT_LINK_RE.finditer(block) if link["id"] == account_id)
+                href = next(links, None)
+                if href is None:
+                    raise AccountsFormatError(
+                        FORMAT_CHANGED, f"Account card {account_id[:8]}… has no matching href"
+                    )
+                own_section = _section_of_link(href) if section == OTHERS else section
+                if own_section is None:
+                    raise AccountsFormatError(
+                        FORMAT_CHANGED,
+                        f"Unsupported BoursoBank product in the other accounts: {_masked_link(href)}",
+                    )
                 accounts.append(
                     {
                         "id": account_id,
                         "name": name,
-                        "type": account_type(section, name, linked[account_id]),
+                        "type": account_type(own_section, name, href),
                         "balanceEur": balance,
-                        "section": section,
-                        "href": linked[account_id],
+                        "section": own_section,
+                        "href": href,
                     }
                 )
 
-    # Counted over the whole page rather than per section on purpose: the
-    # section patterns stop at the first closing tag, so a card gaining a nested
-    # list would truncate its section and silently drop everything after it.
-    # Comparing against every account link on the page catches that too.
-    linked_ids = set(linked)
+    # Counted over the whole page rather than per section on purpose: a card in a
+    # section with an unknown marker, or outside any, must fail the sync rather
+    # than be silently dropped.
     missing = linked_ids - accounted_ids
     if missing:
         raise AccountsFormatError(
             FORMAT_CHANGED,
-            f"{len(missing)} account card(s) on the dashboard did not parse",
+            f"{len(missing)} account card(s) on the dashboard did not parse"
+            f" ({_describe_unread(html, accounted_ids)})",
         )
 
     if not accounts:

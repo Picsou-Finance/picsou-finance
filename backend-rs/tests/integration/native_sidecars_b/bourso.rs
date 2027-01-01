@@ -884,6 +884,229 @@ fn amounts_account_types_and_dashboard_parsing() {
     assert_eq!(parse_dashboard(&foreign).unwrap_err().code, INCOMPLETE);
 }
 
+fn card(link: &str, name: &str, bank: &str, attached: &str) -> String {
+    format!(
+        r#"<li><a class="c-info-box__link-wrapper" href="{link}" aria-label="Détails du compte {name} - Solde : 10,00 €">
+          <span class="c-info-box__account-label" data-brs-list-item-label>{name}</span>
+          <span class="c-info-box__account-sub-label" data-brs-list-item-label>{bank}</span>{attached}
+        </a></li>"#
+    )
+}
+
+/// The "other accounts" list (#346): every product in one list, after a card that holds bank cards,
+/// under a tag whose quoted value holds a `>`.
+fn other_accounts() -> String {
+    let attached = "<ul><li><div>Carte</div></li><li><div>Carte virtuelle</div></li></ul>";
+    let cards: String = [
+        ("/compte/cav", "1", "Compte", "BoursoBank", attached),
+        (
+            "/compte/epargne/livret-a",
+            "2",
+            "Livret A",
+            "BoursoBank",
+            "",
+        ),
+        ("/compte/pea", "3", "PEA", "BoursoBank", ""),
+        ("/compte/ord", "4", "Titres", "BoursoBank", ""),
+        ("/compte/assurance-vie", "5", "Contrat un", "BoursoBank", ""),
+        ("/compte/per", "6", "Contrat deux", "BoursoBank", ""),
+        ("/budget/compte", "7", "Compte externe", "CIC", ""),
+    ]
+    .iter()
+    .map(|(path, digit, name, bank, attached)| {
+        card(
+            &format!("{path}/{}/", digit.repeat(32)),
+            name,
+            bank,
+            attached,
+        )
+    })
+    .collect();
+    format!(
+        r#"<div><ul aria-label="Solde > 0" data-summary-others class="c-info-box">{cards}</ul></div>"#
+    )
+}
+
+#[test]
+fn the_other_accounts_are_read_by_the_product_their_link_names() {
+    let (accounts, third_party) = parse_dashboard(&other_accounts()).unwrap();
+
+    assert_eq!(third_party, 1);
+    assert_eq!(
+        accounts
+            .iter()
+            .map(|a| (a.kind, a.section))
+            .collect::<Vec<_>>(),
+        [
+            (AccountKind::Checking, "banking"),
+            (AccountKind::LivretA, "savings"),
+            (AccountKind::Pea, "trading"),
+            (AccountKind::CompteTitres, "trading"),
+            (AccountKind::AssuranceVie, "trading"),
+            (AccountKind::Per, "trading"),
+        ]
+    );
+}
+
+#[test]
+fn the_other_accounts_are_classified_by_their_own_card() {
+    let elsewhere = format!(r#"<a href="/compte/{}/">Voir</a>"#, "1".repeat(32));
+
+    let (accounts, _) =
+        parse_dashboard(&format!("{elsewhere}{}{elsewhere}", other_accounts())).unwrap();
+
+    assert_eq!(accounts[0].section, "banking");
+    assert_eq!(accounts[0].href, format!("/compte/cav/{}/", "1".repeat(32)));
+}
+
+#[test]
+fn a_card_never_takes_the_balance_of_the_next_one() {
+    let account = |digit: &str| {
+        card(
+            &format!("/compte/cav/{}/", digit.repeat(32)),
+            "Compte",
+            "BoursoBank",
+            "",
+        )
+    };
+    let no_balance = account("1").replace("Solde : 10,00 €", "");
+    // The second account is listed twice, so it alone would not fail the sync.
+    let html = format!(
+        "<ul data-summary-bank>{no_balance}{}</ul><ul data-summary-others>{}</ul>",
+        account("2"),
+        account("2")
+    );
+
+    let error = parse_dashboard(&html).unwrap_err();
+
+    assert!(error.message.starts_with("1 account card(s)"), "{error}");
+}
+
+#[test]
+fn only_a_marker_that_is_an_attribute_starts_a_section() {
+    let cards = card(
+        &format!("/compte/cav/{}/", "1".repeat(32)),
+        "Un",
+        "BoursoBank",
+        "",
+    );
+    for html in [
+        format!("<UL DATA-X='1' data-summary-bank>{cards}</ul>"),
+        // Another marker on an inner tag does not end the list.
+        format!("<ul data-summary-bank><li data-summary-title>Comptes</li>{cards}</ul>"),
+        format!(r#"<ul data-summary-bank><li title=" data-summary-loan">Comptes</li>{cards}</ul>"#),
+    ] {
+        assert_eq!(parse_dashboard(&html).unwrap().0.len(), 1, "{html}");
+    }
+}
+
+#[test]
+fn a_list_whose_end_is_unknown_fails_the_sync() {
+    let cards = card(
+        &format!("/compte/cav/{}/", "1".repeat(32)),
+        "Un",
+        "BoursoBank",
+        "",
+    );
+    for html in [
+        format!("<ul data-summary-bank>{cards}"),
+        // What follows an unclosed inner list could belong to someone else.
+        format!("<ul data-summary-bank><li><ul></li>{cards}</ul>"),
+        format!("<ul data-summary-bank><li><ul data-summary-foobar>{cards}</ul></li></ul>"),
+    ] {
+        let error = parse_dashboard(&format!("{DASHBOARD_HTML}{html}")).unwrap_err();
+        assert!(error.message.starts_with("1 account card(s)"), "{error}");
+    }
+}
+
+#[test]
+fn an_unknown_product_in_the_other_accounts_fails_the_sync_and_names_its_link_only() {
+    let error =
+        parse_dashboard(&other_accounts().replace("/compte/cav/", "/compte/inconnu/")).unwrap_err();
+
+    assert_eq!(error.code, FORMAT_CHANGED);
+    assert!(error.message.ends_with(": /compte/inconnu/*/"), "{error}");
+}
+
+#[test]
+fn an_account_listed_in_its_own_section_too_keeps_it() {
+    let children = other_accounts().replace("data-summary-others", "data-summary-child");
+
+    // Listed first under `others`: the children's section still decides.
+    let (accounts, _) =
+        parse_dashboard(&format!("{}{children}{DASHBOARD_HTML}", other_accounts())).unwrap();
+
+    assert_eq!(accounts.len(), 3);
+}
+
+#[test]
+fn every_section_is_read_to_its_own_closing_tag() {
+    let attached = "<ul><li><div>Carte</div></li></ul>";
+    for (marker, product, kind) in [
+        ("data-summary-bank", "cav", AccountKind::Checking),
+        (
+            "data-summary-savings",
+            "epargne/livret",
+            AccountKind::Savings,
+        ),
+        ("data-summary-trading", "ord", AccountKind::CompteTitres),
+    ] {
+        let html = format!(
+            "<div><ul {marker}>{}{}</ul></div>",
+            card(
+                &format!("/compte/{product}/{}/", "1".repeat(32)),
+                "Un",
+                "BoursoBank",
+                attached
+            ),
+            card(
+                &format!("/compte/{product}/{}/", "2".repeat(32)),
+                "Deux",
+                "BoursoBank",
+                ""
+            ),
+        );
+        let (accounts, _) = parse_dashboard(&html).unwrap();
+        assert_eq!(
+            accounts.iter().map(|a| a.kind).collect::<Vec<_>>(),
+            [kind, kind],
+            "{marker}"
+        );
+    }
+}
+
+#[test]
+fn an_unread_card_is_reported_by_its_place_and_never_by_its_account() {
+    let id = "c0".repeat(16);
+    let outside = card(&format!("/compte/cav/{id}/"), "Exemple", "BoursoBank", "");
+    for (html, place) in [
+        (
+            format!("<ul data-summary-foobar>{outside}</ul>"),
+            "last marker foobar, link /compte/cav/*/",
+        ),
+        (
+            outside.replace("/compte/cav/", "/compte/cav/exemple/123/"),
+            "last marker loan, link /compte/cav/*/*/*/",
+        ),
+        (
+            outside.replace("/cav/", "/0123456789/"),
+            "last marker loan, link /compte/*/*/",
+        ),
+        (
+            outside.replace("/cav/", &format!("/{}/", "a".repeat(20))),
+            "last marker loan, link /compte/*/*/",
+        ),
+        (outside, "last marker loan, link /compte/cav/*/"),
+    ] {
+        let error = parse_dashboard(&format!("{DASHBOARD_HTML}{html}")).unwrap_err();
+        assert_eq!(error.code, FORMAT_CHANGED);
+        assert_eq!(
+            error.message,
+            format!("1 account card(s) on the dashboard did not parse ({place})")
+        );
+    }
+}
+
 // ─── Trading Summary & Single Fund Tests ────────────────────────────────────
 
 #[test]
