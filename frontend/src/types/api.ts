@@ -1616,6 +1616,22 @@ export type NatixisAuthInitResponse = SidecarAuthInitResponse<'SMS' | 'VOICE' | 
 /** La Première Brique: one sign-in call, no second factor; the answer is the session status. */
 export type PremiereBriqueSessionStatus = SidecarSessionStatusOf<PremiereBriqueErrorCode>
 
+/** The sign-in window of Picsou Desktop; the only place it exists. */
+export interface PremiereBriqueWebviewStartResponse {
+  processId: string
+  status: 'WAITING_LOGIN'
+}
+
+export interface PremiereBriqueWebviewStatusResponse {
+  status: 'WAITING_LOGIN' | 'SYNCING' | 'CANCELLED' | 'FAILED'
+  errorCode?: PremiereBriqueErrorCode
+  session?: PremiereBriqueSessionStatus
+}
+
+export interface PremiereBriqueWebviewCancelResponse {
+  cancelled: boolean
+}
+
 export type PremiereBriqueErrorCode =
   | 'INVALID_CREDENTIALS'
   | 'SESSION_EXPIRED'
