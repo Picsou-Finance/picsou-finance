@@ -1,6 +1,6 @@
 # Groupama Épargne Salariale PEE sync
 
-> Last updated: 2026-12-25
+> Last updated: 2027-01-01
 
 **Unverified connector.** The sign-in and import tests use a simulated portal.
 A saver still needs to confirm the flow on a real Groupama account.
@@ -29,12 +29,20 @@ Two browser slots hold logins. A separate slot serves portfolio reads
 so abandoned challenges cannot block scheduled imports. Use one process and
 one replica because the pending browsers live in memory.
 
+Restarting the browser or the backend invalidates pending SMS codes. Start a
+new sign-in. If only the backend restarts, it loses the identifiers needed
+to close those browsers. If both slots are occupied, try again when the old
+attempts expire, at most ten minutes after they started. Kubernetes replaces
+the browser pod before starting its successor to keep each attempt on one process.
+
 Picsou encrypts the statement cookies and customer reference in `sidecar_session`.
 It never saves the password or the confirmation code. Signing in queues the
 first import. Manual and [scheduled syncs](scheduler-catch-up.md) each use the
 stored session once. When the portal ends it, the member signs in again.
 Disconnecting invalidates pending challenges and removes the session. Previously
-imported accounts remain visible. Deleting the current login's last account
+imported accounts remain visible. You can reconnect from Sync all even if
+you renamed the provider. A manual account with the same label does not
+offer a Groupama connection. Deleting the current login's last account
 disconnects it, even when accounts from earlier logins remain. Deleting a
 login's last account cancels only that login's pending SMS. A challenge for
 another customer number can still finish, even if its code is already being checked.
@@ -46,7 +54,8 @@ of a different customer cannot keep a connection active.
 
 The parser reads the plan total separately from its nested fund table.
 Every supported plan must reconcile within EUR 0.05. An explicitly empty plan
-can have a zero balance. An empty response, duplicate identifiers, ambiguous
+can have a zero balance. An empty response, duplicate fund identifiers within
+a plan (even on zero-value rows), duplicate plans, ambiguous
 amounts or mismatched totals fail the import. The shared `SavingsImport` checks
 the whole response before writing accounts, holdings and daily snapshots in one
 transaction. An omitted plan keeps its last known balance.
@@ -80,7 +89,8 @@ and its history, even after a password change. A different number can have a
 plan with the same name. The two histories and deletion choices stay separate.
 
 If you have earlier plans with no known owner, choose **This number** or
-**Other number** for each plan at sign-in. Include deleted plans so their
+**Other number** for each plan at sign-in. The same choices appear if you
+sign in again without disconnecting first. Include deleted plans so their
 exclusions follow the right customer. Linking keeps the existing account id
 and history. Other plans remain separate. If the statement lacks a confirmed
 plan or the target already exists, the import stops without changing history.
@@ -101,7 +111,7 @@ the app. A separate bridge provides outbound access to the portal. Keep port
 For a local build, use the shared Chromium image and set `GROUPAMA_ES_AUTH_URL`
 to the sidecar's loopback address (the dev default is `http://127.0.0.1:8023`).
 The [API contract](../../backend-rs/docs/API.md) lists the five member routes.
-Migrations V185 (PostgreSQL) and V32 (SQLite) allow Groupama sessions and
+Migrations V186 (PostgreSQL) and V33 (SQLite) allow Groupama sessions and
 their error codes while disallowing stored credentials.
 
 In Kubernetes the optional browser requires HTTPS. Follow the
@@ -112,9 +122,11 @@ service `groupama-es-auth`. For a private issuer, set `GROUPAMA_ES_CA_CERT` to
 the PEM trust roots. This disables HTTP and limits trust to those roots for
 Groupama browser requests, including health checks.
 
-Earlier development builds used V172/V19, V179/V26, V180/V27, V181/V28, V182/V29 or V184/V31.
+Earlier development builds used V172/V19, V179/V26, V180/V27, V181/V28,
+V182/V29, V184/V31 or V185/V32.
 The main branch now uses those versions for BRICKS, recurring series edits,
-opening balances, source balances, cash history and Société Générale sessions. If you applied a Groupama draft pair,
+opening balances, source balances, cash history, Société Générale sessions
+and recurring due date margins. If you applied a Groupama draft pair,
 keep the original database and its encryption key. Reconcile the migration
 conflict on a restored copy before upgrading. The normal migration checks
 reject a conflicting history. Never reset a database holding real accounts

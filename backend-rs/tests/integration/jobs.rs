@@ -123,14 +123,15 @@ async fn savings_config_goal_history_and_dashboard_goals_work_end_to_end() {
     assert!(!arr.is_empty(), "expected history points: {points}");
     assert_eq!(arr[0]["date"], "2026-01-01");
 
-    // T2 GET /api/dashboard -> T4 wealth::goals::dashboard_summaries seam (excludes RECURRING_INVESTMENT).
+    // T2 GET /api/dashboard -> T4 wealth::goals::dashboard_summaries seam (both goal types).
     let dash = admin.get("/api/dashboard").send().await;
     assert_eq!(dash.status, 200, "{}", dash.text());
     let dash_body = dash.json();
     let goal_summaries = dash_body["goalSummaries"].as_array().unwrap();
-    assert_eq!(goal_summaries.len(), 1, "dashboard goals: {dash_body}");
+    assert_eq!(goal_summaries.len(), 2, "dashboard goals: {dash_body}");
     assert_eq!(goal_summaries[0]["id"], goal_id);
     assert_eq!(goal_summaries[0]["name"], "Apport");
+    assert_eq!(goal_summaries[1]["name"], "DCA");
     assert!(member > 0);
 }
 

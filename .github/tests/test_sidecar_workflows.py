@@ -1169,7 +1169,7 @@ class CiJobSelectionTest(unittest.TestCase):
             "backend-rs/src/sidecars.tsv": {
                 "backend-rs", "desktop", "helm-chart", "workflow-inventory",
             },
-            "charts/picsou/values.yaml": {"helm-chart"},
+            "charts/picsou/values.yaml": {"docker-compose", "helm-chart"},
             "desktop/src-tauri/src/supervisor.rs": {"desktop", "desktop-windows", "desktop-macos"},
             "desktop/src-tauri/Cargo.lock": {
                 "desktop", "desktop-windows", "desktop-macos", "workflow-inventory",
@@ -1598,7 +1598,7 @@ class JobTimeoutTest(unittest.TestCase):
     FILE_CAP = {"ci.yml": 20, "codeql.yml": 60, "docker.yml": 30, "desktop-release.yml": 40, "stale.yml": 10,
                 "pr-rules.yml": 5, "issue-labels.yml": 5,
                  "pr-triage.yml": 5, "prepare-release.yml": 5, "dependabot-merge.yml": 5,
-                 "nightly.yml": 10}
+                 "nightly.yml": 10, "old-address.yml": 20}
     JOB_CAP = {
         ("ci.yml", "e2e"): 30,  # bimodal: most runs take 2 min, the slow tail 9-15 min
         # The Rust jobs with no dependency cache; a backend-rs leg then takes 10 min, under the file's cap.
@@ -1778,7 +1778,7 @@ class SharedSidecarBaseTest(unittest.TestCase):
                         {compose[s]["profiles"][0] for s in users} | {"all-connectors"},
                     )
                     self.assertEqual(base["scale"], 0)
-                    self.assertEqual(base["image"], f"ghcr.io/cloeille/picsou-finance/sidecar-{target}:${{PICSOU_TAG:-latest}}")
+                    self.assertEqual(base["image"], f"ghcr.io/picsou-finance/picsou-finance/sidecar-{target}:${{PICSOU_TAG:-latest}}")
             for service in _shared_base_services():
                 target = _sidecar_base(service)
                 with self.subTest(compose_file=path.relative_to(ROOT), service=service):
@@ -1936,6 +1936,8 @@ def _eval_gha_expr(expr, ctx):
                 return json.loads(args[0])
             if ident == "contains":
                 return args[1] in args[0]
+            if ident == "startsWith":
+                return args[0].startswith(args[1])
             raise AssertionError(f"unsupported function {ident!r} in {expr!r}")
         return lookup(ident)
 

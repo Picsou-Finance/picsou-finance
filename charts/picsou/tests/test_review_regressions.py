@@ -64,6 +64,18 @@ class ReviewRegressionsTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("sidecars.groupama-es-auth.tlsSecret", result.stderr)
 
+    def test_groupama_replaces_the_only_browser_before_accepting_new_codes(self):
+        resources = self.resources(
+            "--set", "sidecars.groupama-es-auth.enabled=true",
+            "--set", "sidecars.groupama-es-auth.tlsSecret=groupama-tls",
+        )
+        deployments = {r["metadata"]["name"]: r["spec"] for r in resources if r["kind"] == "Deployment"}
+        groupama = deployments["picsou-groupama-es-auth"]
+        self.assertEqual(groupama["replicas"], 1)
+        self.assertEqual(groupama.get("strategy"), {"type": "Recreate"})
+        self.assertNotIn("strategy", deployments["picsou-tr-auth"])
+        self.assertEqual(deployments["picsou-revolut-auth"]["strategy"], {"type": "Recreate"})
+
     def test_groupama_tls_credentials_are_scoped_to_their_consumers(self):
         resources = self.resources(
             "--set", "sidecars.groupama-es-auth.enabled=true",

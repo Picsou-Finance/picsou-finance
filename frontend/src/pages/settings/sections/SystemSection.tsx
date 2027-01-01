@@ -10,9 +10,10 @@ import { List, ListItem } from '@astryxdesign/core/List'
 import { Switch } from '@astryxdesign/core/Switch'
 import { ArrowSquareOut, ArrowsClockwise, CaretRight, UsersThree } from '@phosphor-icons/react'
 import { CardHeader } from '@/components/shared/CardHeader'
-import { useInstanceStatus } from '@/features/admin/hooks'
+import { useAdminSettings, useInstanceStatus } from '@/features/admin/hooks'
 import { APP_VERSION } from '@/lib/app-version'
 import { PICSOU_GITHUB_URL } from '@/lib/whats-new-latest'
+import { TelemetrySection } from '@/pages/admin/sections/TelemetrySection'
 import { selectQuietDemo, useAppStore } from '@/stores/app-store'
 import { useAuthStore } from '@/stores/auth-store'
 import { useDesktopUpdateBridge, useDesktopUpdateStore } from '@/stores/desktop-update-store'
@@ -23,10 +24,12 @@ const GITHUB_REPOSITORY = PICSOU_GITHUB_URL.replace('https://github.com/', '')
 
 /**
  * The household and the instance: who shares this Picsou, the accounts deleted and still
- * restorable, what can be exported, and the version under way with its updates.
+ * restorable, what can be exported, the anonymous reports, and the version under way with its
+ * updates.
  */
 export function SystemSection() {
   const { t } = useTranslation()
+  const isAdmin = useAuthStore((s) => s.user?.role === 'ADMIN')
 
   return (
     <div className="flex flex-col gap-6">
@@ -51,9 +54,17 @@ export function SystemSection() {
 
       <DataExportCard />
 
+      {isAdmin && <ReportsCard />}
+
       <AboutCard />
     </div>
   )
+}
+
+/** Nothing while the installation has nowhere to send reports, or before the server says. */
+function ReportsCard() {
+  const { data } = useAdminSettings()
+  return data?.telemetry.available ? <TelemetrySection settings={data.telemetry} /> : null
 }
 
 function AboutCard() {

@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@astryxdesign/core/Button'
 import { Card } from '@astryxdesign/core/Card'
@@ -10,13 +11,17 @@ import { Skeleton } from '@astryxdesign/core/Skeleton'
 import { Text } from '@astryxdesign/core/Text'
 import { ShareNetwork } from '@phosphor-icons/react'
 import { useMoney } from '@/hooks/use-money'
+import { AccountMark } from '@/components/shared/AccountMark'
 import { CardHeader } from '@/components/shared/CardHeader'
 import { PageHeader } from '@/components/shared/PageHeader'
 import { ErrorState } from '@/components/shared/ErrorState'
+import { FactRow, FactTable } from '@/components/shared/FactTable'
 import { useFamilyDashboard } from '@/features/family/hooks'
 import type { SharedAccountInfo, SharedGoalInfo } from '@/features/family/api'
+import type { AccountType } from '@/types/api'
 import { accountTypeLabelKey } from '@/lib/constants'
-import { formatPercent } from '@/lib/utils'
+import { formatLocalDate, formatPercent, toLocalIsoDate } from '@/lib/utils'
+import { planStatus } from '@/pages/goals/plan-math'
 
 /**
  * What the members of the household share with each other: the sum of the shared accounts, the
@@ -108,6 +113,7 @@ function SharedAccountsCard({ accounts }: { accounts: SharedAccountInfo[] }) {
           {accounts.map((account) => (
             <ListItem
               key={account.id}
+              startContent={<AccountMark account={{ ...account, type: account.type as AccountType }} />}
               label={<Text weight="medium" className="break-words">{account.name}</Text>}
               description={`${t(accountTypeLabelKey(account.type))} · ${account.ownerName}`}
               endContent={
@@ -133,6 +139,7 @@ function SharedAccountsCard({ accounts }: { accounts: SharedAccountInfo[] }) {
 
 function SharedGoalsSection({ goals }: { goals: SharedGoalInfo[] }) {
   const { t } = useTranslation()
+  const [today] = useState(() => toLocalIsoDate())
   if (goals.length === 0) {
     return (
       <Card padding={5}>
@@ -145,7 +152,11 @@ function SharedGoalsSection({ goals }: { goals: SharedGoalInfo[] }) {
     <section className="flex flex-col gap-3" aria-labelledby="family-goals">
       <Heading level={2} id="family-goals">{t('family.dashboard.sharedGoals')}</Heading>
       <div className="grid gap-4 md:grid-cols-2">
-        {goals.map((goal) => <SharedGoalCard key={goal.id} goal={goal} />)}
+        {goals.map((goal) =>
+          goal.targetAmount == null
+            ? <SharedPlanCard key={goal.id} goal={goal} today={today} />
+            : <SharedGoalCard key={goal.id} goal={goal} target={goal.targetAmount} />,
+        )}
       </div>
     </section>
   )
@@ -156,12 +167,12 @@ function SharedGoalsSection({ goals }: { goals: SharedGoalInfo[] }) {
  * Who put in how much follows only when it tells something the amount does not: several members,
  * or one who is not the owner.
  */
-function SharedGoalCard({ goal }: { goal: SharedGoalInfo }) {
+function SharedGoalCard({ goal, target }: { goal: SharedGoalInfo; target: number }) {
   const { t } = useTranslation()
   const money = useMoney()
   // Whole euros, as on the Goals page: cents say nothing about how far a goal is.
   const whole = (value: number) => money.amount(value, undefined, { maximumFractionDigits: 0 })
-  const percent = goal.targetAmount > 0 ? (goal.currentTotal / goal.targetAmount) * 100 : 0
+  const percent = target > 0 ? (goal.currentTotal / target) * 100 : 0
   const showsContributions =
     goal.contributions.length > 1 ||
     (goal.contributions.length === 1 && goal.contributions[0].memberName !== goal.ownerName)
@@ -177,7 +188,7 @@ function SharedGoalCard({ goal }: { goal: SharedGoalInfo }) {
             <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
               <Text type="display-3" weight="semibold" hasTabularNumbers>{whole(goal.currentTotal)}</Text>
               <Text color="secondary" hasTabularNumbers>
-                {t('family.dashboard.goalOf', { target: whole(goal.targetAmount) })}
+                {t('family.dashboard.goalOf', { target: whole(target) })}
               </Text>
             </span>
             {/* A share, so it survives privacy mode when the amounts beside it do not. */}
@@ -192,18 +203,46 @@ function SharedGoalCard({ goal }: { goal: SharedGoalInfo }) {
           </div>
         </div>
         {showsContributions && (
-          <div className="flex flex-col gap-1.5 border-t border-border pt-3">
-            <Text type="label" color="secondary">{t('family.dashboard.contributions')}</Text>
-            <dl className="flex flex-col gap-1">
-              {goal.contributions.map((c) => (
-                <div key={c.memberName} className="flex items-baseline justify-between gap-3">
-                  <dt className="min-w-0 break-words"><Text>{c.memberName}</Text></dt>
-                  <dd><Text weight="medium" hasTabularNumbers className="whitespace-nowrap">{whole(c.amount)}</Text></dd>
-                </div>
-              ))}
-            </dl>
+          <div className="flex flex-col gap-3 border-t border-border pt-4">
+            <Text weight="medium">{t('family.dashboard.contributions')}</Text>
+            <FactTable label={t('family.dashboard.contributions')}>
+              {goal.contributions.map((c) => <FactRow key={c.memberName} label={c.memberName} value={whole(c.amount)} />)}
+            </FactTable>
           </div>
         )}
+      </div>
+    </Card>
+  )
+}
+
+/**
+ * A shared scheduled investment: what goes in each month. It has no target, so no bar and no share;
+ * one that is not running says since or from when.
+ */
+function SharedPlanCard({ goal, today }: { goal: SharedGoalInfo; today: string }) {
+  const { t } = useTranslation()
+  const money = useMoney()
+  const status = planStatus(goal, today)
+  const when =
+    status === 'ended' && goal.endDate
+      ? t('goals.endedOn', { date: formatLocalDate(goal.endDate) })
+      : status === 'upcoming' && goal.startDate
+        ? t('goals.startsOn', { date: formatLocalDate(goal.startDate) })
+        : null
+  return (
+    <Card padding={5} height="100%">
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-0.5">
+          <Heading level={3} className="break-words">{goal.name}</Heading>
+          <Text type="supporting" color="secondary">{t('family.dashboard.planOwner', { name: goal.ownerName })}</Text>
+        </div>
+        <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+          <Text type="display-3" weight="semibold" hasTabularNumbers>
+            {money.amount(goal.monthlyAmount ?? 0, undefined, { maximumFractionDigits: 0 })}
+          </Text>
+          <Text color="secondary">{t('goals.card.perMonth')}</Text>
+        </span>
+        {when && <Text type="supporting" color="secondary">{when}</Text>}
       </div>
     </Card>
   )

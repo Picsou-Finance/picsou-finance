@@ -693,6 +693,41 @@ async fn deleting_an_old_plan_during_the_next_logins_first_import_keeps_the_new_
 }
 
 #[tokio::test]
+async fn a_disconnected_plan_keeps_its_source_after_a_provider_rename() {
+    let server = MockServer::start().await;
+    let app = app_with_sidecar(URL, &server).await;
+    let (client, _) = admin(&app).await;
+    direct_login(&app, &client, &server, "saver", "30").await;
+    let (id, external, _) = account_rows(&app).await.remove(0);
+    let provider = crate::connectors::support::edit_account(
+        &app,
+        &client,
+        &external,
+        "EMPLOYEE_SAVINGS",
+        Some("Renamed"),
+    )
+    .await;
+    assert_eq!(provider, "Renamed");
+    assert_eq!(
+        client
+            .delete("/api/groupama-es/session")
+            .send()
+            .await
+            .status,
+        204
+    );
+    let accounts = client.get("/api/accounts").send().await.json();
+    let plan = accounts
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["id"] == id)
+        .unwrap();
+    assert_eq!(plan["isSyncedGroupama"], true);
+    assert!(plan.get("externalAccountId").is_none());
+}
+
+#[tokio::test]
 async fn only_an_explicit_member_choice_can_link_an_older_plan_through_sms() {
     let server = MockServer::start().await;
     let app = app_with_sidecar(URL, &server).await;
@@ -825,10 +860,8 @@ async fn a_deleted_legacy_plan_can_only_exclude_its_confirmed_owner() {
         .await
         .unwrap();
     delete_with_impact(&client, old, true).await;
-    assert_eq!(
-        client.get(STATUS).send().await.json()["legacyAccounts"][0]["deleted"],
-        true
-    );
+    let disconnected = client.get(STATUS).send().await.json();
+    assert_eq!(disconnected["legacyAccounts"][0]["deleted"], true);
     answer(
         &server,
         "/initiate",
@@ -839,10 +872,15 @@ async fn a_deleted_legacy_plan_can_only_exclude_its_confirmed_owner() {
         let request = json!({"login":login,"password":"example","legacyAccounts":[{"id":old,"sameLogin":same}]});
         assert_eq!(client.post(INIT).json(&request).send().await.status, 200);
         settle(&app).await;
-        assert_eq!(
-            client.get(STATUS).send().await.json()["syncStatus"],
-            "SUCCESS"
-        );
+        let status = client.get(STATUS).send().await.json();
+        assert_eq!(status["syncStatus"], "SUCCESS");
+        assert_eq!(status["isActive"], true);
+        // Signing in again without disconnecting must offer every outstanding choice.
+        if same {
+            assert!(status.get("legacyAccounts").is_none());
+        } else {
+            assert_eq!(status["legacyAccounts"], disconnected["legacyAccounts"]);
+        }
         let active = account_rows(&app).await;
         assert_eq!(active.len(), 1);
         assert_ne!(active[0].0, old);

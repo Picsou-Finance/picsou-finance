@@ -104,28 +104,30 @@ async def read_plans(page) -> list[dict]:
             raise HTTPException(502, "UPSTREAM_FORMAT_CHANGED")
         seen.add(external_id)
         balance = _money(plan["balance"])
-        positions = {}
+        positions = []
+        seen_funds = set()
         for row in plan["rows"]:
             value = _money(row["value"])
             gain = _money(row["gain"], gain=True)
             code = _digest(row["id"] or row["name"])
-            if not row["name"] or code in positions:
+            if not row["name"] or code in seen_funds:
                 raise HTTPException(502, "UPSTREAM_FORMAT_CHANGED")
+            seen_funds.add(code)
             if value:
                 # The overview gives only the fund total. With no unit count,
                 # leave the price and the derived unit cost unset. The ledger
                 # keeps zero-quantity positions with a provider valuation.
-                positions[code] = {
+                positions.append({
                     "fundCode": code, "label": row["name"][:200], "quantity": "0",
                     "unitValue": None, "valueEur": str(value),
                     "pnlEur": str(gain) if gain is not None else None,
-                }
-        total = sum(Decimal(p["valueEur"]) for p in positions.values())
+                })
+        total = sum(Decimal(p["valueEur"]) for p in positions)
         if bool(total) != bool(balance) or abs(total - balance) > Decimal("0.05"):
             raise HTTPException(502, "PORTFOLIO_INCOMPLETE")
         plans.append({
             "externalId": external_id, "name": plan["name"][:200], "planKind": "PEE",
-            "balanceEur": str(balance), "snapshotComplete": True, "positions": list(positions.values()),
+            "balanceEur": str(balance), "snapshotComplete": True, "positions": positions,
         })
     if not plans:
         raise HTTPException(502, "UPSTREAM_FORMAT_CHANGED")

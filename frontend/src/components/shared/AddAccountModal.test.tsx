@@ -97,6 +97,7 @@ vi.mock('@/features/accounts/hooks', () => ({
   useUpdateDebtMetadata: () => ({ mutateAsync: updateDebtMetadata, isPending: false }),
   useAllAccounts: () => ({ data: accounts.current, refetch: refetchAccounts }),
   useToggleAccountVisibility: () => ({ mutate: toggleVisibility, isPending: false }),
+  useInstitutionLogoUrl: () => () => null,
 }))
 
 vi.mock('@/features/sync/hooks', () => ({
@@ -134,6 +135,12 @@ vi.mock('@/components/sync/BourseDirectPanel', () => ({
 vi.mock('@/components/sync/AmundiPanel', () => ({
   AmundiPanel: ({ onConnected }: { onConnected?: () => void }) => (
     <button onClick={() => connect('amundi', onConnected)}>amundi-wizard</button>
+  ),
+}))
+
+vi.mock('@/components/sync/GroupamaEsPanel', () => ({
+  GroupamaEsPanel: ({ onConnected }: { onConnected?: () => void }) => (
+    <button onClick={() => connect('groupama-es', onConnected)}>groupama-es-wizard</button>
   ),
 }))
 
@@ -560,6 +567,7 @@ describe('AddAccountModal Finary wizard', () => {
 describe.each([
   ['sync.bourseDirect.title', 'bourse-direct'],
   ['sync.amundi.title', 'amundi'],
+  ['sync.groupamaEs.title', 'groupama-es'],
   ['sync.ibkr.title', 'ibkr'],
   ['sync.caisseEpargne.title', 'caisse-epargne'],
   ['sync.banquePopulaire.title', 'banque-populaire'],

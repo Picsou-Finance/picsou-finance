@@ -85,6 +85,18 @@ describe('EnableBankingSection', () => {
     expect(screen.queryByText(eb.incomplete)).not.toBeInTheDocument()
   })
 
+  it('spells out the Enable Banking form until an application is known, then folds it', () => {
+    const guide = en.setup.enablebanking.redirect
+    const { unmount } = renderSection(EMPTY)
+    expect(screen.getByRole('button', { name: guide.checklistTitle })).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByText(guide.redirectUrls)).toBeVisible()
+    expect(screen.getByText(guide.activationBody)).toBeVisible()
+    unmount()
+
+    renderSection(INITIAL)
+    expect(screen.getByRole('button', { name: guide.checklistTitle })).toHaveAttribute('aria-expanded', 'false')
+  })
+
   it('keeps unsaved edits when the settings refetch while the form is dirty', () => {
     const { rerenderSettings } = renderSection(INITIAL)
     fireEvent.change(appId(), { target: { value: 'app-draft' } })

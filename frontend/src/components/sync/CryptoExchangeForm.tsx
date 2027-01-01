@@ -20,6 +20,8 @@ interface CryptoExchangeFormProps {
   onCancel?: () => void
   /** `page`: Connect and Cancel side by side, in the Sync tab's card. `modal`: Connect alone, across the add-account window. */
   variant: 'page' | 'modal'
+  /** A new key for this exchange alone, which replaces the one it had: no other can be picked. */
+  exchange?: ExchangeType
 }
 
 // Astryx's field names no native constraint but hands its other props to the <input>: the
@@ -33,10 +35,10 @@ function required(maxLength: number): Record<string, unknown> {
 /** An API credential: never offered for saving, never corrected, kept as typed. */
 const CREDENTIAL_TRAITS = { autoComplete: 'off', autoCapitalize: 'none', hasSpellCheck: false } as const
 
-export function CryptoExchangeForm({ onSuccess, onCancel, variant }: CryptoExchangeFormProps) {
+export function CryptoExchangeForm({ onSuccess, onCancel, variant, exchange }: CryptoExchangeFormProps) {
   const { t } = useTranslation()
   const modal = variant === 'modal'
-  const [exchangeType, setExchangeType] = useState<ExchangeType>('BINANCE')
+  const [exchangeType, setExchangeType] = useState<ExchangeType>(exchange ?? 'BINANCE')
   const [apiKey, setApiKey] = useState('')
   const [apiSecret, setApiSecret] = useState('')
   const [apiPassphrase, setApiPassphrase] = useState('')
@@ -114,7 +116,8 @@ export function CryptoExchangeForm({ onSuccess, onCancel, variant }: CryptoExcha
       variant="primary"
       isLoading={addMutation.isPending}
       onClick={() => setRegionAttempted(true)}
-      width={modal ? '100%' : undefined}
+      // As in every connector's sign-in, when the dialog opens this one in their place.
+      width={modal && !exchange ? '100%' : undefined}
     />
   )
 
@@ -124,15 +127,17 @@ export function CryptoExchangeForm({ onSuccess, onCancel, variant }: CryptoExcha
 
       {/* A list rather than segments: four names do not fit side by side on a phone, and the
           list takes the next exchange without a redesign. */}
-      <Selector
-        id="exchange-type"
-        label={t('sync.exchanges.type')}
-        options={SUPPORTED_EXCHANGES.map(({ type }) => ({ value: type, label: EXCHANGE_NAMES[type] }))}
-        value={exchangeType}
-        onChange={(value) => selectExchange(value as ExchangeType)}
-        presentation="adaptive"
-        width="100%"
-      />
+      {!exchange && (
+        <Selector
+          id="exchange-type"
+          label={t('sync.exchanges.type')}
+          options={SUPPORTED_EXCHANGES.map(({ type }) => ({ value: type, label: EXCHANGE_NAMES[type] }))}
+          value={exchangeType}
+          onChange={(value) => selectExchange(value as ExchangeType)}
+          presentation="adaptive"
+          width="100%"
+        />
+      )}
 
       {requiresRegion && (
         <Selector

@@ -106,6 +106,41 @@ it('identifies an unreachable Picsou server during Groupama login', async () => 
   expect(alert).not.toHaveTextContent('sync.groupamaEs.errors.serverError')
 })
 
+it('forgets a cancelled sign-in and lets the member link earlier plans over an active session', async () => {
+  get.mockResolvedValue({ data: {
+    isActive: true, syncStatus: 'FAILED', lastSyncError: 'UPSTREAM_UNAVAILABLE',
+    legacyAccounts: [{ id: 1, name: 'Plan A', deleted: false }],
+  } })
+  post.mockResolvedValueOnce({ data: { mfaRequired: true, mfaType: 'SMS', processId: 'attempt' } })
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <GroupamaEsPanel />
+    </QueryClientProvider>,
+  )
+  const reconnect = () => screen.findByRole('button', { name: 'sync.all.actions.reconnect' })
+  const login = () => screen.getByLabelText('sync.groupamaEs.login')
+  const password = () => screen.getByLabelText('sync.groupamaEs.password')
+  fireEvent.click(await reconnect())
+  fireEvent.change(login(), { target: { value: 'first' } })
+  fireEvent.change(password(), { target: { value: 'example' } })
+  fireEvent.click(screen.getByText('sync.groupamaEs.sameLogin'))
+  fireEvent.click(screen.getByRole('button', { name: 'common.cancel' }))
+  expect(post).not.toHaveBeenCalled()
+
+  fireEvent.click(await reconnect())
+  expect(login()).toHaveValue('')
+  expect(password()).toHaveValue('')
+  expect(screen.getByRole('radio', { name: 'sync.groupamaEs.sameLogin' })).not.toBeChecked()
+  fireEvent.change(login(), { target: { value: 'second' } })
+  fireEvent.change(password(), { target: { value: 'example' } })
+  fireEvent.click(screen.getByText('sync.groupamaEs.otherLogin'))
+  fireEvent.click(screen.getByText('sync.groupamaEs.connect'))
+  await waitFor(() => expect(post).toHaveBeenCalledWith('/groupama-es/auth/initiate', {
+    login: 'second', password: 'example', legacyAccounts: [{ id: 1, sameLogin: false }],
+  }))
+  expect(await screen.findByLabelText('sync.groupamaEs.otpCode')).toBeInTheDocument()
+})
+
 it('requires a decision per earlier plan, clears choices on a login change and sends them only at sign-in', async () => {
   get.mockResolvedValue({ data: {
     isActive: false, syncStatus: 'IDLE',

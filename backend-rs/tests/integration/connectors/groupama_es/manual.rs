@@ -293,6 +293,7 @@ async fn check_manual_fund_edit(request: Value, cost: &str, gain: &str) {
         .json();
     assert_eq!(account["isManual"], true);
     assert_ne!(account["holdingDeletionLocked"], true);
+    assert!(account.get("isSyncedGroupama").is_none());
     let url = format!("/api/accounts/{id}/holdings");
     let fund = &client.get(&url).send().await.json()[0];
     assert_eq!(fund["ticker"], "GES-A1B2C3D4E5F6A1B2C3D4E5F6");

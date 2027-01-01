@@ -32,3 +32,8 @@ commands.allow = ["set_desktop_nightly"]
 identifier = "allow-open-enable-banking-auth"
 description = "Allows the desktop app window to open an Enable Banking authorization window."
 commands.allow = ["open_enable_banking_auth"]
+
+[[permission]]
+identifier = "allow-set-desktop-theme"
+description = "Allows the desktop app window to give its own frame the theme chosen in Settings."
+commands.allow = ["set_desktop_theme"]

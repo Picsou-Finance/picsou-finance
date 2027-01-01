@@ -1,6 +1,6 @@
 # Feature: Kubernetes deployment (Helm chart)
 
-> Last updated: 2026-12-23
+> Last updated: 2027-01-01
 
 ## Context
 
@@ -13,7 +13,7 @@ same published images, same configuration surface, Kubernetes-native exposure an
 
 One release creates:
 
-- **app** — a `Recreate` Deployment of `ghcr.io/cloeille/picsou-finance` (one non-root Spring Boot
+- **app** — a `Recreate` Deployment of `ghcr.io/picsou-finance/picsou-finance` (one non-root Spring Boot
   process), a `/data` PVC and a `ClusterIP` Service on 8080. Rendering
   rejects more than one replica; zero is supported for maintenance. Custom pod labels
   cannot override the three selector labels on the app or migration pod.
@@ -59,6 +59,11 @@ and publishes to `oci://ghcr.io/<owner>/charts/picsou`:
   network call: the checkout token is not persisted, so `git ls-remote` could not authenticate on a
   private repository. The version must be a valid semantic version (no leading zero in a numeric
   pre-release identifier), otherwise nothing is published.
+
+Release charts are then copied to `oci://ghcr.io/cloeille/charts/picsou`, their address before the repository moved.
+The copy names the images of the new address. The `--devel` pre-releases of `main` are not copied: an install
+that follows them must take the chart from `oci://ghcr.io/picsou-finance/charts/picsou`
+([why](../decisions/2026-12-26-images-at-the-old-address.md)).
 
 The chart checkout fetches full history and tags. Main version selection uses local
 `git tag --list` without a remote lookup. The timestamp comes from the HEAD commit
@@ -135,6 +140,11 @@ the private issuer's public certificate from the existing Secret. Only the
 browser mounts its server key. The network policy allows ingress from the app
 on the named HTTPS port. See the [chart guide](../../charts/picsou/README.md#groupama-employee-savings)
 for certificate names, activation and rotation.
+
+The browser stores pending SMS challenges in memory. Its single-replica
+Deployment uses `Recreate` so confirmations and cancellations cannot reach
+two different pods during a rollout. Members with pending codes must start
+sign-in again when the new browser is ready.
 
 ## Technical choices
 

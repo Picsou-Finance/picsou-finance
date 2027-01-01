@@ -356,11 +356,9 @@ async fn status(State(state): State<AppState>, auth: Auth) -> AppResult<AxumJson
     let session = session
         .as_ref()
         .map_or_else(SessionStatusResponse::inactive, SessionStatusResponse::of);
-    let legacy_accounts = if session.is_active {
-        Vec::new()
-    } else {
-        legacy_accounts(&state, auth.member_id).await?
-    };
+    // A member can sign in again before disconnecting. Binding::for_login needs
+    // the same explicit choices for unclaimed plans in either case.
+    let legacy_accounts = legacy_accounts(&state, auth.member_id).await?;
     Ok(AxumJson(Status {
         session,
         legacy_accounts,

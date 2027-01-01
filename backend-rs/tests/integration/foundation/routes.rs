@@ -46,6 +46,9 @@ const FRAMEWORK_ROUTES: &[(&str, &str)] = &[
     ("GET", "/api/revolut/webview/status/{}"),
     ("POST", "/api/revolut/webview/cancel/{}"),
     ("GET", "/api/revolut/webview/view/{}"),
+    ("POST", "/api/premiere-brique/webview/start"),
+    ("GET", "/api/premiere-brique/webview/status/{}"),
+    ("POST", "/api/premiere-brique/webview/cancel/{}"),
     // Additive Rust endpoints (not in Java).
     ("POST", "/api/groupama-es/auth/initiate"),
     ("POST", "/api/groupama-es/auth/complete"),
@@ -87,6 +90,8 @@ const FRAMEWORK_ROUTES: &[(&str, &str)] = &[
     ("POST", "/api/sg/sync"),
     ("GET", "/api/sg/status"),
     ("DELETE", "/api/sg/session"),
+    // Taking a revoked access key off the list: the Java backend only revoked.
+    ("DELETE", "/api/access-keys/revoked/{}"),
 ];
 
 /// Spring and axum share the {name} syntax; a regex constraint ({id:\d+}) and the variable name

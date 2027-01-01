@@ -2,6 +2,7 @@
 {{- range $name, $sc := .Values.sidecars }}
 {{- if and $sc.enabled (not (include "picsou.sidecar.isNative" (dict "ctx" $ "name" $name))) }}
 {{- $fullName := include "picsou.sidecarName" (dict "ctx" $ "name" $name) }}
+{{- $persist := and $sc.persistence $sc.persistence.enabled }}
 {{- $tls := eq $name "groupama-es-auth" }}
 {{- $portName := ternary "https" "http" $tls }}
 {{- /* Resources and security contexts are merged over sidecarDefaults; probes and scheduling replace them. */}}
@@ -18,11 +19,10 @@ metadata:
     {{- include "picsou.componentLabels" (dict "ctx" $ "component" $name) | nindent 4 }}
 spec:
   replicas: 1
-  {{- if $sc.persistence }}
-  {{- if $sc.persistence.enabled }}
+  {{- /* A Groupama SMS challenge belongs to the single browser process that opened it. */}}
+  {{- if or $persist (eq $name "groupama-es-auth") }}
   strategy:
     type: Recreate
-  {{- end }}
   {{- end }}
   selector:
     matchLabels:
@@ -100,7 +100,6 @@ spec:
           resources:
             {{- toYaml . | nindent 12 }}
           {{- end }}
-          {{- $persist := and $sc.persistence $sc.persistence.enabled }}
           {{- $shm := and $sc.shm $sc.shm.sizeLimit }}
           {{- if or $persist $shm $tls }}
           volumeMounts:

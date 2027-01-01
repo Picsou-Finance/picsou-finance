@@ -79,6 +79,14 @@ class PortfolioTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([p["label"] for p in pee["positions"]], ["Support test"])
         self.assertEqual((closed["balanceEur"], closed["positions"]), ("0", []))
 
+    async def test_zero_value_does_not_hide_duplicate_fund_ids(self):
+        zero = ROW.replace("1&nbsp;200,50 €", "0 €")
+        for rows in (zero + ROW, ROW + zero):
+            with self.subTest(rows=rows):
+                with self.assertRaises(HTTPException) as error:
+                    await self.read(plan(rows))
+                self.assertEqual(error.exception.detail, "UPSTREAM_FORMAT_CHANGED")
+
     async def test_incomplete_or_ambiguous_snapshot_is_never_imported(self):
         for html in (
             plan(ROW, "1 210 €"), plan(ROW) + plan(ROW), plan(ROW + ROW, "2401 €"),

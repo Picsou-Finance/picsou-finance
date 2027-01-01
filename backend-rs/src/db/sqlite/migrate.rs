@@ -76,8 +76,10 @@ const V30_PRICE_SPLIT: &str = include_str!("migrations/V30__price_split.sql");
 
 const V31_SG_SIDECAR_SESSION: &str = include_str!("migrations/V31__sg_sidecar_session.sql");
 
-const V32_GROUPAMA_ES_SIDECAR_SESSION: &str =
-    include_str!("migrations/V32__groupama_es_sidecar_session.sql");
+const V32_RECURRING_DUE_MARGIN: &str = include_str!("migrations/V32__recurring_due_margin.sql");
+
+const V33_GROUPAMA_ES_SIDECAR_SESSION: &str =
+    include_str!("migrations/V33__groupama_es_sidecar_session.sql");
 
 /// Metadata table tracking applied SQLite schema migrations.
 pub const HISTORY_TABLE: &str = "picsou_sqlite_migrations";
@@ -363,9 +365,16 @@ pub fn migrations() -> Vec<SqliteMigration> {
         },
         SqliteMigration {
             version: "32",
+            description: "recurring due margin",
+            sql: V32_RECURRING_DUE_MARGIN,
+            checksum: sha256_checksum(V32_RECURRING_DUE_MARGIN),
+            mode: MigrationMode::Transactional,
+        },
+        SqliteMigration {
+            version: "33",
             description: "groupama es sidecar session",
-            sql: V32_GROUPAMA_ES_SIDECAR_SESSION,
-            checksum: sha256_checksum(V32_GROUPAMA_ES_SIDECAR_SESSION),
+            sql: V33_GROUPAMA_ES_SIDECAR_SESSION,
+            checksum: sha256_checksum(V33_GROUPAMA_ES_SIDECAR_SESSION),
             mode: MigrationMode::TableRebuild,
         },
     ]
@@ -1762,18 +1771,44 @@ mod tests {
                 "the id of a deleted row is not reused after the rebuild"
             );
             assert!(super::super::query_foreign_key_violations(conn)?.is_empty());
+            migrate_with(conn, &all)?;
             Ok(())
         })
         .expect("v31");
         db.verify_schema().expect("schema parity after V31");
     }
 
+    /// The date of a detected series may be computed again, not the one the member typed.
     #[test]
-    fn v32_preserves_sessions_credentials_and_deleted_ids_when_adding_groupama() {
-        let db = SqliteDb::open_in_memory().expect("open in-memory SQLite");
+    fn v32_tells_detected_due_dates_from_typed_ones() {
+        let db = super::super::SqliteDb::open_in_memory().expect("open");
         let all = migrations();
         db.with_conn(|conn| {
             assert_eq!(migrate_with(conn, &all[..31])?, 31);
+            conn.execute_batch(
+                "INSERT INTO family_member (id, display_name, is_managed) VALUES (1, 'Bob', 0);
+                 INSERT INTO recurring_series (id, member_id, label, expected_amount, cadence, status, confidence, edited)
+                     VALUES (1, 1, 'detected', '-10', 'MONTHLY', 'CONFIRMED', '0.9', 0),
+                            (2, 1, 'edited', '-10', 'MONTHLY', 'CONFIRMED', '0.9', 1),
+                            (3, 1, 'typed', '-10', 'MONTHLY', 'CONFIRMED', NULL, 0);",
+            )?;
+            migrate_with(conn, &all)?;
+            let margins: Vec<Option<i64>> = conn
+                .prepare("SELECT due_margin_days FROM recurring_series ORDER BY id")?
+                .query_map([], |r| r.get(0))?
+                .collect::<rusqlite::Result<_>>()?;
+            assert_eq!(margins, [Some(0), None, None]);
+            Ok(())
+        })
+        .expect("v32");
+    }
+
+    #[test]
+    fn v33_preserves_sessions_credentials_and_deleted_ids_when_adding_groupama() {
+        let db = SqliteDb::open_in_memory().expect("open in-memory SQLite");
+        let all = migrations();
+        db.with_conn(|conn| {
+            assert_eq!(migrate_with(conn, &all[..32])?, 32);
             conn.execute_batch(
                 "INSERT INTO family_member (id, display_name, is_managed) VALUES (1, 'Test', 0);
                  INSERT INTO sidecar_session (id, bank, member_id, session_state, encrypted_credentials)
@@ -1788,7 +1823,7 @@ mod tests {
             let groupama = "INSERT INTO sidecar_session (bank, member_id, session_state)
                             VALUES ('GROUPAMA_ES', 1, 'test')";
             assert!(conn.execute(groupama, []).is_err());
-            assert_eq!(migrate_with(conn, &all[..32])?, 1);
+            assert_eq!(migrate_with(conn, &all[..33])?, 1);
             let unchanged: i64 = conn.query_row(
                 "SELECT count(*) FROM (SELECT * FROM saved INTERSECT SELECT * FROM sidecar_session)",
                 [], |row| row.get(0),
@@ -1802,7 +1837,7 @@ mod tests {
             migrate_with(conn, &all)?;
             Ok(())
         })
-        .expect("v32");
-        db.verify_schema().expect("schema parity after V32");
+        .expect("v33");
+        db.verify_schema().expect("schema parity after V33");
     }
 }

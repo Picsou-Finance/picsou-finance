@@ -2349,7 +2349,10 @@ Domain failures use `422` RFC 7807 responses with a stable `code` property:
 
 The five routes require a signed-in member. The connector imports PEE
 plans and their EUR fund valuations in read-only mode.
-A synced plan has no unit prices. The account reports `holdingDeletionLocked: true`.
+A synced plan has no unit prices. The account reports `holdingDeletionLocked: true`
+and `isSyncedGroupama: true`. The latter identifies the connector after a provider
+rename or disconnect without disclosing the plan key. Both fields are omitted
+once the member manages the plan manually.
 Both `PUT` and `DELETE` on `/api/accounts/{id}/holdings/{ticker}` return 400.
 MCP rejects `upsert_holding` and `delete_holding` for these plans. Manual portfolios
 remain editable regardless of their provider label. For a former plan under
@@ -2370,7 +2373,7 @@ key. An ambiguous request leaves the positions and their history unchanged.
 | `GET /api/groupama-es/status` | Empty | 200 with the member's session status and any earlier plans awaiting a choice |
 | `DELETE /api/groupama-es/session` | Empty | 204. The session and pending challenge are removed. Imported accounts remain. |
 
-When disconnected, status may include `legacyAccounts`, an array of
+Even during an active session, status may include `legacyAccounts`, an array of
 `{id, name, deleted}` for plans imported before customer numbers were distinguished.
 Send one `{id, sameLogin}` per listed account in `legacyAccounts` on initiation.
 The boolean `sameLogin` explicitly links a matching plan to the supplied login.
@@ -2670,9 +2673,9 @@ Wise failures), 429
 
 ### 16e. La Première Brique — `/api/premiere-brique`
 
-One session per member, kept by the `premiere-brique-auth` sidecar (Camoufox) as the browser's
-cookies, encrypted. Signing in is one call with the LPB e-mail and password; no password is
-stored, and nothing signs in again on its own (LPB's form carries a reCAPTCHA). An import writes
+One session per member, kept as the browser's cookies, encrypted. Signing in is one call with the LPB
+e-mail and password through the `premiere-brique-auth` sidecar (Camoufox), or, on Picsou Desktop, a
+window on LPB's own page (`/webview/*`); no password is stored, and nothing signs in again on its own (LPB's form carries a reCAPTCHA). An import writes
 one `CROWDFUNDING` account with a line per project still owing capital and per subscription to a
 project still collecting, and the wallet as a `CHECKING` account. A member who never lent,
 has nothing collecting and no older account per loan gets only the wallet: that is a full import. See
@@ -2696,6 +2699,44 @@ LPB's reCAPTCHA refused the sign-in; try again later), 429, 502
 
 ---
 
+#### `POST /api/premiere-brique/webview/start`
+
+- **Auth:** Required
+- **Rate limit:** Per IP — 10 / 15 min
+
+Picsou Desktop only. Opens LPB's sign-in page in a native window, for 5 minutes.
+
+**Response `200`:** `{ "processId": "…", "status": "WAITING_LOGIN" }`
+
+**Errors:** 404 (not Picsou Desktop), 422 (`SESSION_EXPIRED`: the connection was removed while the
+window was opening), 429, 502
+
+---
+
+#### `GET /api/premiere-brique/webview/status/{processId}`
+
+- **Auth:** Required, the member who opened the window
+
+**Response `200`:** `status` is `WAITING_LOGIN`, `SYNCING` (the session is stored and its first import
+queued; `session` is the `SessionStatusResponse`), `CANCELLED` (the window was closed) or `FAILED`
+(with `errorCode`). Every status but the first ends the attempt.
+
+**Errors:** 404 (not Picsou Desktop), 422 (`SESSION_EXPIRED`: no such window for this member, or it
+expired)
+
+---
+
+#### `POST /api/premiere-brique/webview/cancel/{processId}`
+
+- **Auth:** Required, the member who opened the window
+
+**Response `200`:** `{ "cancelled": true }` once the window is closed, `false` when the member has no
+such window.
+
+**Errors:** 404 (not Picsou Desktop)
+
+---
+
 #### `POST /api/premiere-brique/sync`
 
 - **Auth:** Required
@@ -2714,7 +2755,8 @@ same import with the stored session.
 `lastSyncCompletedAt` and `lastSyncError` (one of `INVALID_CREDENTIALS`, `SESSION_EXPIRED`,
 `CAPTCHA_BLOCKED`, `RATE_LIMITED`, `INVALID_SESSION_STATE`, `PORTFOLIO_INCOMPLETE`,
 `UPSTREAM_FORMAT_CHANGED`, `UPSTREAM_UNAVAILABLE`, `INVALID_DATA`, `INTERNAL_ERROR`).
-`SESSION_EXPIRED` and `INVALID_SESSION_STATE` end the session: sign in again.
+`SESSION_EXPIRED` and `INVALID_SESSION_STATE` end the session: sign in again. On Picsou Desktop,
+`webviewLoginSupported: true` says to sign in through `/webview/start`.
 
 ---
 
@@ -2909,6 +2951,8 @@ Public. Only the two endpoints that single sign-on changes are listed here.
 ```
 `sso.enabled` and `sso.providerName` match `GET /api/auth/sso`. `sso.adminBootstrap` is `true` whenever `SSO_ADMIN_GROUP` is set, even if the rest of the SSO configuration is invalid: the first admin must then come from that group (SSO `intent=setup`).
 
+Before setup, `reportsAvailable: true` says that anonymous reports have a collector (`APP_TELEMETRY_DSN`, or the one of an official release), so the first screen offers them. Absent otherwise.
+
 In the desktop app (`APP_DESKTOP_MODE=true`) the response also carries `desktopMode: true`, `desktopLockEnabled` and, before setup, `legacyPostgresDetected`. When the password lock is on and the request holds the gate cookie of the app's own window, it adds `desktopUsername`, the account the lock opens: quick start derived that username from the space name, so the login form fills it in. A browser on the same machine does not receive it.
 
 #### `POST /api/setup/admin`
@@ -2925,6 +2969,7 @@ Creates the first admin with a password.
 | `password` | `string` | @NotBlank, min 8, max 128 |
 | `displayName` | `string` | max 80 |
 | `avatarColor` | `string` | `#rrggbb` |
+| `shareReports` | `boolean` | optional; the anonymous reports choice, ignored without a collector |
 
 **Response `200`:**
 ```json

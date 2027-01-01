@@ -62,6 +62,9 @@ import type {
   GroupamaEsAuthInitResponse,
   NatixisSessionStatus,
   PremiereBriqueSessionStatus,
+  PremiereBriqueWebviewCancelResponse,
+  PremiereBriqueWebviewStartResponse,
+  PremiereBriqueWebviewStatusResponse,
   SidecarAuthInitResponse,
   SidecarSessionStatus,
   NatixisAuthInitResponse,
@@ -576,6 +579,22 @@ export const premiereBriqueApi = {
       .then(r => r.data),
 
   clearSession: () => api.delete('/premiere-brique/session'),
+
+  /** Opens La Première Brique's own sign-in page in a native window (Picsou Desktop). */
+  startWebview: () =>
+    api.post<PremiereBriqueWebviewStartResponse>('/premiere-brique/webview/start').then(r => r.data),
+
+  getWebviewStatus: (processId: string) =>
+    api
+      .get<PremiereBriqueWebviewStatusResponse>(`/premiere-brique/webview/status/${encodeURIComponent(processId)}`, {
+        skipGlobalErrorRedirect: true,
+      })
+      .then(r => r.data),
+
+  cancelWebview: (processId: string) =>
+    api
+      .post<PremiereBriqueWebviewCancelResponse>(`/premiere-brique/webview/cancel/${encodeURIComponent(processId)}`)
+      .then(r => r.data),
 }
 
 // --- Société Générale (client number + secret code on the bank's keypad, then app approval) ---

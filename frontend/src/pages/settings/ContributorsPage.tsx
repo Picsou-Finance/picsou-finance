@@ -83,9 +83,9 @@ function Identity({ contributor }: { contributor: Contributor }) {
 
 /**
  * Commits, merged pull requests and lines, in Ledger Ink: they are the figures the page is for.
- * Added lines are growth, in green; removed lines stay grey, since red is kept for an overrun, a
- * delay or a failure and taking code out is none of these. `columns` lays the four figures on a
- * fixed grid so every row of the ranking lines up.
+ * Added lines are green and removed lines red, the pair every diff is read in: grey beside green
+ * looked like a colour left out. `columns` lays the four figures on a fixed grid so every row of
+ * the ranking lines up.
  */
 function Counts({
   contributor,
@@ -97,11 +97,14 @@ function Counts({
   columns?: boolean
 }) {
   const { t } = useTranslation()
+  // Under xl the ranking has no table header: a hairline then parts its figures, drawn at the start
+  // of each so a line that wraps keeps them too. The row hides the one each line would open with.
+  const cell = columns ? 'border-l border-border px-3 xl:border-l-0 xl:px-0' : undefined
   const additions = (
-    <span className={signedAmountClass(contributor.additions)}>+{formatNumber(contributor.additions)}</span>
+    <span className={cn(cell, signedAmountClass(contributor.additions))}>+{formatNumber(contributor.additions)}</span>
   )
   const deletions = (
-    <span className="text-muted-foreground">−{formatNumber(contributor.deletions)}</span>
+    <span className={cn(cell, signedAmountClass(-contributor.deletions))}>−{formatNumber(contributor.deletions)}</span>
   )
   const commits = t('settings.contributors.commits', {
     count: contributor.commits,
@@ -116,11 +119,11 @@ function Counts({
       {columns ? (
         <>
           {/* Wide screens show bare figures under the table header; the full phrase stays for screen readers. */}
-          <span>
+          <span className={cell}>
             <span className="xl:sr-only">{commits}</span>
             <span aria-hidden="true" className="hidden xl:inline">{formatNumber(contributor.commits)}</span>
           </span>
-          <span>
+          <span className={cell}>
             <span className="xl:sr-only">{pulls}</span>
             <span aria-hidden="true" className="hidden xl:inline">{formatNumber(contributor.mergedPullRequests)}</span>
           </span>
@@ -132,7 +135,11 @@ function Counts({
         </>
       )}
       <span className={columns ? 'contents' : undefined}>
-        <span aria-hidden="true" className={columns ? 'contents' : 'inline-flex flex-wrap gap-x-2'}>
+        {/* A hairline between the two: side by side with nothing, they read as one run of digits. */}
+        <span
+          aria-hidden="true"
+          className={columns ? 'flex xl:contents' : 'inline-flex divide-x divide-border *:px-2 *:first:pl-0 *:last:pr-0'}
+        >
           {additions}
           {deletions}
         </span>
@@ -226,7 +233,7 @@ export function ContributorsPage({ data = BUNDLED }: { data?: ContributorsSnapsh
                     <Counts
                       contributor={contributor}
                       columns
-                      className="mt-1 flex flex-wrap gap-x-3 text-xs sm:text-sm xl:mt-0 xl:grid xl:shrink-0 xl:grid-cols-[5.5rem_8rem_6.5rem_6.5rem] xl:gap-x-4 xl:text-right"
+                      className="mt-1 -ml-[calc(0.75rem+1px)] flex flex-wrap gap-y-1 text-xs [clip-path:inset(0_0_0_calc(0.75rem+1px))] sm:text-sm xl:mt-0 xl:ml-0 xl:grid xl:[clip-path:none] xl:shrink-0 xl:grid-cols-[5.5rem_8rem_6.5rem_6.5rem] xl:gap-x-4 xl:text-right"
                     />
                   </div>
                 </ProfileLink>

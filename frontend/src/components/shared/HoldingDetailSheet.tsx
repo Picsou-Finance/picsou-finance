@@ -265,7 +265,7 @@ export function HoldingDetailSheet({ line, onClose, now: nowProp }: HoldingDetai
                     )}
                   </span></>} />
               )}
-              <FactRow label={t('holdings.account')} value={canNavigateToAccount && accountPath ? (
+              <FactRow wide label={t('holdings.account')} value={canNavigateToAccount && accountPath ? (
                   <Link
                     to={accountPath}
                     state={buildBackState(location)}
@@ -277,6 +277,8 @@ export function HoldingDetailSheet({ line, onClose, now: nowProp }: HoldingDetai
                 ) : shown.accountName} />
               {insight?.assetType && insight.assetType !== 'UNKNOWN' && (
                 <FactRow
+                  // What a tracker follows is a name; a plain kind is one word.
+                  wide={insight.followed != null}
                   label={t('holdings.kind')}
                   value={insight.followed
                     ? t('holdings.kindFollowed', {

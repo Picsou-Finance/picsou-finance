@@ -45,10 +45,13 @@ export function AccountGroupList({ groups, showHeadings, peerLoans, arrange }: A
     // never stretches a name and its amount a screen apart. Each card stays whole in its column.
     // A single group (a type's tab) takes the whole width: alone in the first column, it left
     // the second one empty beside it.
+    // The space under a card is padding inside the box that never breaks, not a margin between
+    // cards: WebKit (Safari, the desktop app on a Mac) carries a margin that ends a column over to
+    // the top of the next one, which then started 16px lower than the first.
     <div className="@container">
       <div
         className={cn(
-          '-mb-4 [&>*]:mb-4 [&>*]:break-inside-avoid',
+          '-mb-4 [&>*]:break-inside-avoid [&>*]:pb-4',
           groups.length > 1 && '@min-[65rem]:columns-2 @min-[65rem]:gap-4',
         )}
       >
@@ -56,39 +59,41 @@ export function AccountGroupList({ groups, showHeadings, peerLoans, arrange }: A
           // A group of one type (every current account is a current account) needs no type line.
           const showType = new Set(entries.map(({ account }) => account.type)).size > 1
           return (
-            <Card key={group} padding={5}>
-              <List
-                className="picsou-list-ends-card"
-                density="compact"
-                edge="outset"
-                hasDividers
-                header={
-                  showHeadings ? (
-                    <div className="mb-1 flex items-baseline justify-between gap-3">
-                      <Heading level={2}>{t(assetGroupLabelKey(group))}</Heading>
-                      <Text weight="medium" hasTabularNumbers>
-                        {money.amount(total)}
-                      </Text>
-                    </div>
-                  ) : undefined
-                }
-              >
-                {entries.map(({ account, pockets }, index) => (
-                  <Fragment key={account.id}>
-                    <AccountRowWithControls
-                      account={account}
-                      showType={showType}
-                      peerLoan={peerLoans.get(account.id)}
-                      isFirst={index === 0}
-                      isLast={index === entries.length - 1}
-                      arrange={arrange}
-                    />
-                    {/* A wallet's pockets follow it; while arranging they stay out of the way. */}
-                    {!arrange && pockets.map((pocket) => <PocketRow key={pocket.id} pocket={pocket} />)}
-                  </Fragment>
-                ))}
-              </List>
-            </Card>
+            <div key={group}>
+              <Card padding={5}>
+                <List
+                  className="picsou-list-ends-card"
+                  density="compact"
+                  edge="outset"
+                  hasDividers
+                  header={
+                    showHeadings ? (
+                      <div className="mb-1 flex items-baseline justify-between gap-3">
+                        <Heading level={2}>{t(assetGroupLabelKey(group))}</Heading>
+                        <Text weight="medium" hasTabularNumbers>
+                          {money.amount(total)}
+                        </Text>
+                      </div>
+                    ) : undefined
+                  }
+                >
+                  {entries.map(({ account, pockets }, index) => (
+                    <Fragment key={account.id}>
+                      <AccountRowWithControls
+                        account={account}
+                        showType={showType}
+                        peerLoan={peerLoans.get(account.id)}
+                        isFirst={index === 0}
+                        isLast={index === entries.length - 1}
+                        arrange={arrange}
+                      />
+                      {/* A wallet's pockets follow it; while arranging they stay out of the way. */}
+                      {!arrange && pockets.map((pocket) => <PocketRow key={pocket.id} pocket={pocket} />)}
+                    </Fragment>
+                  ))}
+                </List>
+              </Card>
+            </div>
           )
         })}
       </div>
