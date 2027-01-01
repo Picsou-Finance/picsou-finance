@@ -243,6 +243,24 @@ describe('RevolutTab', () => {
     expect(screen.getByTestId('connector-report-body')).toHaveTextContent('- Step: initiate')
   })
 
+  it('reports the import phase when a quick sync has already failed at the first response', async () => {
+    const failure = {
+      running: false, done: true, phase: 'HARVESTING', errorCode: 'UPSTREAM_FORMAT_CHANGED',
+      error: 'Synthetic import failure', discovered: [],
+    }
+    apiGet.mockImplementation(async (url: string) => {
+      if (url === '/revolut/status') return { data: { connected: true, webviewLoginSupported: true } }
+      if (url === '/revolut/sync/progress') return { data: failure }
+      throw new Error(`unexpected ${url}`)
+    })
+    apiPost.mockResolvedValue({ data: failure })
+
+    renderTab()
+    fireEvent.click(await screen.findByRole('button', { name: 'sync.revolut.sync' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'sync.reportProblem.action' }))
+    expect(screen.getByTestId('connector-report-body')).toHaveTextContent('- Step: sync')
+  })
+
   it('returns to the WebView connect card after forgetting a connected Desktop session', async () => {
     let connected = true
     apiGet.mockImplementation((url: string) => {

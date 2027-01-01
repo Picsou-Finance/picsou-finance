@@ -316,6 +316,23 @@ describe('BanquePopulaireTab', () => {
       expect(apiPost).toHaveBeenCalledTimes(2)
     })
 
+    it.each(['initiate', 'keypad'])('reports the %s call for the same format error', async (step) => {
+      if (step === 'keypad') apiPost.mockResolvedValueOnce({ data: INITIATED })
+      apiPost.mockRejectedValueOnce(problem(502, 'UPSTREAM_FORMAT_CHANGED'))
+      renderTab()
+      await signIn()
+      if (step === 'keypad') {
+        await screen.findByTestId('banque-populaire-keypad-grid')
+        pressKeys(1, 2, 3, 4, 5, 6)
+        fireEvent.click(validateButton())
+      }
+
+      fireEvent.click(await screen.findByRole('button', { name: 'sync.reportProblem.action' }))
+      const report = screen.getByTestId('connector-report-body')
+      expect(report).toHaveTextContent(`- Step: ${step}`)
+      expect(report).not.toHaveTextContent('raw upstream detail')
+    })
+
     it('explains a rate-limited initiate and keeps the chosen region', async () => {
       apiPost.mockRejectedValueOnce(problem(429, 'RATE_LIMITED'))
       renderTab()

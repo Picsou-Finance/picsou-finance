@@ -40,7 +40,7 @@ export function useRevolutDiscovery({ onStart, onFinished }: RevolutDiscoveryOpt
   const prevRunningRef = useRef<boolean | undefined>(undefined)
   useEffect(() => {
     const running = progress.data?.running
-    if (prevRunningRef.current === true && running === false) {
+    if (isSyncing && prevRunningRef.current === true && running === false) {
       setIsSyncing(false)
       if (progress.data?.error) {
         // Reacting to the running → done transition detected above, not deriving render state.
@@ -65,7 +65,11 @@ export function useRevolutDiscovery({ onStart, onFinished }: RevolutDiscoveryOpt
     setErrorMsg(null)
     onStart()
     startSync.mutate(undefined, {
-      onSuccess: () => setIsSyncing(true),
+      onSuccess: () => {
+        // The start response is already cached and may contain the final failure.
+        prevRunningRef.current = true
+        setIsSyncing(true)
+      },
       // The job never started. One that did reports its own failure above, with its phase.
       onError: (err: unknown) => setErrorMsg(formatApiError(err, t), extractTypedErrorCode(err), 'initiate'),
     })
