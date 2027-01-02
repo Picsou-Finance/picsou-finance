@@ -78,6 +78,9 @@ const V31_SG_SIDECAR_SESSION: &str = include_str!("migrations/V31__sg_sidecar_se
 
 const V32_RECURRING_DUE_MARGIN: &str = include_str!("migrations/V32__recurring_due_margin.sql");
 
+const V33_CARD_SETTLEMENT_DUE_DATE: &str =
+    include_str!("migrations/V33__card_settlement_due_date.sql");
+
 /// Metadata table tracking applied SQLite schema migrations.
 pub const HISTORY_TABLE: &str = "picsou_sqlite_migrations";
 
@@ -365,6 +368,13 @@ pub fn migrations() -> Vec<SqliteMigration> {
             description: "recurring due margin",
             sql: V32_RECURRING_DUE_MARGIN,
             checksum: sha256_checksum(V32_RECURRING_DUE_MARGIN),
+            mode: MigrationMode::Transactional,
+        },
+        SqliteMigration {
+            version: "33",
+            description: "card settlement due date",
+            sql: V33_CARD_SETTLEMENT_DUE_DATE,
+            checksum: sha256_checksum(V33_CARD_SETTLEMENT_DUE_DATE),
             mode: MigrationMode::Transactional,
         },
     ]
