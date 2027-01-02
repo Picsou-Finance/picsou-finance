@@ -606,6 +606,20 @@ class CollectAccountsTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(raised.exception.detail, "UPSTREAM_UNAVAILABLE")
                 self.assertEqual(raised.exception.headers, {"X-Picsou-Upstream-Transient": "1"} if retry else None)
 
+    async def test_an_outage_of_the_account_list_is_not_a_format_change(self):
+        inner = default_handler()
+        for status in (408, 429, 503):
+            def handler(request: httpx.Request) -> httpx.Response:
+                if request.url.path == "/dashboard/liste-comptes":
+                    return httpx.Response(status, text="<html>Indisponible</html>")
+                return inner(request)
+
+            with self.subTest(status=status):
+                async with build_client(handler) as client:
+                    with self.assertRaises(HTTPException) as raised:
+                        await _collect_accounts(client, today=TODAY)
+                self.assertEqual(raised.exception.detail, "UPSTREAM_UNAVAILABLE")
+
     async def test_a_logged_out_home_page_reports_an_expired_session(self):
         async with build_client(default_handler(home="<html>Connexion</html>")) as client:
             with self.assertRaises(HTTPException) as raised:
@@ -1297,6 +1311,26 @@ class SecurisationLoginTest(unittest.IsolatedAsyncioTestCase):
             with self.subTest(account_list=account_list):
                 result, _ = await self._initiate(home_lands_on_securisation=False, account_list=account_list)
                 self.assertFalse(result["mfaRequired"])
+
+    async def test_a_silent_account_list_leaves_the_login_its_time(self):
+        # The backend gives up after 45 s, and the login would be lost although it went through.
+        waits = []
+        inner = securisation_handler(home_lands_on_securisation=False, requested=[])
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            if request.url.path == "/dashboard/liste-comptes":
+                waits.append(request.extensions["timeout"]["read"])
+                raise httpx.ReadTimeout("silent")
+            return inner(request)
+
+        with (
+            mock.patch("main._new_client", return_value=build_client(handler)),
+            mock.patch("main._login", new=mock.AsyncMock()),
+        ):
+            result = await initiate(InitiateRequest(customerId="12345678", password="1234"))
+
+        self.assertFalse(result["mfaRequired"])
+        self.assertEqual(waits, [10.0])
 
     async def test_a_validation_that_leaves_the_account_list_parked_is_refused(self):
         with self.assertRaises(HTTPException) as raised:

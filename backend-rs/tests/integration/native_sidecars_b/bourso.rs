@@ -31,6 +31,8 @@ use serde_json::{Value, json};
 use wiremock::matchers::{method, path, path_regex, query_param};
 use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
 
+use crate::native_sidecars_a::euro_info_login::capture_logs;
+
 fn d(raw: &str) -> Decimal {
     raw.parse().expect("valid test decimal")
 }
@@ -3258,11 +3260,14 @@ async fn an_outage_at_any_step_of_the_login_is_not_a_format_change() {
         ("GET", "/securisation/validation", 0),
     ] {
         for status in [408, 429, 503] {
+            let (logs, _capture) = capture_logs();
             assert_eq!(
                 login_failing_at(step, ResponseTemplate::new(status)).await,
                 (StatusCode::BAD_GATEWAY, "UPSTREAM_UNAVAILABLE".to_owned()),
                 "{step:?} {status}"
             );
+            let named = format!("HTTP {status} on {}", step.1);
+            assert!(logs.text().contains(&named), "{step:?} {status}");
         }
     }
 }
@@ -3323,6 +3328,7 @@ async fn an_outage_on_the_confirmation_is_not_a_format_change() {
         let init = initiate_securisation_login(&bourso).await;
         let process_id = init["processId"].as_str().expect("an app push attempt");
 
+        let (logs, _capture) = capture_logs();
         let (_, code) = bourso
             .call(
                 Method::POST,
@@ -3333,6 +3339,8 @@ async fn an_outage_on_the_confirmation_is_not_a_format_change() {
             .unwrap_err();
 
         assert_eq!(code, "UPSTREAM_UNAVAILABLE", "HTTP {status}");
+        let named = format!("HTTP {status} on /securisation/validation");
+        assert!(logs.text().contains(&named), "HTTP {status}");
     }
 }
 
@@ -3354,6 +3362,58 @@ async fn only_a_redirect_of_the_account_list_to_securisation_asks_for_the_app_pu
         let init = initiate_securisation_login(&bourso_for_server(&server)).await;
 
         assert_eq!(init["mfaRequired"], false);
+    }
+}
+
+#[tokio::test]
+async fn a_silent_account_list_leaves_the_login_its_time() {
+    // The backend gives up after 45 s, and the login would be lost although it went through.
+    let server = MockServer::start().await;
+    mount_securisation_login(&server, false).await;
+    Mock::given(method("GET"))
+        .and(path("/dashboard/liste-comptes"))
+        .respond_with(ResponseTemplate::new(200).set_delay(Duration::from_secs(60)))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let mut config = BoursoConfig::with_base_url(server.uri());
+    assert!(config.parked_check_timeout <= Duration::from_secs(10));
+    config.parked_check_timeout = Duration::from_millis(100);
+    let bourso = NativeBourso::with_config(config);
+
+    let init = tokio::time::timeout(
+        Duration::from_secs(20),
+        initiate_securisation_login(&bourso),
+    )
+    .await
+    .expect("the login waited for the silent list");
+
+    assert_eq!(init["mfaRequired"], false);
+}
+
+#[tokio::test]
+async fn an_outage_of_the_account_list_is_not_a_format_change() {
+    for status in [408, 429, 503] {
+        let server = MockServer::start().await;
+        mount_standard_accounts(&server, DASHBOARD_HTML, default_trading_summary()).await;
+        Mock::given(method("GET"))
+            .and(path("/dashboard/liste-comptes"))
+            .respond_with(ResponseTemplate::new(status))
+            .with_priority(1)
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let (_, code) = bourso_for_server(&server)
+            .call(
+                Method::POST,
+                "/accounts",
+                Some(json!({ "sessionState": valid_session_state("127.0.0.1") })),
+            )
+            .await
+            .unwrap_err();
+
+        assert_eq!(code, "UPSTREAM_UNAVAILABLE", "HTTP {status}");
     }
 }
 
@@ -3483,32 +3543,41 @@ async fn a_home_that_links_to_securisation_is_still_signed_in() {
 
 #[tokio::test]
 async fn a_validation_that_reaches_the_signed_in_home_returns_the_session() {
-    let server = MockServer::start().await;
     // The login lands on /securisation once; after the validation, `GET /` serves the signed-in
-    // home, which links to /securisation.
-    mount_securisation_login(&server, false).await;
-    Mock::given(method("GET"))
-        .and(path("/"))
-        .respond_with(ResponseTemplate::new(302).insert_header("Location", "/securisation"))
-        .up_to_n_times(1)
-        .with_priority(1)
-        .mount(&server)
-        .await;
-    let bourso = bourso_for_server(&server);
-    let init = initiate_securisation_login(&bourso).await;
-    let process_id = init["processId"].as_str().expect("an app push attempt");
+    // home, which links to /securisation. An error page on the confirmation does not undo it.
+    for confirmation in [302, 503] {
+        let server = MockServer::start().await;
+        mount_securisation_login(&server, false).await;
+        Mock::given(method("GET"))
+            .and(path("/"))
+            .respond_with(ResponseTemplate::new(302).insert_header("Location", "/securisation"))
+            .up_to_n_times(1)
+            .with_priority(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/securisation/validation"))
+            .respond_with(ResponseTemplate::new(confirmation).insert_header("Location", "/"))
+            .with_priority(1)
+            .expect(1)
+            .mount(&server)
+            .await;
+        let bourso = bourso_for_server(&server);
+        let init = initiate_securisation_login(&bourso).await;
+        let process_id = init["processId"].as_str().expect("an app push attempt");
 
-    let completed = bourso
-        .call(
-            Method::POST,
-            "/complete",
-            Some(json!({ "processId": process_id })),
-        )
-        .await
-        .unwrap();
+        let completed = bourso
+            .call(
+                Method::POST,
+                "/complete",
+                Some(json!({ "processId": process_id })),
+            )
+            .await
+            .unwrap();
 
-    assert!(completed["sessionState"].as_str().is_some());
-    assert_eq!(bourso.pending_len().await, 0);
+        assert!(completed["sessionState"].as_str().is_some());
+        assert_eq!(bourso.pending_len().await, 0);
+    }
 }
 
 /// A signed-in session where `page` alone redirects to /securisation, from the first read or after

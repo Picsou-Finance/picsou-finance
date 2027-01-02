@@ -179,6 +179,7 @@ to execute. That keeps this sidecar a tenth the size of the Playwright ones.
    and a signed-in page may link to it ([#845](https://github.com/Picsou-Finance/picsou-finance/issues/845)).
    Otherwise `href="/se-deconnecter"` means signed in, unless the account list
    itself redirects to `/securisation`: that asks for the second factor as well.
+   A list that fails, or says nothing for 10 s, is not taken for parked.
 
 #### The second factor is app-push only
 

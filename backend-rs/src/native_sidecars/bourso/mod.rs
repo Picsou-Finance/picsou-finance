@@ -55,6 +55,9 @@ pub const PENDING_TTL_SECONDS: u64 = 600;
 pub const APP_VALIDATION_TIMEOUT_SECONDS: u64 = 120;
 pub const APP_VALIDATION_POLL_SECONDS: u64 = 2;
 pub const REQUEST_TIMEOUT_SECONDS: u64 = 30;
+/// Right after a login, the account list is only asked whether it is parked. A silent answer must
+/// not use up the 45 s that the backend gives the whole login.
+pub const PARKED_CHECK_TIMEOUT_SECONDS: u64 = 10;
 pub const MAX_MOVEMENT_PAGES: usize = 20;
 pub const ACCOUNTS_HISTORY_DEADLINE_SECONDS: u64 = 60;
 pub const MAX_PENDING: usize = 16;
@@ -109,6 +112,7 @@ pub struct BoursoConfig {
     pub base_url: String,
     pub bootstrap_cookie_domain: String,
     pub request_timeout: Duration,
+    pub parked_check_timeout: Duration,
     pub app_validation_timeout: Duration,
     pub app_validation_poll: Duration,
     pub accounts_history_deadline: Duration,
@@ -126,6 +130,7 @@ impl Default for BoursoConfig {
             base_url: DEFAULT_BASE_URL.to_owned(),
             bootstrap_cookie_domain: DEFAULT_COOKIE_DOMAIN.to_owned(),
             request_timeout: Duration::from_secs(REQUEST_TIMEOUT_SECONDS),
+            parked_check_timeout: Duration::from_secs(PARKED_CHECK_TIMEOUT_SECONDS),
             app_validation_timeout: Duration::from_secs(APP_VALIDATION_TIMEOUT_SECONDS),
             app_validation_poll: Duration::from_secs(APP_VALIDATION_POLL_SECONDS),
             accounts_history_deadline: Duration::from_secs(ACCOUNTS_HISTORY_DEADLINE_SECONDS),
@@ -1276,7 +1281,10 @@ impl NativeBourso {
     /// Right after a login: does the account list still ask for the second factor? A failed
     /// request says nothing of it, and the sync that follows reports the outage.
     async fn account_list_is_parked(&self, session: &SessionClient) -> bool {
-        let Ok(response) = self.request_dashboard(session).await else {
+        let request = self.request_dashboard(session);
+        let Ok(Ok(response)) =
+            tokio::time::timeout(self.config.parked_check_timeout, request).await
+        else {
             return false;
         };
         redirects_to_securisation(
@@ -1298,7 +1306,10 @@ impl NativeBourso {
         {
             return Err(session_expired());
         }
-        Ok(response)
+        match outage(&response, ACCOUNTS_PATH) {
+            Some(error) => Err(error),
+            None => Ok(response),
+        }
     }
 
     async fn dismiss_profile_notice(

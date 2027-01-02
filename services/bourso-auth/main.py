@@ -90,6 +90,9 @@ PENDING_TTL_SECONDS = 600
 APP_VALIDATION_TIMEOUT_SECONDS = 120
 APP_VALIDATION_POLL_SECONDS = 2.0
 REQUEST_TIMEOUT_SECONDS = 30.0
+# Right after a login, the account list is only asked whether it is parked. A silent answer must
+# not use up the 45 s that the backend gives the whole login.
+PARKED_CHECK_TIMEOUT_SECONDS = 10.0
 MAX_MOVEMENT_PAGES = 20
 # The optional history reads (IBAN and movements of every current account and
 # livret) may only use what is left of this budget, counted from the start of
@@ -694,8 +697,10 @@ def notice_dismiss_link(page: str) -> str | None:
     return None
 
 
-async def _request_dashboard(client: httpx.AsyncClient) -> httpx.Response:
-    return await client.get(ACCOUNTS_PATH, headers={"X-Requested-With": "XMLHttpRequest"})
+async def _request_dashboard(
+    client: httpx.AsyncClient, *, timeout: float = REQUEST_TIMEOUT_SECONDS
+) -> httpx.Response:
+    return await client.get(ACCOUNTS_PATH, headers={"X-Requested-With": "XMLHttpRequest"}, timeout=timeout)
 
 
 async def _account_list_is_parked(client: httpx.AsyncClient) -> bool:
@@ -704,7 +709,8 @@ async def _account_list_is_parked(client: httpx.AsyncClient) -> bool:
     A failed request says nothing of it, and the sync that follows reports the outage.
     """
     try:
-        return redirects_to_securisation(await _request_dashboard(client))
+        response = await _request_dashboard(client, timeout=PARKED_CHECK_TIMEOUT_SECONDS)
+        return redirects_to_securisation(response)
     except httpx.HTTPError:
         return False
 
@@ -714,6 +720,8 @@ async def _get_dashboard(client: httpx.AsyncClient) -> httpx.Response:
     # Only a new login can ask for the app push that /securisation waits for.
     if redirects_to_logout(response) or redirects_to_securisation(response):
         raise HTTPException(status_code=401, detail="SESSION_EXPIRED")
+    if outage := _outage(response, ACCOUNTS_PATH):
+        raise outage
     return response
 
 
