@@ -235,6 +235,27 @@ class DashboardTest(unittest.TestCase):
         self.assertEqual(accounts[0]["section"], "banking")
         self.assertEqual(accounts[0]["href"], f"/compte/cav/{'1' * 32}/")
 
+    def test_a_plain_link_outside_the_lists_does_not_block_an_other_account(self):
+        elsewhere = f'<footer><a href="/compte/cav/{"1" * 32}/">Voir</a></footer>'
+        loans = "<ul data-summary-loan><li data-summary-title>Crédits</li></ul>"
+        for html in (loans + elsewhere + OTHER_ACCOUNTS_HTML, OTHER_ACCOUNTS_HTML + loans + elsewhere):
+            with self.subTest(html=html[:60]):
+                self.assertEqual(len(parse_dashboard(html)[0]), 6)
+
+    def test_links_around_the_cards_do_not_hide_them(self):
+        first, second = (card(f"/compte/cav/{digit * 32}/", "Compte") for digit in "12")
+        bank_cards = "".join(
+            f'<li><a href="/compte/cav/{"1" * 32}/cartes/{name}/">Carte</a></li>' for name in ("a", "b")
+        )
+        for cards, count in (
+            (f'<li><a href="/compte/ouvrir/">Ouvrir</a><a href="/aide">Aide</a></li>{first}', 1),
+            (f"{first}<li><ul>{bank_cards}</ul></li>{second}", 2),
+        ):
+            for marker in ("bank", "others"):
+                with self.subTest(marker=marker, count=count):
+                    accounts, _ = parse_dashboard(f"<ul data-summary-{marker}>{cards}</ul>")
+                    self.assertEqual(len(accounts), count)
+
     def test_an_unknown_product_in_the_other_accounts_fails_the_sync_and_names_its_link_only(self):
         with self.assertRaises(AccountsFormatError) as raised:
             parse_dashboard(OTHER_ACCOUNTS_HTML.replace("/compte/cav/", "/compte/inconnu/"))
@@ -257,6 +278,8 @@ class DashboardTest(unittest.TestCase):
             f"<ul data-summary-child>{account}<li><ul data-summary-foobar></ul></li></ul>",
             f"<ul data-summary-child>{account.replace('Solde : 10,00 €', '')}</ul>",
             f"<ul data-summary-foobar>{account}</ul>",
+            f"<ul data-summary-child><li>Enfants</li></ul><ul>{account}</ul>",
+            f'<ul data-summary-child><li><a href="/compte/cav/{"1" * 32}/">Un</a></li></ul>',
         ):
             for html in (others + elsewhere, elsewhere + others):
                 with self.subTest(html=html):

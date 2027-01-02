@@ -354,14 +354,23 @@ def _last_marker(html: str, position: int) -> str:
 
 
 def _named_by_another_list(html: str, blocks: list[tuple[str, int, int]]) -> set[str]:
-    """The accounts linked after a marker other than `others`, outside the `others` lists."""
-    others = [(start, end) for marker, start, end in blocks if marker == OTHERS]
-    return {
-        link["id"]
-        for link in _ACCOUNT_LINK_RE.finditer(html)
-        if not any(start <= link.start() < end for start, end in others)
-        and _last_marker(html, link.start()) not in ("none", OTHERS)
-    }
+    """The accounts linked after a marker other than `others`, outside the `others` lists.
+
+    Once the list of that marker is closed, only a card counts: a plain link, at the
+    foot of the page for instance, does not say whose account it is.
+    """
+    named = set()
+    for link in _ACCOUNT_LINK_RE.finditer(html):
+        position = link.start()
+        in_others = any(marker == OTHERS and start <= position < end for marker, start, end in blocks)
+        if in_others or _last_marker(html, position) in ("none", OTHERS):
+            continue
+        last = html.rfind("data-summary-", 0, position)
+        after_its_list = any(last < end <= position and start < end for _, start, end in blocks)
+        tag = html[html.rfind("<", 0, position) : html.find(">", position)]
+        if not after_its_list or "c-info-box" in tag:
+            named.add(link["id"])
+    return named
 
 
 def _holds_another_link(card: str, account_id: str) -> bool:
@@ -405,8 +414,9 @@ def parse_dashboard(html: str) -> tuple[list[dict[str, Any]], int]:
             for match in _ACCOUNT_RE.finditer(block):
                 account_id = match.group("id")
                 # A card without a balance or a label takes those of the next card.
-                # Left unread, it fails the sync below.
-                if _holds_another_link(match.group(), account_id):
+                # Left unread, it fails the sync below. What comes before the id is
+                # not the card: the match starts at the first `/compte/` it meets.
+                if _holds_another_link(block[match.start("id") : match.end()], account_id):
                     continue
                 # Another list names this account too, a child's for instance. When that
                 # list did not give it, it stays unread: `others` alone cannot say whose it is.

@@ -461,16 +461,27 @@ fn last_marker(html: &str, position: usize) -> &str {
         })
 }
 
-/// The accounts linked after a marker other than `others`, outside the `others` lists.
+/// The accounts linked after a marker other than `others`, outside the `others` lists. Once the
+/// list of that marker is closed, only a card counts: a plain link, at the foot of the page for
+/// instance, does not say whose account it is.
 fn named_by_another_list(html: &str, blocks: &[(&str, Range<usize>)]) -> HashSet<String> {
     ACCOUNT_LINK_RE
         .captures_iter(html)
         .filter(|link| {
             let position = link.get(0).expect("link").start();
-            !blocks
+            let in_others = blocks
                 .iter()
-                .any(|(marker, range)| *marker == OTHERS && range.contains(&position))
-                && !matches!(last_marker(html, position), "none" | OTHERS)
+                .any(|(marker, range)| *marker == OTHERS && range.contains(&position));
+            if in_others || matches!(last_marker(html, position), "none" | OTHERS) {
+                return false;
+            }
+            let last = html[..position].rfind(SECTION_MARKER);
+            let after_its_list = blocks.iter().any(|(_, range)| {
+                last < Some(range.end) && range.end <= position && !range.is_empty()
+            });
+            let tag = html[..position].rfind('<').unwrap_or(position);
+            let tag = html[tag..].split('>').next().unwrap_or_default();
+            !after_its_list || tag.contains("c-info-box")
         })
         .map(|link| link["id"].to_owned())
         .collect()
@@ -529,8 +540,10 @@ pub fn parse_dashboard(html: &str) -> Result<(Vec<DashboardAccount>, usize), Acc
             for cap in ACCOUNT_RE.captures_iter(block) {
                 let account_id = cap.name("id").expect("id").as_str().to_owned();
                 // A card without a balance or a label takes those of the next card. Left unread,
-                // it fails the sync below.
-                if holds_another_link(&cap[0], &account_id) {
+                // it fails the sync below. What comes before the id is not the card: the match
+                // starts at the first `/compte/` it meets.
+                let card = cap.name("id").expect("id").start()..cap.get(0).expect("card").end();
+                if holds_another_link(&block[card], &account_id) {
                     continue;
                 }
                 // Another list names this account too, a child's for instance. When that list did

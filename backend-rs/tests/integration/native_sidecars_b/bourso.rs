@@ -960,6 +960,49 @@ fn the_other_accounts_are_classified_by_their_own_card() {
 }
 
 #[test]
+fn a_plain_link_outside_the_lists_does_not_block_an_other_account() {
+    let elsewhere = format!(
+        r#"<footer><a href="/compte/cav/{}/">Voir</a></footer>"#,
+        "1".repeat(32)
+    );
+    let loans = "<ul data-summary-loan><li data-summary-title>Crédits</li></ul>";
+    let others = other_accounts();
+    for html in [
+        format!("{loans}{elsewhere}{others}"),
+        format!("{others}{loans}{elsewhere}"),
+    ] {
+        assert_eq!(parse_dashboard(&html).unwrap().0.len(), 6, "{html}");
+    }
+}
+
+#[test]
+fn links_around_the_cards_do_not_hide_them() {
+    let id = "1".repeat(32);
+    let account = |digit: &str| {
+        card(
+            &format!("/compte/cav/{}/", digit.repeat(32)),
+            "Compte",
+            "BoursoBank",
+            "",
+        )
+    };
+    let (first, second) = (account("1"), account("2"));
+    let shortcuts = r#"<li><a href="/compte/ouvrir/">Ouvrir</a><a href="/aide">Aide</a></li>"#;
+    let bank_cards = format!(
+        r#"<li><ul><li><a href="/compte/cav/{id}/cartes/a/">Carte</a></li><li><a href="/compte/cav/{id}/cartes/b/">Carte</a></li></ul></li>"#
+    );
+    for (cards, count) in [
+        (format!("{shortcuts}{first}"), 1),
+        (format!("{first}{bank_cards}{second}"), 2),
+    ] {
+        for marker in ["bank", "others"] {
+            let html = format!("<ul data-summary-{marker}>{cards}</ul>");
+            assert_eq!(parse_dashboard(&html).unwrap().0.len(), count, "{html}");
+        }
+    }
+}
+
+#[test]
 fn a_card_never_takes_the_balance_of_the_next_one() {
     let account = |digit: &str| {
         card(
@@ -1029,6 +1072,11 @@ fn an_account_another_list_names_but_does_not_give_is_not_imported_from_the_othe
             account.replace("Solde : 10,00 €", "")
         ),
         format!("<ul data-summary-foobar>{account}</ul>"),
+        format!("<ul data-summary-child><li>Enfants</li></ul><ul>{account}</ul>"),
+        format!(
+            r#"<ul data-summary-child><li><a href="/compte/cav/{}/">Un</a></li></ul>"#,
+            "1".repeat(32)
+        ),
     ] {
         for html in [
             format!("{others}{elsewhere}"),
