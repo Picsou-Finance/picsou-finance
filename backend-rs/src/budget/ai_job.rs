@@ -27,7 +27,7 @@ use crate::ledger::model::AiCategorizationMode;
 
 /// How many recent categorized rows the model gets as few-shot examples.
 const FEW_SHOT_LIMIT: i64 = 8;
-/// ai_call_log keeps this many newest rows.
+/// ai_call_log keeps this many newest rows of each member.
 const LOG_RETENTION: i64 = 2000;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -546,8 +546,10 @@ async fn run_job(
             .fetch_add(i32::try_from(chunk.len()).unwrap_or(0), Ordering::SeqCst);
     }
     crate::db::query(
-        "DELETE FROM ai_call_log WHERE id NOT IN (SELECT id FROM ai_call_log ORDER BY created_at DESC LIMIT $1)",
+        "DELETE FROM ai_call_log WHERE member_id = $1 AND id NOT IN \
+         (SELECT id FROM ai_call_log WHERE member_id = $1 ORDER BY created_at DESC, id DESC LIMIT $2)",
     )
+    .bind(member_id)
     .bind(LOG_RETENTION)
     .execute(&state.db)
     .await?;
