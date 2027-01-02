@@ -1,6 +1,6 @@
 # Feature: CSV transaction import (trades and bank/card statements)
 
-> Last updated: 2026-12-28
+> Last updated: 2026-12-31
 
 ## Context
 
@@ -71,6 +71,28 @@ Cash mode replaces the last two steps:
 ```
 map rows ─► drop lines already held ─► autoCategorize ─► insert(is_manual) ─► manual ledger? compute_manual_ledger_balance + rebuild snapshots
 ```
+
+### Trade mapping
+
+- **Header guesses**: `account_type` is never the side, and `datetime` is not the date when the file also
+  has a `date` column. Both come first in Trade Republic's export.
+- **Fees**: when the trades of the file hold negative fees and no positive one, the broker prints charges
+  as outflows and the magnitude is read. When the trades mix both signs, a negative fee stays a per-row
+  error. A file whose only fee is a rebate printed as negative is read as a charge.
+- **Quantity**: a negative one is read as its magnitude on a line that says it is a sale, when every such
+  line of the file has one. In such a file, a sale that takes money out is a cancelled one and stays a
+  per-row error. Any other negative quantity is a per-row error too. Without a signed amount, a file
+  whose only sale is a cancelled one is read as a sale.
+- **Income lines** (dividend, distribution, coupon, interest) are per-row errors, even when they carry
+  the shares held. A reinvested one with a negative amount is a purchase. Any other side that is neither
+  a buy nor a sell follows the sign of the amount, as does a blank one. An explicit `sideValueMap` entry
+  wins over both.
+
+These rules read Trade Republic's own transaction export with the suggested mapping. The file covers
+every Trade Republic account at once (`account_type`), and a second import of the same period adds the
+trades again: export one period at a time, and split the file when it mixes a PEA and a securities account.
+Its separate `tax` column is not read, as no trade field holds a tax: the amount of a taxed trade leaves
+the tax out.
 
 ### Cash-line mapping
 

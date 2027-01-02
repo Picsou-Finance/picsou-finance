@@ -302,6 +302,7 @@ async fn import_trades(
         .flatten()
         .map(|(k, v)| (k.clone(), v.as_str().map(str::to_owned)))
         .collect();
+    let signs = FileSigns::read(data_rows, &mapping, dialect, &side_map);
     let mut to_save = Vec::new();
     let mut errors = Vec::new();
     for (row_number, row) in (first_row..).zip(data_rows) {
@@ -311,6 +312,7 @@ async fn import_trades(
             &mapping,
             dialect,
             &side_map,
+            signs,
             req.fees_included_in_amount,
             account,
         )
@@ -532,10 +534,18 @@ fn looks_like_header(row: &[String], style: DecimalStyle) -> bool {
 
 fn guess_mapping(header: &[String]) -> ColumnMapping {
     let mut m = ColumnMapping::default();
+    let has_date = header
+        .iter()
+        .any(|cell| java_trim(&cell.to_lowercase()) == "date");
     let has = |h: &str, words: &[&str]| words.iter().any(|w| h.contains(w));
     for (i, cell) in header.iter().enumerate() {
         let i = Some(i as i64);
         let h = java_trim(&cell.to_lowercase()).to_owned();
+        // Trade Republic prints a timestamp before `date`, and the account before the `type` that
+        // holds the side.
+        if h == "account_type" || (h == "datetime" && has_date) {
+            continue;
+        }
         if m.date.is_none() && h.contains("date") {
             m.date = i;
         } else if m.side.is_none() && has(&h, &["sens", "side", "type", "operation"]) {
@@ -590,19 +600,79 @@ fn decimal_cell(
         .map_err(|_| format!("Invalid {field} '{}'", raw.unwrap_or("null")))
 }
 
+/// How the trades of the file print what leaves the account. One row cannot tell: the same negative
+/// figure is a charge at one broker and a rebate, or a cancelled sale, at another.
+#[derive(Debug, Clone, Copy, Default)]
+struct FileSigns {
+    /// The fees of the trades are never positive, and some are negative.
+    fees_are_negative: bool,
+    /// Every line that says it is a sale has a negative quantity. One that takes money out is a
+    /// cancelled sale, and does not count.
+    sold_quantities_are_negative: bool,
+}
+
+impl FileSigns {
+    fn read(
+        rows: &[Vec<String>],
+        mapping: &ColumnMapping,
+        dialect: &CsvDialect,
+        side_map: &[(String, Option<String>)],
+    ) -> Self {
+        let figure = |row: &[String], index| {
+            csv::parse_decimal(cell(row, index).as_deref(), dialect.decimal)
+                .ok()
+                .flatten()
+                .filter(|value| !value.is_zero())
+        };
+        let (mut fees, mut sold) = (Vec::new(), Vec::new());
+        for row in rows {
+            let side_cell = cell(row, mapping.side);
+            let amount_cell = cell(row, mapping.amount);
+            let Some(quantity) = figure(row, mapping.quantity) else {
+                continue;
+            };
+            if stated_side(side_cell.as_deref(), side_map) == Some(Ok(TransactionType::Sell))
+                && figure(row, mapping.amount).is_none_or(|a| a > Decimal::ZERO)
+            {
+                sold.push(quantity);
+            }
+            if resolve_side(
+                side_cell.as_deref(),
+                amount_cell.as_deref(),
+                dialect,
+                side_map,
+            )
+            .is_ok()
+            {
+                fees.extend(figure(row, mapping.fees));
+            }
+        }
+        let all_negative =
+            |values: &[Decimal]| !values.is_empty() && values.iter().all(|v| *v < Decimal::ZERO);
+        Self {
+            fees_are_negative: all_negative(&fees),
+            sold_quantities_are_negative: all_negative(&sold),
+        }
+    }
+}
+
 /// TransactionRowMapper.map: one row to an unsaved manual trade, or the user-safe reason.
+#[allow(clippy::too_many_arguments)]
 async fn map_row(
     state: &AppState,
     row: &[String],
     mapping: &ColumnMapping,
     dialect: &CsvDialect,
     side_map: &[(String, Option<String>)],
+    signs: FileSigns,
     fees_included_in_amount: bool,
     account: &Account,
 ) -> Result<(NewTransaction, Option<String>), String> {
+    let side_cell = cell(row, mapping.side);
+    let amount_cell = cell(row, mapping.amount);
     let side = resolve_side(
-        cell(row, mapping.side).as_deref(),
-        cell(row, mapping.amount).as_deref(),
+        side_cell.as_deref(),
+        amount_cell.as_deref(),
         dialect,
         side_map,
     )?;
@@ -610,7 +680,18 @@ async fn map_row(
     let date: NaiveDate = csv::parse_date(date_raw.as_deref(), &dialect.date_format)
         .map_err(|_| format!("Invalid date '{}'", date_raw.as_deref().unwrap_or("null")))?
         .ok_or("Missing date")?;
+    // Where sales are negative, one that takes money out is a cancelled sale: refused, whatever the
+    // sign of its quantity.
+    let sold_as_negative = signs.sold_quantities_are_negative
+        && stated_side(side_cell.as_deref(), side_map) == Some(Ok(TransactionType::Sell));
+    let cancelled =
+        decimal_cell(amount_cell.as_deref(), dialect, "amount")?.is_some_and(|a| a < Decimal::ZERO);
     let raw_quantity = decimal_cell(cell(row, mapping.quantity).as_deref(), dialect, "quantity")?
+        .map(|q| match (sold_as_negative, cancelled) {
+            (true, true) => -q.abs(),
+            (true, false) => -q,
+            (false, _) => q,
+        })
         .filter(|q| *q > Decimal::ZERO)
         .ok_or("Missing or non-positive quantity")?;
     let quantity = fit_numeric_20_8(raw_quantity)?;
@@ -619,6 +700,7 @@ async fn map_row(
     }
     let fees = match decimal_cell(cell(row, mapping.fees).as_deref(), dialect, "fees")? {
         None => Decimal::ZERO,
+        Some(f) if signs.fees_are_negative => fit_numeric_20_8(f.abs())?,
         Some(f) if f < Decimal::ZERO => return Err("Fees cannot be negative".into()),
         Some(f) => fit_numeric_20_8(f)?,
     };
@@ -668,36 +750,67 @@ async fn map_row(
     Ok((tx, isin))
 }
 
+/// What brokers call an income line, in English and French.
+const INCOME_WORDS: [&str; 6] = [
+    "dividend",
+    "distribution",
+    "coupon",
+    "interest",
+    "intérêt",
+    "interet",
+];
+
+fn is_income(lower: &str) -> bool {
+    INCOME_WORDS.iter().any(|w| lower.contains(w))
+}
+
+/// The side the line names itself. None when the cell is blank or says neither.
+fn stated_side(
+    side_cell: Option<&str>,
+    side_map: &[(String, Option<String>)],
+) -> Option<Result<TransactionType, String>> {
+    let raw = java_trim(side_cell.filter(|s| !java_is_blank(s))?);
+    let lower = raw.to_lowercase();
+    if let Some((_, value)) = side_map.iter().find(|(k, _)| k.to_lowercase() == lower) {
+        let wanted = java_trim(value.as_deref().unwrap_or_default()).to_uppercase();
+        return Some(
+            wanted
+                .parse::<TransactionType>()
+                .map_err(|_| format!("No enum constant com.picsou.model.TransactionType.{wanted}")),
+        );
+    }
+    if lower == "s" || lower.contains("vent") || lower.contains("sell") || lower.contains("sale") {
+        return Some(Ok(TransactionType::Sell));
+    }
+    // "Achat" and "acheté" buy; a "détachement de coupon" pays.
+    let detached_income = lower.contains("tach") && is_income(&lower);
+    if lower == "b" || (lower.contains("ach") && !detached_income) || lower.contains("buy") {
+        return Some(Ok(TransactionType::Buy));
+    }
+    None
+}
+
 fn resolve_side(
     side_cell: Option<&str>,
     amount_cell: Option<&str>,
     dialect: &CsvDialect,
     side_map: &[(String, Option<String>)],
 ) -> Result<TransactionType, String> {
-    if let Some(raw) = side_cell.filter(|s| !java_is_blank(s)) {
-        let raw = java_trim(raw);
-        if let Some((_, value)) = side_map
-            .iter()
-            .find(|(k, _)| k.to_lowercase() == raw.to_lowercase())
-        {
-            let wanted = java_trim(value.as_deref().unwrap_or_default()).to_uppercase();
-            return wanted.parse::<TransactionType>().map_err(|_| {
-                format!("No enum constant com.picsou.model.TransactionType.{wanted}")
-            });
-        }
+    if let Some(side) = stated_side(side_cell, side_map) {
+        return side;
+    }
+    let amount = decimal_cell(amount_cell, dialect, "amount")?;
+    // Income can carry the shares held: read by the sign of its amount, a dividend would sell the
+    // position that pays it, and its reversal would buy it again. Only a reinvested one that pays
+    // money out is a purchase.
+    if let Some(raw) = side_cell.map(java_trim) {
         let lower = raw.to_lowercase();
-        if lower == "s"
-            || lower.contains("vent")
-            || lower.contains("sell")
-            || lower.contains("sale")
-        {
-            return Ok(TransactionType::Sell);
-        }
-        if lower == "b" || lower.contains("ach") || lower.contains("buy") {
-            return Ok(TransactionType::Buy);
+        let reinvested = lower.contains("invest") && amount.is_some_and(|a| a < Decimal::ZERO);
+        if is_income(&lower) && !reinvested {
+            return Err(format!("'{raw}' is income, not a BUY or SELL"));
         }
     }
-    match decimal_cell(amount_cell, dialect, "amount")? {
+    match amount {
         Some(amount) if amount < Decimal::ZERO => Ok(TransactionType::Buy),
         Some(_) => Ok(TransactionType::Sell),
         None => Err("Cannot determine BUY/SELL".into()),
