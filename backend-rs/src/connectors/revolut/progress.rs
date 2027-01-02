@@ -142,7 +142,7 @@ impl RevolutProgress {
     }
 
     pub fn phase(&self, member_id: i64, update: PhaseUpdate) {
-        if let Some(job) = self.jobs().get_mut(&member_id) {
+        if let Some(job) = self.jobs().get_mut(&member_id).filter(|job| job.running) {
             job.phase = Some(update.phase);
             if update.remaining_seconds.is_some() {
                 job.remaining_seconds = update.remaining_seconds;

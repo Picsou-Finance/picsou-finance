@@ -61,6 +61,7 @@ describe('SgPanel', () => {
 
     expect(apiPost).not.toHaveBeenCalled()
     expect(screen.getByText('sync.sg.termsRequired')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'sync.reportProblem.action' })).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('checkbox', { name: 'sync.sg.termsConfirm' }))
     fireEvent.click(screen.getByRole('button', { name: 'sync.sg.connect' }))

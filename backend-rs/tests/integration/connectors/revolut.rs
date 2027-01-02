@@ -412,6 +412,37 @@ async fn sidecar_error_statuses_map_to_their_codes_and_friendly_messages() {
     }
 }
 
+/// The report a member files names the step from this phase, so it is read once more on a failure
+/// that comes before the first poll. A 409 answers for another job: its phase is not this one's.
+#[tokio::test]
+async fn a_failed_job_keeps_the_phase_the_sidecar_stopped_in() {
+    for (status, expected) in [(424, Some("CHECKING_SESSION")), (409, None)] {
+        let sidecar = MockServer::start().await;
+        let app = app_with_sidecar(URL, &sidecar).await;
+        let (client, owner) = admin(&app).await;
+        Mock::given(method("POST"))
+            .and(path("/sync"))
+            .respond_with(ResponseTemplate::new(status).set_body_json(json!({ "error": "x" })))
+            .mount(&sidecar)
+            .await;
+        Mock::given(method("GET"))
+            .and(path(format!("/progress/{owner}")))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(json!({ "phase": "CHECKING_SESSION" })),
+            )
+            .mount(&sidecar)
+            .await;
+
+        let progress = discover(&app, &client).await;
+        assert_eq!(progress["done"], true, "status {status}: {progress}");
+        assert_eq!(
+            progress.get("phase").and_then(Value::as_str),
+            expected,
+            "status {status}: {progress}"
+        );
+    }
+}
+
 /// A row as an older release left it: credentials remembered.
 async fn forge_remembered_row(app: &picsou::testing::TestApp, member_id: i64) {
     let encrypted = app

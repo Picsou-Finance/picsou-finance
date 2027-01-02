@@ -43,7 +43,7 @@ export function TradeRepublicLogin({ onConnected, variant, maskedPhone = null }:
   const [authenticator, setAuthenticator] = useState(false)
   const [reconnectDisabled, setReconnectDisabled] = useState(false)
   const [countdown, setCountdown] = useState(0)
-  const { error: errorMsg, errorCode, setError: setErrorMsg } = useConnectorError()
+  const { error: errorMsg, errorCode, errorStep, setError: setErrorMsg } = useConnectorError()
 
   const initiateMutation = useInitiateTrAuth()
   const reconnectMutation = useReconnectTrAuth()
@@ -73,14 +73,14 @@ export function TradeRepublicLogin({ onConnected, variant, maskedPhone = null }:
             watchLostConfirmation(startedAt, {
               onConnected: finishLogin,
               onTimeout: () => {
-                setErrorMsg(t('sync.tr.errors.appValidationTimeout'), 'APP_VALIDATION_TIMEOUT')
+                setErrorMsg(t('sync.tr.errors.appValidationTimeout'), 'APP_VALIDATION_TIMEOUT', 'complete')
                 setProcessId(null)
                 setAuthState('IDLE')
               },
             })
             return
           }
-          setErrorMsg(formatTrAuthError(err, t), extractTypedErrorCode(err))
+          setErrorMsg(formatTrAuthError(err, t), extractTypedErrorCode(err), 'complete')
           setTan('')
           // A dead attempt (refused, timed out, ...) cannot be completed any more: start over.
           // A mistyped code leaves the attempt alive, so the code field stays.
@@ -124,7 +124,7 @@ export function TradeRepublicLogin({ onConnected, variant, maskedPhone = null }:
           setPin('')
           setErrorMsg(null)
         } else {
-          setErrorMsg(formatTrAuthError(err, t), extractTypedErrorCode(err))
+          setErrorMsg(formatTrAuthError(err, t), extractTypedErrorCode(err), 'initiate')
         }
         setProcessId(null)
         setTan('')
@@ -203,7 +203,10 @@ export function TradeRepublicLogin({ onConnected, variant, maskedPhone = null }:
   )
 
   const errorBanner = errorMsg && (
-    <ConnectorErrorCard message={errorMsg} code={errorCode} connectorId="trade-republic" onRetry={dismissError} />
+    <ConnectorErrorCard
+      message={errorMsg} code={errorCode} step={errorStep}
+      connectorId="trade-republic" onRetry={dismissError}
+    />
   )
 
   // No box of its own: the form sits in the add-account dialog or in the Sync page's card.

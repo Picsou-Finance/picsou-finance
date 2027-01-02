@@ -50,7 +50,7 @@ export function RevolutPanel() {
   // This panel is pure auto-sync — no selection step — so a successful discovery immediately
   // persists everything found: refreshes accounts already imported and auto-adds any new
   // pocket/vault.
-  const { errorMsg, errorCode, setErrorMsg, isSyncing, progress, startPending, startDiscovery, attachDiscovery } =
+  const { errorMsg, errorCode, errorStep, setErrorMsg, isSyncing, progress, startPending, startDiscovery, attachDiscovery } =
     useRevolutDiscovery({
       onStart: () => setJustSynced(false),
       onFinished: (data) => {
@@ -63,7 +63,7 @@ export function RevolutPanel() {
             { selectedExternalIds: data.discovered.map((d) => d.externalId), voluntary: false },
             {
               onSuccess: finish,
-              onError: (err) => setErrorMsg(formatApiError(err, t), extractTypedErrorCode(err)),
+              onError: (err) => setErrorMsg(formatApiError(err, t), extractTypedErrorCode(err), 'complete'),
             },
           )
         } else {
@@ -87,7 +87,7 @@ export function RevolutPanel() {
         setJustSynced(false)
       },
       onSyncing: () => attachDiscovery(),
-      onError: (msg, code) => setErrorMsg(msg, code),
+      onError: (msg, code, step) => setErrorMsg(msg, code, step),
     })
 
   // Once signed in (FETCHING) the accounts are read in the background: the member has nothing
@@ -117,7 +117,7 @@ export function RevolutPanel() {
       onSuccess: () => setConfirmingForget(false),
       onError: (err: unknown) => {
         setConfirmingForget(false)
-        setErrorMsg(formatApiError(err, t), extractTypedErrorCode(err))
+        setErrorMsg(formatApiError(err, t), extractTypedErrorCode(err), 'disconnect')
       },
     })
   }
@@ -138,7 +138,10 @@ export function RevolutPanel() {
       </ConnectorStatus>
 
       {errorMsg && (
-        <ConnectorErrorCard message={errorMsg} code={errorCode} connectorId="revolut" onRetry={() => setErrorMsg(null)} />
+        <ConnectorErrorCard
+          message={errorMsg} code={errorCode} step={errorStep}
+          connectorId="revolut" onRetry={() => setErrorMsg(null)}
+        />
       )}
 
       {showRemoteView && (

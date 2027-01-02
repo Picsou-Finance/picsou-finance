@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { TFunction } from 'i18next'
 import type { SyncProgress } from '@/types/api'
-import { isRevolutReady, revolutErrorLabel } from './revolut-phase'
+import { isRevolutReady, revolutErrorLabel, revolutFailedStep } from './revolut-phase'
 
 /** Echoes the key so assertions can see which translation fired. */
 const t = ((key: string) => key) as unknown as TFunction
@@ -52,5 +52,18 @@ describe('isRevolutReady', () => {
     expect(isRevolutReady({
       connected: true, lastSyncedAt: null, webviewLoginSupported: true, remoteLogin: true,
     })).toBe(false)
+  })
+})
+
+describe('revolutFailedStep', () => {
+  it.each([
+    ['CHECKING_SESSION', 'initiate'],
+    ['LOGGING_IN', 'initiate'],
+    ['AWAITING_APPROVAL', 'complete'],
+    ['HARVESTING', 'sync'],
+    ['A_NEW_PHASE', null],
+    [null, null],
+  ])('reads the phase %s as the step %s', (phase, step) => {
+    expect(revolutFailedStep({ ...failed, phase })).toBe(step)
   })
 })

@@ -5,9 +5,9 @@ import { remoteViewport } from '@/components/sync/remote-browser-viewport'
 import { revolutApi } from '@/features/sync/api'
 import { useStartRevolutSync, useSyncProgress } from '@/features/sync/hooks'
 import { syncKeys } from '@/features/sync/keys'
-import { revolutErrorLabel } from '@/features/sync/revolut-phase'
+import { revolutErrorLabel, revolutFailedStep } from '@/features/sync/revolut-phase'
 import { useConnectorError } from '@/features/sync/use-connector-error'
-import { extractTypedErrorCode } from '@/lib/connector-report'
+import { extractTypedErrorCode, type ConnectorReportStep } from '@/lib/connector-report'
 import { formatApiError, getErrorCode } from '@/lib/errors'
 import type { SyncProgress } from '@/types/api'
 
@@ -27,7 +27,7 @@ interface RevolutDiscoveryOptions {
 export function useRevolutDiscovery({ onStart, onFinished }: RevolutDiscoveryOptions) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
-  const { error: errorMsg, errorCode, setError: setErrorMsg } = useConnectorError()
+  const { error: errorMsg, errorCode, errorStep, setError: setErrorMsg } = useConnectorError()
   // Whether a discovery job is currently running (from the moment the 202 comes back
   // to the running → done transition detected below) — gates both the poll and the UI.
   const [isSyncing, setIsSyncing] = useState(false)
@@ -40,11 +40,15 @@ export function useRevolutDiscovery({ onStart, onFinished }: RevolutDiscoveryOpt
   const prevRunningRef = useRef<boolean | undefined>(undefined)
   useEffect(() => {
     const running = progress.data?.running
-    if (prevRunningRef.current === true && running === false) {
+    if (isSyncing && prevRunningRef.current === true && running === false) {
       setIsSyncing(false)
       if (progress.data?.error) {
         // Reacting to the running → done transition detected above, not deriving render state.
-        setErrorMsg(revolutErrorLabel(t, progress.data), progress.data.errorCode ?? null)
+        setErrorMsg(
+          revolutErrorLabel(t, progress.data),
+          progress.data.errorCode ?? null,
+          revolutFailedStep(progress.data),
+        )
       } else {
         onFinished(progress.data)
       }
@@ -61,8 +65,13 @@ export function useRevolutDiscovery({ onStart, onFinished }: RevolutDiscoveryOpt
     setErrorMsg(null)
     onStart()
     startSync.mutate(undefined, {
-      onSuccess: () => setIsSyncing(true),
-      onError: (err: unknown) => setErrorMsg(formatApiError(err, t), extractTypedErrorCode(err)),
+      onSuccess: () => {
+        // The start response is already cached and may contain the final failure.
+        prevRunningRef.current = true
+        setIsSyncing(true)
+      },
+      // The job never started. One that did reports its own failure above, with its phase.
+      onError: (err: unknown) => setErrorMsg(formatApiError(err, t), extractTypedErrorCode(err), 'initiate'),
     })
   }
 
@@ -78,6 +87,7 @@ export function useRevolutDiscovery({ onStart, onFinished }: RevolutDiscoveryOpt
   return {
     errorMsg,
     errorCode,
+    errorStep,
     setErrorMsg,
     isSyncing,
     progress,
@@ -92,7 +102,7 @@ export type RevolutWebviewState = 'IDLE' | 'STARTING' | 'WAITING' | 'FETCHING'
 interface RevolutWebviewOptions {
   onStart?: () => void
   onSyncing: () => void
-  onError: (message: string, errorCode?: string | null) => void
+  onError: (message: string, errorCode?: string | null, step?: ConnectorReportStep | null) => void
 }
 
 function webviewErrorForCode(t: (key: string) => string, errorCode?: string): string | null {
@@ -168,7 +178,7 @@ export function useRevolutWebview({ onStart, onSyncing, onError }: RevolutWebvie
             setProcessId(null)
             setWebviewState('IDLE')
             void queryClient.invalidateQueries({ queryKey: syncKeys.revolut() })
-            onError(webviewErrorMessage(t, res.errorCode), res.errorCode ?? null)
+            onError(webviewErrorMessage(t, res.errorCode), res.errorCode ?? null, 'webview')
           }
         })
         .catch((err) => {
@@ -178,7 +188,7 @@ export function useRevolutWebview({ onStart, onSyncing, onError }: RevolutWebvie
           setProcessId(null)
           setWebviewState('IDLE')
           void queryClient.invalidateQueries({ queryKey: syncKeys.revolut() })
-          onError(formatWebviewError(t, err), extractTypedErrorCode(err))
+          onError(formatWebviewError(t, err), extractTypedErrorCode(err), 'webview')
         })
         .finally(() => {
           inFlight = false
@@ -201,7 +211,7 @@ export function useRevolutWebview({ onStart, onSyncing, onError }: RevolutWebvie
       if (!result.processId) {
         setWebviewState('IDLE')
         void queryClient.invalidateQueries({ queryKey: syncKeys.revolut() })
-        onError(t('sync.revolut.errors.serverError'), 'INTERNAL_ERROR')
+        onError(t('sync.revolut.errors.serverError'), 'INTERNAL_ERROR', 'webview')
         return
       }
       setProcessId(result.processId)
@@ -210,7 +220,7 @@ export function useRevolutWebview({ onStart, onSyncing, onError }: RevolutWebvie
     } catch (err) {
       setWebviewState('IDLE')
       void queryClient.invalidateQueries({ queryKey: syncKeys.revolut() })
-      onError(formatWebviewError(t, err), extractTypedErrorCode(err))
+      onError(formatWebviewError(t, err), extractTypedErrorCode(err), 'webview')
     } finally {
       startingRef.current = false
     }

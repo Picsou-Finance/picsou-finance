@@ -50,7 +50,7 @@ export function BoursoPanel({ onConnected }: BoursoPanelProps = {}) {
 
   const {
     error, setError, formatSyncError, formatError,
-    statusError, visibleError, visibleErrorCode, canReportError,
+    statusError, visibleError, visibleErrorCode, visibleErrorStep, canReportError,
   } = useSidecarErrors("sync.bourso", status, signIn.signingIn)
 
   const resetAuth = () => {
@@ -76,7 +76,7 @@ export function BoursoPanel({ onConnected }: BoursoPanelProps = {}) {
           signIn.done()
         },
         onError: (value) => {
-          setError(formatError(value), extractTypedErrorCode(value))
+          setError(formatError(value), extractTypedErrorCode(value), "complete")
           setAuthState("ERROR")
         },
       }
@@ -125,6 +125,7 @@ export function BoursoPanel({ onConnected }: BoursoPanelProps = {}) {
         <ConnectorErrorCard
           message={visibleError}
           code={visibleErrorCode}
+          step={visibleErrorStep}
           connectorId={canReportError ? "bourso" : undefined}
           onRetry={error || statusError ? () => {
             setError(null)
@@ -171,7 +172,7 @@ export function BoursoPanel({ onConnected }: BoursoPanelProps = {}) {
           onSync={() => {
             setError(null)
             sync.mutate(undefined, {
-              onError: (value) => setError(formatSyncError(value), extractTypedErrorCode(value)),
+              onError: (value) => setError(formatSyncError(value), extractTypedErrorCode(value), "sync"),
             })
           }}
           onSignInAgain={visibleError && !statusError ? () => {
@@ -203,7 +204,7 @@ export function BoursoPanel({ onConnected }: BoursoPanelProps = {}) {
             },
             onError: (value) => {
               setConfirmingDisconnect(false)
-              setError(formatError(value), extractTypedErrorCode(value))
+              setError(formatError(value), extractTypedErrorCode(value), "disconnect")
             },
           })
         }}
@@ -222,7 +223,7 @@ export function BoursoPanel({ onConnected }: BoursoPanelProps = {}) {
                   setPassword("")
                   if (result.mfaRequired) {
                     if (!result.processId) {
-                      setError(t("sync.bourso.errors.formatChanged"), "UPSTREAM_FORMAT_CHANGED")
+                      setError(t("sync.bourso.errors.formatChanged"), "UPSTREAM_FORMAT_CHANGED", "initiate")
                       setAuthState("ERROR")
                       return
                     }
@@ -240,7 +241,7 @@ export function BoursoPanel({ onConnected }: BoursoPanelProps = {}) {
                 },
                 onError: (value) => {
                   setPassword("")
-                  setError(formatError(value), extractTypedErrorCode(value))
+                  setError(formatError(value), extractTypedErrorCode(value), "initiate")
                   setAuthState("ERROR")
                 },
               }
