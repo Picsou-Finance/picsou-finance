@@ -31,27 +31,14 @@ import { groupSeries } from './recurring-view'
 /** The upcoming list looks a month ahead: further out, it repeated every series three times. */
 const UPCOMING_DAYS = 30
 
-/**
- * A monthly total, its figure in the rows' amount column: each row below ends on its menu, a
- * 28 px button after a 4 px gap, and a total flush with the card's edge stood off that column.
- */
-function RowAlignedAmount({ value }: { value: number }) {
-  return (
-    <span className="inline-flex items-center gap-1">
-      <CurrencyDisplay value={value} showSign colorBySign="inflow" />
-      <span aria-hidden className="w-7 shrink-0" />
-    </span>
-  )
-}
-
-/** A group's name over its rows. Its monthly total is a line of the table above the lists. */
+/** A group's name over its rows. Its monthly total is a figure of the table above the lists. */
 function GroupHeader({ label }: { label: string }) {
   return <Text type="label" color="secondary">{label}</Text>
 }
 
 /**
  * `/budget/subscriptions`: what comes back every week, month or year. Suggestions wait at the top
- * for a yes or a no; the followed series come next, their monthly totals first, one a line, then
+ * for a yes or a no; the followed series come next, their monthly totals first, then
  * expenses and income; the ignored ones fold away under them; the coming month's dues close the page.
  */
 export function RecurringTab() {
@@ -125,21 +112,21 @@ export function RecurringTab() {
         )}
         {ready && followed > 0 && (
           <div className="flex flex-col gap-5">
-            {/* The totals first, one a line: at the end of each group's heading, they stood in a
-                column of their own, off the rows' amounts by the width of the row menus. */}
+            {/* The totals first: at the end of each group's heading, they stood in a column of
+                their own, off the rows' amounts by the width of the row menus. */}
             <FactTable>
               {groups.expenses.length > 0 && (
                 <FactRow
                   id="expenses"
                   label={t('budget.recurring.expensesPerMonth')}
-                  value={<RowAlignedAmount value={-summary.monthlyExpenses} />}
+                  value={<CurrencyDisplay value={-summary.monthlyExpenses} showSign colorBySign="inflow" />}
                 />
               )}
               {groups.income.length > 0 && (
                 <FactRow
                   id="income"
                   label={t('budget.recurring.incomePerMonth')}
-                  value={<RowAlignedAmount value={summary.monthlyIncome} />}
+                  value={<CurrencyDisplay value={summary.monthlyIncome} showSign colorBySign="inflow" />}
                 />
               )}
             </FactTable>
@@ -264,7 +251,7 @@ function UpcomingCard({ occurrences, isLoading, isError, onRetry, net }: {
       {/* What the month ahead adds up to closes the list, as the total of a statement: it used
           to open it, in a sentence that also counted the rows and named the end date. */}
       {!isLoading && !isError && occurrences.length > 0 && (
-        <FactTable className="mt-3 border-t border-border pt-3">
+        <FactTable className="mt-3">
           <FactRow id="upcomingTotal" label={t('budget.recurring.upcomingTotal', { date: until })} value={total} />
         </FactTable>
       )}

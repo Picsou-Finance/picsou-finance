@@ -6,7 +6,7 @@ mod java_double;
 mod matcher;
 mod parse;
 mod persist;
-mod xlsx;
+pub(crate) mod xlsx;
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -26,12 +26,14 @@ use crate::db::AsDbHandle;
 use crate::error::{AppError, AppResult};
 use crate::http::json::{Errors, Json, Validate};
 use crate::ledger::accounts::{self, NewAccount};
+use crate::ledger::manual_ledger;
 use crate::ledger::members;
 use crate::ledger::model::{Account, AccountType, CardNature, RecurringCadence};
 use crate::ledger::purchase_history;
 use crate::ledger::sync_values::java_is_blank;
 use crate::ledger::valuation;
 use crate::routes::Routes;
+use crate::sync::after_import;
 use crate::transfer::preview_store::PreviewStore;
 use crate::transfer::upload::{MAX_UPLOAD_BYTES, MultipartForm};
 
@@ -466,6 +468,7 @@ async fn execute(
     parsed: &ParsedData,
     req: &ImportRequest,
 ) -> AppResult<ImportResultResponse> {
+    let started = state.clock.now();
     members::find_by_id(&state.db, member_id)
         .await?
         .ok_or_else(|| AppError::NotFound("Family member not found".into()))?;
@@ -522,6 +525,7 @@ async fn execute(
         .prefetch(&needs, state.clock.today())
         .await;
     let mut tx = state.db.begin().await?;
+    members::lock_no_key(&mut tx, member_id).await?;
     for mapping in mappings {
         let Some(finary) = by_key.get(&mapping.key()).copied() else {
             continue;
@@ -561,14 +565,14 @@ async fn execute(
         result.snapshots_created += persist::reconstruct_snapshots(
             &mut tx.as_handle(),
             prices,
-            account.id,
+            &account,
             finary,
             &parsed.transactions,
-            today,
             now,
+            state.clock.zone(),
         )
         .await?;
-        // The rebuild replaced every DERIVED row: a property or a loan is carried back again
+        // The rebuild deleted the days drawn before: a property or a loan is carried back again
         // before the imported history (#1490).
         purchase_history::refresh(&mut tx.as_handle(), prices, &account, today, now).await?;
         result.transactions_imported += persist::import_transactions(
@@ -577,8 +581,10 @@ async fn execute(
             finary,
             &parsed.transactions,
             now,
+            state.clock.zone(),
         )
         .await?;
+        manual_ledger::open_from_source(&mut tx.as_handle(), &account, prices, today, now).await?;
         result.imported_accounts.push(ImportedAccountSummary {
             id: account.id,
             name: account.name,
@@ -589,6 +595,7 @@ async fn execute(
         });
     }
     tx.commit().await?;
+    after_import::run(state, member_id, started).await;
     Ok(result)
 }
 

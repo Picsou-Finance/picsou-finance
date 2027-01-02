@@ -32,6 +32,9 @@ const EXAMPLE_AMOUNT_PLACEHOLDER = /placeholder\s*=\s*(?:\{\s*)?(["'`])(?!0\1|0+
 // Any variant prefix counts (sm:focus:, dark:focus-visible:, group-focus:).
 const ONE_OFF_FOCUS_CLASS = /(?:^|[\s"'`:])(?:group-)?focus(?:-visible|-within)?:/
 
+// WebKit carries a child's bottom margin that ends a CSS column over to the top of the next column.
+const COLUMN_CHILD_MARGIN = /\[&>\*\]:mb-/
+
 /** The JSX opening tag around `index`, so a class list split over several lines is read whole. */
 function enclosingTag({ content, index }: Hit): string {
   const open = content.lastIndexOf('<', index)
@@ -59,6 +62,15 @@ describe('layout and form guardrails', () => {
     expect(
       scan(sources, BARE_FR_TRACK),
       'A bare fr track grows with its content: write minmax(0,1fr) so long strings truncate.',
+    ).toEqual([])
+  })
+
+  it('spaces the cards of a CSS column layout with padding, so both columns start level in WebKit', () => {
+    const columnFiles = sources.filter(([, content]) => /\bcolumns-\d/.test(content))
+    expect(columnFiles.length).toBeGreaterThan(0)
+    expect(
+      scan(columnFiles, COLUMN_CHILD_MARGIN),
+      'Wrap each card and give the wrapper [&>*]:pb-4 with [&>*]:break-inside-avoid, not [&>*]:mb-4.',
     ).toEqual([])
   })
 

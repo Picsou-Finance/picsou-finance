@@ -1,6 +1,6 @@
 # Feature: CIC and Crédit Mutuel online-banking sync (livrets)
 
-> Last updated: 2026-12-17
+> Last updated: 2027-01-02
 
 ## Context
 
@@ -127,7 +127,8 @@ balance.
   backend finishes regardless: `http::finish_login_completions` runs the completion as its own task,
   since axum drops a handler whose client left. A
   completion lost without an answer (network error, 502/504) keeps the waiting card and polls the
-  session status for up to 150 s instead of reporting a failure.
+  session status for up to 150 s instead of reporting a failure. A status read that fails during the
+  wait shows no error (see [frontend-error-display.md](frontend-error-display.md#direct-bank-connector-failures)).
 
 ## Crédit Mutuel
 
@@ -162,8 +163,9 @@ login says which site it is for.
   `providerLocked`. A loan's separate lender field remains editable.
   An unlisted account relabelled before that rule is closed once
   its provider is set back to the site's name; one labelled with the other site's name cannot be set
-  back, and is deleted by hand. A manual account is never closed, but only while the site no
-  longer lists it: one the site still lists is synced again and stops being manual.
+  back, and is deleted by hand. A manual account is never closed; one converted to an SCPI or a peer
+  loan is not synced either while the site still lists it. Of another type, a listed one is synced
+  again and stops being manual.
 - **Going back to an older version**: a version that predates this ignores the stored `bank` and
   would replay Crédit Mutuel credentials at `www.cic.fr` on its next unattended re-login. A member
   connected to Crédit Mutuel disconnects before the downgrade.
@@ -190,7 +192,8 @@ including rejection during an explicit reconnect. That reconnect clears credenti
 transaction only if they still match the rejected value and the connection has not been removed
 since it started. A newer login's credentials survive an older rejection. The member must enter
 new credentials after rejection. `SESSION_EXPIRED` also makes the session inactive but keeps the
-credentials for reconnect. Other sync failures leave the session active for retry.
+credentials for reconnect, and so does an `ACTION_REQUIRED` answered to the stored password (see
+below). Other sync failures leave the session active for retry.
 
 **Refused logins** (shared with Crédit Mutuel Épargne Salariale, in `euro_info.rs` and the
 Python `euro_information` client alike). Every error banner of the refused page (`blocmsg err` or
@@ -201,18 +204,26 @@ itself (`accès est bloqué`…) counts even when the login page showed it: a re
 make the login page carry the lock. A wrong login or password, or a locked access (`bloqué`,
 `pas autorisé à accéder à ce service`), is `INVALID_CREDENTIALS`, worded "rejected the …
 password, or locked the access": the stored password is forgotten, never replayed against an
-access the site locks. Any other banner is `ACTION_REQUIRED`: the member logs in once on the
-bank's website to see why.
+access the site locks. Past the first banner, `bloqué` counts only in a banner that also names the
+login (`accès`, `compte`, `identifiant`, `mot de passe`, `code`, `connexion`, `espace`): "Votre carte
+est bloquée" below another refusal says nothing of the password (#1494). Any other banner
+is `ACTION_REQUIRED`: the member logs in once on the bank's website to see why.
 
 When the login form comes back without a banner of its own, the visible text the refused page
 shows that the login page did not is read the same way, with a locked access matched only as the
 access itself (`accès est bloqué`, `accès bloqué`…), since a help panel can say "carte bloquée".
-Text naming a wrong password or a locked access counts even if the login page carried it hidden.
+Text naming a wrong password or a locked access counts even if the login page carried it hidden,
+or shows a piece of it that a tag splits off (`<b>Mot de passe</b> est faux`). The bare
+`accès bloqué` is the exception, its pieces count only when new: a login page whose menu reads
+"Demande d'accès" then "Bloqué ?" would otherwise forget the password at each refusal.
 Crédit Mutuel Épargne Salariale answers a wrong code this way, with "Votre code d'accès est
 inconnu ou votre mot de passe est faux." in no banner at all: `INVALID_CREDENTIALS`. No such
 text, or text the connector does not know, is `ACTION_REQUIRED`. These cases used to read as
 `UPSTREAM_FORMAT_CHANGED` and sent "broken connector" reports (#1170) for what was the bank
-refusing; like that code, `ACTION_REQUIRED` leaves the session active. A redirect back to the
+refusing. Answered to a sync that logs in again with the stored password, `ACTION_REQUIRED` ends
+the session but keeps the password (#1378): it may be a wrong password in words the connector does
+not know, and every scheduled sync replaying it would lock the access. The member reconnects once
+the bank's website lets them in. A login the member starts leaves the session as it was. A redirect back to the
 login form without a banner of its own stays `INVALID_CREDENTIALS`, the way the site answers a
 wrong password once the form is accepted. Only a page with no banner that is neither the login
 form nor the customer space is `UPSTREAM_FORMAT_CHANGED`.
@@ -237,7 +248,7 @@ removes its credentials immediately. Unexpired attempts remain available for SMS
 
 An incorrect SMS code keeps the attempt and code form available, so the member can correct it
 without another login. An expired session stays in **Sync all** even when its first import created
-no accounts. Its reconnect action uses stored credentials when available.
+no accounts. Its reconnect action signs in from the dialog, with the stored credentials when there are any.
 
 MCP `get_sync_status` reports CIC alongside full synchronization, including queued, running,
 completed, and failed imports. `SESSION_EXPIRED` and `INVALID_CREDENTIALS` report `NEEDS_REAUTH`.
@@ -265,7 +276,7 @@ timed-out one. A login or SMS-code submission is never sent twice; after the lon
 code the closed connection is already out of the pool, so only the 2 s poll cadence races it.
 
 The current account also comes from Enable Banking when that connection exists: hide one of the
-two in Settings → Accounts.
+two in Settings → Sync, under Shown accounts.
 
 ## Regression coverage
 

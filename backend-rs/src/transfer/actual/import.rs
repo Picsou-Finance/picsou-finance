@@ -1,7 +1,7 @@
 //! Mapping validation, the re-import sync plan and the transactional import
 //! (ActualBudgetImportService.resolve, syncPlan, executeImport).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::db::AsDbHandle;
 use crate::db::DbHandle;
@@ -17,7 +17,8 @@ use crate::error::{AppError, AppResult};
 use crate::ledger::accounts::{self, NewAccount};
 use crate::ledger::model::{Account, AccountType, Category, CategoryKind, NewTransaction};
 use crate::ledger::sync_values::java_is_blank;
-use crate::ledger::{categorize, manual_ledger, transactions, valuation};
+use crate::ledger::{categorize, manual_ledger, members, transactions, valuation};
+use crate::sync::after_import;
 use crate::transfer::preview_store::Entry;
 
 /// Keeps each ANY list well under what one statement should carry.
@@ -646,6 +647,7 @@ pub(super) async fn execute(
         .prefetch(&needs, state.clock.today())
         .await;
     let mut tx = state.db.begin().await?;
+    members::lock_no_key(&mut tx, member_id).await?;
     let mut resolved = resolve(&mut tx.as_handle(), budget, request, member_id).await?;
     if resolved.plan.large_deletion && !request.acknowledge_large_deletion {
         return Err(bad(format!(
@@ -732,6 +734,16 @@ pub(super) async fn execute(
             .iter()
             .map(|c| (c.id.as_str(), c))
             .collect();
+        let prices = &*state.ledger.prices;
+        // In id order, as each is locked.
+        let zone = state.clock.zone();
+        let mut counted = BTreeMap::new();
+        for &i in &plan.to_add {
+            counted.insert(resolved.targets[&budget.transactions[i].account_id].id, HashMap::new());
+        }
+        for (id, days) in &mut counted {
+            *days = manual_ledger::counted_days(&mut tx.as_handle(), *id, zone).await?;
+        }
         for &i in &plan.to_add {
             let source = &budget.transactions[i];
             let row = to_transaction(
@@ -745,7 +757,8 @@ pub(super) async fn execute(
                 &resolved.target_categories,
                 transfer_category.as_ref(),
             );
-            transactions::insert(&mut tx, &row, now).await?;
+            let at = counted[&row.account_id].get(&row.date).copied();
+            transactions::insert(&mut tx, &row, at.unwrap_or(now)).await?;
         }
 
         // Accounts an Actual import created follow their ledger, whichever mapping a re-import
@@ -766,7 +779,6 @@ pub(super) async fn execute(
                 ledger.push(account.clone());
             }
         }
-        let prices = &*state.ledger.prices;
         for mut account in ledger {
             let balance = manual_ledger::compute_manual_ledger_balance(
                 &mut tx.as_handle(),
@@ -781,8 +793,8 @@ pub(super) async fn execute(
                 &mut tx.as_handle(),
                 &account,
                 prices,
-                today,
                 now,
+                zone,
             )
             .await?;
         }
@@ -816,6 +828,7 @@ pub(super) async fn execute(
     match outcome {
         Ok(result) => {
             store.complete(token, entry);
+            after_import::run(state, member_id, now).await;
             Ok(result)
         }
         Err(e) => {

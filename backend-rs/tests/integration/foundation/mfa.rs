@@ -296,6 +296,78 @@ async fn trusted_device(app: &TestApp) -> Client {
     device
 }
 
+/// Signs in with 2FA and "Remember me", without trusting the device.
+async fn remember_without_trust(app: &TestApp, secret: &str) -> Client {
+    let device = app.client();
+    device
+        .post("/api/auth/login")
+        .json(&json!({"username": ADMIN_USERNAME, "password": ADMIN_PASSWORD, "rememberMe": true}))
+        .send()
+        .await;
+    let verified = device
+        .post("/api/auth/mfa/verify")
+        .json(&json!({"code": code(app, secret), "trustDevice": false}))
+        .send()
+        .await;
+    assert_eq!(verified.status, StatusCode::OK);
+    device
+}
+
+/// Such a device two access tokens later, with the 2FA secret. The first restore cleared its
+/// persistent cookie, so only its refresh token ties it to the list of devices.
+async fn untrusted_remembered_device(app: &TestApp) -> (Client, String) {
+    let (secret, _) = enroll(app, &app.login_admin().await).await;
+    app.clock.advance(Duration::from_secs(30));
+    let device = remember_without_trust(app, &secret).await;
+    for _ in 0..2 {
+        app.clock.advance(Duration::from_secs(15 * 60 + 1));
+        assert_eq!(
+            device.post("/api/auth/refresh").send().await.status,
+            StatusCode::OK
+        );
+    }
+    assert_eq!(device.cookie("persistent_token").unwrap_or_default(), "");
+    (device, secret)
+}
+
+#[tokio::test]
+async fn an_untrusted_remembered_device_is_signed_out_when_revoked() {
+    let app = TestApp::with_admin().await;
+    let (device, _) = untrusted_remembered_device(&app).await;
+    let sessions = device.get("/api/auth/sessions").send().await.json();
+    assert_eq!(sessions.as_array().unwrap().len(), 1);
+    let revoked = device
+        .delete(&format!("/api/auth/sessions/{}", sessions[0]["id"]))
+        .send()
+        .await;
+    assert_eq!(revoked.status, StatusCode::NO_CONTENT);
+    assert_eq!(
+        device.post("/api/auth/refresh").send().await.status,
+        StatusCode::UNAUTHORIZED
+    );
+}
+
+#[tokio::test]
+async fn an_untrusted_remembered_device_keeps_itself_when_it_signs_the_others_out() {
+    let app = TestApp::with_admin().await;
+    let (device, secret) = untrusted_remembered_device(&app).await;
+    let sessions = device.get("/api/auth/sessions").send().await.json();
+    assert_eq!(sessions[0]["current"], true);
+    let other = remember_without_trust(&app, &secret).await;
+    assert_eq!(
+        device.delete("/api/auth/sessions").send().await.status,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        device.post("/api/auth/refresh").send().await.status,
+        StatusCode::OK
+    );
+    assert_eq!(
+        other.post("/api/auth/refresh").send().await.status,
+        StatusCode::UNAUTHORIZED
+    );
+}
+
 #[tokio::test]
 async fn a_forged_persistent_token_with_a_valid_series_does_not_bypass_mfa() {
     let app = TestApp::with_admin().await;

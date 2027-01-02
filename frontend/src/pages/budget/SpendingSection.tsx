@@ -11,6 +11,7 @@ import { CardTitleRow } from '@/components/shared/CardTitleRow'
 import { CashflowSankey } from '@/components/shared/CashflowSankey'
 import { CurrencyDisplay } from '@/components/shared/CurrencyDisplay'
 import { ErrorState } from '@/components/shared/ErrorState'
+import { FactRow, FactTable } from '@/components/shared/FactTable'
 import { flowWithoutTransfers, hasTransferMovements } from '@/components/shared/flow-utils'
 import { useCashflowFlow, useSpendingByCategory } from '@/features/budget/hooks'
 import type { CashflowPeriod, CashflowFlowResponse, CategorySpend } from '@/types/api'
@@ -48,18 +49,16 @@ function YearSummary({ flow }: { flow: CashflowFlowResponse }) {
     { key: 'net', label: t('budget.cashflow.net'), value: flow.net, signed: true },
   ]
   return (
-    <dl className="flex flex-wrap gap-x-6 gap-y-1">
+    <FactTable>
       {parts.map((part) => (
-        <div key={part.key} className="flex items-baseline gap-1.5">
-          <dt><Text type="supporting" color="secondary">{part.label}</Text></dt>
-          <dd>
-            <Text weight="medium" hasTabularNumbers>
-              <CurrencyDisplay value={part.value} showSign={part.signed} colorBySign={part.signed ? 'inflow' : undefined} className="whitespace-nowrap" />
-            </Text>
-          </dd>
-        </div>
+        <FactRow
+          key={part.key}
+          id={part.key}
+          label={part.label}
+          value={<CurrencyDisplay value={part.value} showSign={part.signed} colorBySign={part.signed ? 'inflow' : undefined} className="whitespace-nowrap" />}
+        />
       ))}
-    </dl>
+    </FactTable>
   )
 }
 
@@ -251,18 +250,14 @@ export function SpendingSection() {
               those who want to follow every euro from income to spending. */}
           {flowOpen && (
             <div id="budget-flow-diagram" className="flex flex-col gap-4">
-              {(showTransferToggle || period === 'YTD') && (
-                <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
-                  {period === 'YTD' && <YearSummary flow={flow.data} />}
-                  {showTransferToggle && (
-                    <Switch
-                      label={t('budget.flow.includeTransfers')}
-                      value={includeTransfers}
-                      onChange={setIncludeTransfers}
-                      size="sm"
-                    />
-                  )}
-                </div>
+              {period === 'YTD' && <YearSummary flow={flow.data} />}
+              {showTransferToggle && (
+                <Switch
+                  label={t('budget.flow.includeTransfers')}
+                  value={includeTransfers}
+                  onChange={setIncludeTransfers}
+                  size="sm"
+                />
               )}
               {!hasFlow || !displayedFlow ? (
                 <Text color="secondary" className="py-6 text-center">{t('budget.flow.empty')}</Text>

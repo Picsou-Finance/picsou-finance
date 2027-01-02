@@ -1,7 +1,7 @@
 import '@testing-library/jest-dom/vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
 
 const { apiGet, apiPost, apiDelete } = vi.hoisted(() => ({
@@ -77,6 +77,10 @@ describe('BnpTab', () => {
     apiGet.mockResolvedValue({ data: DISCONNECTED })
   })
 
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
   it('asks for the customer number and the brand only, never a password', async () => {
     apiPost.mockResolvedValue({ data: INITIATED })
     renderTab()
@@ -87,6 +91,15 @@ describe('BnpTab', () => {
     await waitFor(() =>
       expect(apiPost).toHaveBeenCalledWith('/bnp/auth/initiate', { customerId: '1234567890', brand: 'hellobank' }),
     )
+  })
+
+  it('says that Hello bank! was never run on a real account, and says nothing of the kind for BNP Paribas', async () => {
+    renderTab()
+    const hellobank = await screen.findByRole('radio', { name: 'sync.bnp.brands.hellobank' })
+    expect(screen.queryByText('sync.unverifiedConnector')).not.toBeInTheDocument()
+
+    fireEvent.click(hellobank)
+    expect(screen.getByText('sync.unverifiedConnector')).toBeInTheDocument()
   })
 
   it('refuses a customer number outside 7 to 10 digits before calling the bank', async () => {
@@ -188,6 +201,26 @@ describe('BnpTab', () => {
     await waitFor(() => expect(apiPost).toHaveBeenCalledWith('/bnp/sync'))
   })
 
+  it.each([
+    ['the approval', 'APPROVAL_PENDING', 'sync.bnp.approvalPrompt'],
+    ['the SMS code', 'CODE_REQUIRED', 'sync.bnp.codePrompt'],
+  ])('shows no error for a status read that fails while it waits for %s', async (_, status, prompt) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    await reachKeypad()
+    for (let i = 0; i < 6; i++) fireEvent.click(keyButtons()[i])
+    apiPost.mockImplementation((url: string) =>
+      url === '/bnp/auth/keypad' ? Promise.resolve({ data: { processId: 'p1', status } }) : new Promise(() => {}),
+    )
+    fireEvent.click(validateButton())
+    await screen.findByText(prompt)
+
+    // The regular status read comes every 30 s.
+    apiGet.mockRejectedValue(new Error('Network Error'))
+    await act(() => vi.advanceTimersByTimeAsync(31_000))
+    expect(screen.getByText(prompt)).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
   it('never replays the login after a wrong password', async () => {
     await reachKeypad()
     for (let i = 0; i < 6; i++) fireEvent.click(keyButtons()[i])
@@ -208,6 +241,23 @@ describe('BnpTab', () => {
     await signIn()
     expect(await screen.findByText('sync.bnp.errors.serverError')).toBeInTheDocument()
     expect(screen.queryByText(/raw upstream detail/)).toBeNull()
+  })
+
+  it('says the bank cannot be reached when its sign-in window has no page to show', async () => {
+    apiGet.mockImplementation((url: string) => {
+      if (url === '/bnp/status') return Promise.resolve({ data: { ...DISCONNECTED, webviewLoginSupported: true } })
+      if (url === '/bnp/webview/status/wv-bnp-down') {
+        return Promise.resolve({ data: { status: 'FAILED', errorCode: 'UPSTREAM_UNAVAILABLE' } })
+      }
+      return Promise.reject(new Error(`unexpected ${url}`))
+    })
+    apiPost.mockResolvedValue({ data: { processId: 'wv-bnp-down', status: 'WAITING_LOGIN' } })
+
+    renderTab()
+    fireEvent.click(await screen.findByRole('button', { name: /sync\.bnp\.webview\.connect/ }))
+
+    expect(await screen.findByText('sync.bnp.errors.unreachable', {}, { timeout: 5000 })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /sync\.bnp\.webview\.connect/ })).toBeEnabled()
   })
 
   it('syncs and disconnects an active session, only after a confirmation', async () => {

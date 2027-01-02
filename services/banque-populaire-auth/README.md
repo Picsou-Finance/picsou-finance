@@ -35,6 +35,9 @@ the wrong type answers `400 {"detail": "INVALID_REQUEST"}` without echoing it.
 | `SUD` | `SUD` |
 | `VAL_DE_FRANCE` | `VAL DE FRANCE` |
 
+`BRED` cannot sign in: the bank's page sends it to `www.bred.fr`, which the allow-list
+refuses (checked 2026-12-22), so the UI does not offer it.
+
 `POST /keypad`, `POST /complete`, `POST /token-check` and `POST /accounts` are
 unchanged. The container listens on port 8001.
 
@@ -67,7 +70,9 @@ unchanged. The container listens on port 8001.
 3. From here the Caisse d'Epargne flow, unchanged: identifier in
    `input[type="text"][id^="neo-input-"]`, the form's `Valider`, the 10
    `.keyboard-button` keys at `/se-connecter/icg/mot-de-passe`, the user's clicks,
-   `Valider`, the Sécur'Pass wait (`(modal:icg/cloudcard)`), the client space.
+   `Valider`, the Sécur'Pass wait (`(modal:icg/cloudcard)`), the client space. The bank
+   sends some customers to its `iag` identity provider instead: same steps, with `iag`
+   in place of `icg` in both paths.
 4. The authorize query is captured from the first authorize request made from the
    client space. The login pages' own authorize (another client, implicit flow, made
    from icgauth) is ignored.

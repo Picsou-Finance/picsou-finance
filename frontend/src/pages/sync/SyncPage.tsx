@@ -56,6 +56,7 @@ const PANELS: Record<Exclude<SyncConnectorId, 'banks'>, LazyExoticComponent<Comp
   'banque-populaire': lazyWithRetry(() => import('./BanquePopulaireTab').then((m) => ({ default: m.BanquePopulaireTab }))),
   lbp: lazyWithRetry(() => import('./LbpTab').then((m) => ({ default: m.LbpTab }))),
   bnp: lazyWithRetry(() => import('./BnpTab').then((m) => ({ default: m.BnpTab }))),
+  sg: lazyWithRetry(() => import('./SgTab').then((m) => ({ default: m.SgTab }))),
   fortuneo: lazyWithRetry(() => import('./FortuneoTab').then((m) => ({ default: m.FortuneoTab }))),
   actual: lazyWithRetry(() => import('./ActualBudgetTab').then((m) => ({ default: m.ActualBudgetTab }))),
 }
@@ -68,7 +69,7 @@ const PANELS: Record<Exclude<SyncConnectorId, 'banks'>, LazyExoticComponent<Comp
 const SIGN_IN_PANELS = new Set<SyncConnectorId>([
   'actual', 'amex', 'amundi', 'banque-populaire', 'bnp', 'bourse-direct', 'bourso', 'caisse-epargne', 'cic', 'cmes',
   'corum', 'degiro', 'finary', 'fortuneo', 'homebank', 'ibkr', 'lbp', 'louve', 'natixis', 'premiere-brique', 'revolut',
-  'simplefin', 'sofidy', 'tr', 'wise', 'yomoni',
+  'simplefin', 'sg', 'sofidy', 'tr', 'wise', 'yomoni',
 ])
 
 const BY_ID = new Map<string, SyncConnectorEntry>(CONNECTOR_CATALOG.map((c) => [c.id, c]))
@@ -130,27 +131,30 @@ function ConnectionList() {
       {groups.length > 0 ? (
         // Two columns, read down the first then the second, as the account groups. A row holds
         // only a name and a caret, so they start narrower than the account groups' 65rem: at
-        // 1280px one column put the caret 900px from the name.
+        // 1280px one column put the caret 900px from the name. The gap under a card is padding,
+        // for the reason the account groups give.
         <div className="@container">
-          <div className="-mb-4 [&>*]:mb-4 [&>*]:break-inside-avoid @min-[42rem]:columns-2 @min-[42rem]:gap-4">
+          <div className="-mb-4 [&>*]:break-inside-avoid [&>*]:pb-4 @min-[42rem]:columns-2 @min-[42rem]:gap-4">
             {groups.map(({ category, entries }) => (
-              <Card key={category} padding={5}>
-                <List
-                  className="picsou-list-ends-card"
-                  density="compact"
-                  edge="outset"
-                  hasDividers
-                  header={<Heading level={2}>{t(`sync.categories.${category}`)}</Heading>}
-                >
-                  {entries.map((connector) => (
-                    <ConnectorRow
-                      key={connector.id}
-                      connector={connector}
-                      unavailable={desktopUnavailable(connector.id)}
-                    />
-                  ))}
-                </List>
-              </Card>
+              <div key={category}>
+                <Card padding={5}>
+                  <List
+                    className="picsou-list-ends-card"
+                    density="compact"
+                    edge="outset"
+                    hasDividers
+                    header={<Heading level={2}>{t(`sync.categories.${category}`)}</Heading>}
+                  >
+                    {entries.map((connector) => (
+                      <ConnectorRow
+                        key={connector.id}
+                        connector={connector}
+                        unavailable={desktopUnavailable(connector.id)}
+                      />
+                    ))}
+                  </List>
+                </Card>
+              </div>
             ))}
           </div>
         </div>

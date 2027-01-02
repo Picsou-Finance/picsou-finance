@@ -10,6 +10,7 @@ import { Skeleton } from '@astryxdesign/core/Skeleton'
 import { Text } from '@astryxdesign/core/Text'
 import { toast } from 'sonner'
 import { CurrencyDisplay } from '@/components/shared/CurrencyDisplay'
+import { ErrorState } from '@/components/shared/ErrorState'
 import { NumericField } from '@/components/shared/NumericInput'
 import { PrivateAmountField } from '@/components/shared/PrivateAmountField'
 import { formatApiError } from '@/lib/errors'
@@ -62,7 +63,7 @@ export function SavingsConfigSection({
 
 function InterestCard({ accountId }: { accountId: number }) {
   const { t } = useTranslation()
-  const { data: interest, isLoading } = useSavingsInterest(accountId, true)
+  const { data: interest, isLoading, isError, error, refetch } = useSavingsInterest(accountId, true)
   const year = new Date().getFullYear()
 
   return (
@@ -74,8 +75,6 @@ function InterestCard({ accountId }: { accountId: number }) {
             <Skeleton height={48} />
           </div>
         ) : interest ? (
-          // One fact a line, as the other figures of an account page: side by side, three
-          // figures read as one run.
           <FactTable>
             {/* Interest already earned is growth: green, as every gain in Picsou. */}
             <FactRow
@@ -85,6 +84,9 @@ function InterestCard({ accountId }: { accountId: number }) {
             <FactRow label={t('savings.projectionFullYear')} value={<CurrencyDisplay value={interest.projectedInterestFullYear} />} />
             <FactRow label={t('savings.projectionNextCapitalization')} value={formatLocalDate(interest.nextCapitalizationDate)} />
           </FactTable>
+        ) : isError ? (
+          // A movement in a currency without a rate, for one: the title alone would say nothing.
+          <ErrorState messageOnly message={formatApiError(error, t)} onRetry={() => void refetch()} />
         ) : null}
       </div>
     </Card>

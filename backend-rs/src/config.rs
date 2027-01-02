@@ -60,6 +60,21 @@ impl Env {
     }
 }
 
+/// The project's report collector, stamped into official builds only (`PICSOU_TELEMETRY_DSN` at
+/// compile time, a repository variable). A build from source or a fork has none, so it can never
+/// report to a server its owner did not choose.
+const BUILT_IN_TELEMETRY_DSN: Option<&str> = option_env!("PICSOU_TELEMETRY_DSN");
+
+/// The operator's own collector, else the build's. Compose always passes the variable, empty when
+/// unset, so blank means "not configured"; any other value that is no DSN, such as `off`, leaves
+/// the instance without a collector and the feature inert.
+fn telemetry_dsn(configured: &str, built_in: Option<&str>) -> String {
+    match configured.trim() {
+        "" => built_in.unwrap_or_default().trim().to_owned(),
+        own => own.to_owned(),
+    }
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum ConfigError {
     #[error("{0}")]
@@ -509,13 +524,15 @@ pub struct Config {
     pub sso: SsoConfig,
     pub enablebanking: EnableBankingConfig,
     pub sidecars: HashMap<&'static str, String>,
-    /// APP_NATIVE_SIDECARS: default the 5 pure-HTTP bank connectors to `native://<service>`.
+    /// APP_NATIVE_SIDECARS, true by default: the 5 pure-HTTP bank connectors run in-process
+    /// (`native://<service>`). `false` sends them back to their Python sidecars for one release.
     pub native_sidecars: bool,
     /// APP_SIDECAR_API_KEY (app.sidecar.api-key), trimmed; None when blank.
     pub sidecar_api_key: Option<String>,
     pub mcp_enabled: bool,
     pub mcp_protocol: crate::mcp::ProtocolMode,
     pub mcp_keep_alive_interval: String,
+    /// Where consented anonymous reports go; see [`telemetry_dsn`]. Not an address: no reports.
     pub telemetry_dsn: String,
     pub telemetry_environment: String,
     pub valuation_enabled: bool,
@@ -669,6 +686,7 @@ pub const SYNC_URLS: &[(&str, &str, &str)] = &[
 pub const NATIVE_SIDECAR_URLS: &[(&str, &str, &str)] = &[
     ("degiro", "DEGIRO_BASE_URL", "https://trader.degiro.nl"),
     ("cmes", "CMES_BASE_URL", "https://www.creditmutuel-ere.fr"),
+    ("cic-ere", "CIC_ERE_BASE_URL", "https://www.cic-ere.fr"),
     ("sofidy", "SOFIDY_BASE_URL", "https://moncompte.sofidy.com"),
     ("cic", "CIC_BASE_URL", "https://www.cic.fr"),
     (
@@ -678,8 +696,8 @@ pub const NATIVE_SIDECAR_URLS: &[(&str, &str, &str)] = &[
     ),
 ];
 
-/// Sidecars with built-in native Rust implementations (opted into via `APP_NATIVE_SIDECARS=true`
-/// or individually via `<BANK>_AUTH_URL=native://<service>`).
+/// Sidecars with built-in native Rust implementations, used unless `APP_NATIVE_SIDECARS=false`
+/// or an explicit `<BANK>_AUTH_URL` says otherwise.
 pub const NATIVE_SIDECAR_SERVICES: &[&str] = &[
     "bourso-auth",
     "cic-auth",
@@ -902,7 +920,7 @@ impl Config {
             None => proxy_ip.map_or(TrustedProxies::None, TrustedProxies::Exact),
         };
 
-        let native_sidecars = bool_or(env, "APP_NATIVE_SIDECARS", false)?;
+        let native_sidecars = bool_or(env, "APP_NATIVE_SIDECARS", true)?;
         let sidecars = sidecars()
             .map(|[name, var, prod, dev_url]| {
                 let value = match env.get(var) {
@@ -1057,7 +1075,7 @@ impl Config {
             mcp_protocol: crate::mcp::ProtocolMode::parse(env.or("MCP_PROTOCOL", "AUTO"))
                 .map_err(invalid)?,
             mcp_keep_alive_interval: env.or("MCP_KEEP_ALIVE_INTERVAL", "60s").to_owned(),
-            telemetry_dsn: env.or("APP_TELEMETRY_DSN", "").to_owned(),
+            telemetry_dsn: telemetry_dsn(env.or("APP_TELEMETRY_DSN", ""), BUILT_IN_TELEMETRY_DSN),
             telemetry_environment: env.or("APP_TELEMETRY_ENVIRONMENT", "production").to_owned(),
             valuation_enabled: bool_or(env, "VALUATION_ENABLED", true)?,
             cerema_api_url: env
@@ -1177,6 +1195,19 @@ mod tests {
     }
 
     #[test]
+    fn the_operators_collector_wins_over_the_build_and_off_leaves_none() {
+        let built_in = Some("https://pub@reports.example/1");
+        assert_eq!(telemetry_dsn("", built_in), "https://pub@reports.example/1");
+        assert_eq!(telemetry_dsn("  ", None), "");
+        assert_eq!(
+            telemetry_dsn(" https://own@home.example/2 ", built_in),
+            "https://own@home.example/2"
+        );
+        let off = telemetry_dsn("off", built_in);
+        assert!(crate::admin::telemetry::envelope::Dsn::parse(&off).is_none());
+    }
+
+    #[test]
     fn the_archive_environment_keeps_the_inline_enable_banking_key() {
         let mut env = base_env();
         env.set("ENABLEBANKING_PRIVATE_KEY_PATH", "");
@@ -1189,8 +1220,10 @@ mod tests {
     }
 
     #[test]
-    fn native_sidecars_flag_defaults_off_and_opts_in_the_five_http_banks() {
-        let off = Config::load(&base_env()).unwrap();
+    fn native_sidecars_default_on_and_opt_out_for_the_five_http_banks() {
+        let mut env = base_env();
+        env.set("APP_NATIVE_SIDECARS", "false");
+        let off = Config::load(&env).unwrap();
         assert!(!off.native_sidecars);
         assert_eq!(
             off.sidecar_url("bourso-auth"),
@@ -1203,7 +1236,6 @@ mod tests {
         assert_eq!(off.sidecar_url("tr-auth"), Some("http://tr-auth:8001"));
 
         let mut env = base_env();
-        env.set("APP_NATIVE_SIDECARS", "true");
         let on = Config::load(&env).unwrap();
         assert!(on.native_sidecars);
         for service in NATIVE_SIDECAR_SERVICES {
@@ -1217,7 +1249,7 @@ mod tests {
         assert_eq!(on.sidecar_url("tr-auth"), Some("http://tr-auth:8001"));
         assert_eq!(on.sidecar_url("bnp-auth"), Some("http://bnp-auth:8001"));
 
-        // Explicit per-bank URL overrides APP_NATIVE_SIDECARS.
+        // An explicit per-bank URL wins over the default.
         env.set("BOURSO_AUTH_URL", "http://127.0.0.1:8004");
         let overridden = Config::load(&env).unwrap();
         assert_eq!(

@@ -5,7 +5,6 @@ mod api;
 mod client;
 mod holdings;
 mod matcher;
-mod persistence;
 mod service;
 mod session;
 mod upstream;
@@ -23,6 +22,7 @@ use crate::http::json::read_json;
 pub use crate::ledger::instrument::TickerResult;
 use crate::ledger::sync_values::java_trim;
 use crate::routes::Routes;
+use crate::sync::after_import;
 pub use api::{AutoSyncStatus, FinaryAutoSyncResponse};
 use api::{
     CheckTotpResponse, ConnectionStatusResponse, ExecuteRequest, ImportResultResponse,
@@ -210,22 +210,30 @@ async fn execute(
     auth: Auth,
     Body(request): Body<ExecuteRequest>,
 ) -> AppResult<axum::Json<ImportResultResponse>> {
-    Ok(axum::Json(
-        service::execute(
-            &state,
-            auth.member_id,
-            request.sync_token.as_deref(),
-            request.mappings.as_deref(),
-        )
-        .await?,
-    ))
+    let _under_way = after_import::under_way(&state);
+    let started = state.clock.now();
+    let result = service::execute(
+        &state,
+        auth.member_id,
+        request.sync_token.as_deref(),
+        request.mappings.as_deref(),
+    )
+    .await?;
+    // Not left to the next member sync: it finds the rows already stored, so it would pair no
+    // further back than its 90 days, and an account with a second factor has none.
+    after_import::run(&state, auth.member_id, started).await;
+    Ok(axum::Json(result))
 }
 
 async fn auto(
     State(state): State<AppState>,
     auth: Auth,
 ) -> AppResult<axum::Json<FinaryAutoSyncResponse>> {
-    Ok(axum::Json(
-        service::auto_sync(&state, auth.member_id).await?,
-    ))
+    let _under_way = after_import::under_way(&state);
+    let started = state.clock.now();
+    let result = service::auto_sync(&state, auth.member_id).await?;
+    if result.status == AutoSyncStatus::Ok {
+        after_import::run(&state, auth.member_id, started).await;
+    }
+    Ok(axum::Json(result))
 }

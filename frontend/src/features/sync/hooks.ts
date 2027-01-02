@@ -4,6 +4,7 @@ import type { QueryKey, UseMutationResult, UseQueryResult } from '@tanstack/reac
 import { QUERY_STALE_TIMES } from '@/lib/constants'
 import { trackFeature } from '@/lib/telemetry'
 import { useInvalidatingMutation } from '@/hooks/use-invalidating-mutation'
+import { type LostConfirmationHandlers, useLostConfirmation } from './use-lost-confirmation'
 import {
   bankSyncApi,
   trApi,
@@ -11,6 +12,7 @@ import {
   cryptoWalletApi,
   finaryApi,
   amexApi,
+  boursoApi,
   revolutApi,
   degiroApi,
   ibkrApi,
@@ -21,6 +23,7 @@ import {
 } from './api'
 import { ACCOUNT_VIEWS, syncKeys } from './keys'
 import { sidecarProviders } from './providers'
+import { isNewSession } from './sign-in-again'
 import type {
   PanelProviderId,
   ProviderCompleteResult,
@@ -33,6 +36,7 @@ import type {
   SidecarProviderId,
 } from './providers'
 import type {
+  BoursoSessionStatus,
   ChainType,
   FinaryAccountMapping,
   FinaryImportRequest,
@@ -205,6 +209,26 @@ export function useCompleteTrAuth() {
   })
 }
 
+/** The backend waits 150 s at most for the confirmation. */
+const TR_LOST_CONFIRMATION_WAIT_MS = 150_000
+
+/**
+ * Follows the login started at `startedAt`. A member can log in again over a session that still works,
+ * which stays active until the new one replaces it: an older session does not count.
+ */
+export function useLostTrConfirmation(waiting: boolean) {
+  const watch = useLostConfirmation(waiting)
+  return (startedAt: string, handlers: LostConfirmationHandlers) => watch({
+    readStatus: async (timeoutMs) => {
+      const { isActive, connectedAt } = await trApi.getSessionStatusWithin(timeoutMs)
+      return { isActive: isActive && !!connectedAt && Date.parse(connectedAt) >= Date.parse(startedAt) }
+    },
+    waitMs: TR_LOST_CONFIRMATION_WAIT_MS,
+    refreshes: [syncKeys.tr(), ...ACCOUNT_VIEWS],
+    ...handlers,
+  })
+}
+
 export function useSyncTradeRepublic() {
   return useInvalidatingMutation({
     mutationFn: () => trApi.sync(),
@@ -289,6 +313,41 @@ export function useProviderComplete<I extends SidecarProviderId>(
         : { writesTo: queryKey, invalidates: [queryKey] }),
   })
   return mutate as UseMutationResult<ProviderCompleteResult<I>, Error, ProviderCompleteVars<I>>
+}
+
+/** The backend waits 150 s at most for the validation in the BoursoBank app. */
+const BOURSO_LOST_CONFIRMATION_WAIT_MS = 150_000
+
+/**
+ * Follows a BoursoBank login whose completion got no answer. `before` is the session read before that
+ * login: it stays active until the new one replaces it, so it does not count.
+ */
+export function useLostBoursoConfirmation(waiting: boolean) {
+  const queryClient = useQueryClient()
+  const watch = useLostConfirmation(waiting)
+  return (
+    before: BoursoSessionStatus | undefined,
+    { onConnected, onTimeout }: { onConnected: (session: BoursoSessionStatus) => void; onTimeout: () => void },
+  ) => {
+    let found: BoursoSessionStatus | undefined
+    watch({
+      readStatus: async (timeoutMs) => {
+        const now = await boursoApi.getStatusWithin(timeoutMs)
+        const isActive = isNewSession(before, now)
+        if (isActive) found = now
+        return { isActive }
+      },
+      waitMs: BOURSO_LOST_CONFIRMATION_WAIT_MS,
+      refreshes: [syncKeys.bourso()],
+      onConnected: () => {
+        if (!found) return
+        // As the lost answer would have: without it the sign-in form is back until the next read.
+        queryClient.setQueryData(syncKeys.bourso(), found)
+        onConnected(found)
+      },
+      onTimeout,
+    })
+  }
 }
 
 export function useProviderSync<I extends SidecarProviderId>(id: I): UseMutationResult<ProviderStatus<I>, Error, void> {
@@ -390,7 +449,7 @@ export function useDisconnectLouve() {
 }
 
 // ---------------------------------------------------------------------------
-// Revolut (on-demand phone+passcode sync)
+// Revolut (discovery of the harvest left by the member's interactive login)
 // ---------------------------------------------------------------------------
 
 export function useRevolutStatus() {
@@ -413,7 +472,7 @@ export function useSyncProgress(provider: 'revolut', enabled: boolean) {
 
 export function useStartRevolutSync() {
   return useInvalidatingMutation({
-    mutationFn: (body: { phoneNumber?: string; passcode?: string }) => revolutApi.startSync(body),
+    mutationFn: () => revolutApi.startSync(),
     writesTo: ['sync', 'revolut', 'progress'],
   })
 }
@@ -422,13 +481,11 @@ export function useConfirmRevolutSync() {
   return useInvalidatingMutation({
     mutationFn: ({
       selectedExternalIds,
-      remember,
       voluntary,
     }: {
       selectedExternalIds: string[]
-      remember: boolean
       voluntary: boolean
-    }) => revolutApi.confirmSync(selectedExternalIds, remember, voluntary),
+    }) => revolutApi.confirmSync(selectedExternalIds, voluntary),
     invalidates: [syncKeys.revolut(), ...ACCOUNT_VIEWS],
   })
 }

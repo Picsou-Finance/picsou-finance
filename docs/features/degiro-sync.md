@@ -1,11 +1,12 @@
 # Feature: DEGIRO sync
 
-> Last updated: 2026-12-22
+> Last updated: 2027-01-02
 > Status: ✅ **Active — validated end-to-end against a live DEGIRO account**
 > (login incl. TOTP, portfolio sync, holdings resolution). Wired into both
 > the DEGIRO tab in `SyncPage` and the unified "Add account" modal
 > (`AddAccountModal` → `DegiroPanel`, mirroring `BourseDirectPanel`).
-> `degiro-auth` runs as a service of `docker/docker-compose.yml`.
+> The app runs the connector itself; the `degiro-auth` service of `docker/docker-compose.yml`
+> serves only with `APP_NATIVE_SIDECARS=false`.
 > See "Known limitations" below for the couple of things still worth
 > double-checking, and "Fixed during live testing" for what a first real
 > account run actually caught.
@@ -121,7 +122,7 @@ position. Holdings that resolve to the same ticker are merged with
 - `backend-rs/src/sync/member_sync.rs` — scheduled and full member sync
 - `backend-rs/migrations/V71__degiro_session.sql`
 - `frontend/src/pages/sync/DegiroTab.tsx` — the DEGIRO tab in `SyncPage`
-- `frontend/src/components/sync/DegiroPanel.tsx` — uses the shared connector controls in both the tab and the wizard. The submit button requires all six TOTP digits.
+- `frontend/src/components/sync/DegiroPanel.tsx` — uses the shared connector controls in both the tab and the wizard. The submit button requires all six TOTP digits. A status read that fails while the panel waits for the code or the approval shows no error: its Retry would drop the attempt (see [frontend-error-display.md](frontend-error-display.md#direct-bank-connector-failures)).
 - `frontend/src/components/shared/AddAccountModal.tsx` — `degiro` wizard step, renders `DegiroPanel`
 - `frontend/src/features/sync/{api,hooks}.ts` — `degiroApi`, `useDegiroSessionStatus` etc.
 

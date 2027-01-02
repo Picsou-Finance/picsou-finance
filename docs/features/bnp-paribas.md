@@ -46,7 +46,7 @@ lock-out limit.
 | `BnpAdapter` | Typed client of the sidecar; maps sidecar HTTP errors to `SidecarErrorCode`. |
 | `BnpSyncService` | `SidecarSyncTemplate` job: queued -> running -> success/failed, startup recovery, IBAN adoption, balance and transaction import, fail-closed rules. |
 | `BnpController` | `/api/bnp/{auth/initiate,auth/keypad,auth/complete,sync,status,session}`, per-IP rate limits (3 logins / 15 min, 5 keypad steps / 15 min, 10 SMS codes / 15 min; each in its own bucket, so a spent keypad budget never refuses a code the bank already sent). |
-| Frontend | `BnpPanel` (Sync tab and Add account): brand choice, the keypad's ten key buttons in place of the form (`ConnectorKeypad`), approval/code step, `BnpTab`. |
+| Frontend | `BnpPanel` (Sync tab and Add account): brand choice, the keypad's ten key buttons in place of the form (`ConnectorKeypad`), approval/code step, `BnpTab`. A status read that fails during that step shows no error (see [frontend-error-display.md](frontend-error-display.md#direct-bank-connector-failures)). |
 | Migration `V150` | Adds `BNP` and its error codes to the two CHECK constraints of `sidecar_session`, rebuilt from V149 (Banque Populaire and Trade Republic kept). |
 
 Security properties: strict host policy checked on every request and on every redirect hop (see
@@ -193,8 +193,8 @@ title as a length, form ids and field names and types, a few element ids. Names 
 - On a complete snapshot, an imported account (`bnp_` external id, same bank: BNP Paribas and Hello
   bank! never close each other's) that the bank no longer lists is closed at zero: balance and cash set to
   0, holdings deleted, a zero balance snapshot written. It is not soft-deleted, which would read as removed
-  by the member and block an account that reopens. A manual account (only while the bank no longer lists
-  it: a listed one is synced again and stops being manual), an Enable Banking link without the
+  by the member and block an account that reopens. A manual account (one converted to an SCPI or a peer
+  loan is left alone while the bank still lists it too), an Enable Banking link without the
   `bnp_` id, an account already at zero, and a product listed as unsupported (still held, only not read)
   are left as they were; so is everything when the unsupported list hit its 100-entry cap, as it may then
   hide a product. A closed loan is dropped by the sidecar (the bank sends only nulls), so it is closed at
@@ -239,8 +239,10 @@ Picsou:
    into the encrypted `sessionState`, and the login window closes automatically.
 5. `GET /api/bnp/webview/status/{processId}` persists the encrypted session and queues the standard
    BNP sync (`POST /accounts`), while `POST /api/bnp/webview/cancel/{processId}` (or closing the window)
-   cancels cleanly. Subsequent refreshes reuse stored cookies over HTTP and return `401 SESSION_EXPIRED`
-   once the bank's ~15-24 min idle window expires, prompting a one-click reconnect.
+   cancels cleanly. On macOS, a login page that cannot be loaded ends the attempt with
+   `UPSTREAM_UNAVAILABLE` instead ([how](desktop-app.md#bank-connectors--sidecars-589)). Subsequent
+   refreshes reuse stored cookies over HTTP and return `401 SESSION_EXPIRED` once the bank's
+   ~15-24 min idle window expires, prompting a one-click reconnect.
 
 ## Verification boundary
 
@@ -248,7 +250,8 @@ Two owner-assisted runs exercised the connector against a real BNP Paribas accou
 `mabanqueprivee.bnpparibas`, for product families 1 and 2: on 2026-11-09 outside Docker (macOS, pinned
 Camoufox release) and on 2026-11-20 inside the shipped Docker `bnp-auth` image (Linux Camoufox under
 Xvfb, residential network). Everything else is either checked on the **public** pages with a real browser
-(nothing typed), or **unverified**.
+(nothing typed), or **unverified**. The sign-in form says so when the member picks Hello bank!, a brand that
+no real account has exercised (`unverified` on `ConnectorStatus`).
 
 **Verified in the owner-assisted runs:**
 

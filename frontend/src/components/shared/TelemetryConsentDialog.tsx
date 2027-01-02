@@ -1,22 +1,20 @@
-import { useId, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@astryxdesign/core/Button'
 import { Dialog } from '@astryxdesign/core/Dialog'
-import { Heading } from '@astryxdesign/core/Heading'
 import { Text } from '@astryxdesign/core/Text'
-import { DialogActions, DialogLayout } from '@/components/shared/DialogForm'
+import { DialogLayout } from '@/components/shared/DialogForm'
+import { ReportsDisclosure } from '@/components/shared/ReportsDisclosure'
 import { useUpdateTelemetry } from '@/features/admin/hooks'
 import { useTelemetryConsentPrompt } from '@/features/telemetry/hooks'
 import { useAppStore } from '@/stores/app-store'
 
-const COLLECTED = ['collected1', 'collected2', 'collected3'] as const
-const NEVER = ['never1', 'never2', 'never3'] as const
-
 /**
  * One-time opt-in prompt, for ADMIN users only (consent is instance-wide). Shown when the server
- * has a DSN configured and nobody has answered yet — on first launch, and on the update that ships
- * the feature. Dismissing without answering only hides it for this page load; it stays UNSET
- * (= off) and asks again next time.
+ * has a collector and nobody has answered yet: an account created before the first screen asked
+ * (`ReportsChoice`), or one that came from single sign-on. Such an instance is never switched on
+ * without an answer. Dismissing only hides it for this page load; it stays UNSET (= off) and asks
+ * again next time.
  */
 export function TelemetryConsentDialog() {
   const { t } = useTranslation()
@@ -46,48 +44,32 @@ export function TelemetryConsentDialog() {
           onClose={dismiss}
           error={error}
           footer={
-            <DialogActions>
+            // Same size, same weight and the order of the first screen, unlike the actions of other
+            // dialogs: a yes that stands out would push for it.
+            <div className="grid grid-cols-2 gap-3">
+              <Button
+                label={t('telemetry.consent.share')}
+                variant="secondary"
+                isDisabled={update.isPending}
+                isLoading={update.isPending && choice === true}
+                onClick={() => choose(true)}
+                className="picsou-touch-hit w-full"
+              />
               <Button
                 label={t('telemetry.consent.decline')}
                 variant="secondary"
                 isDisabled={update.isPending}
                 isLoading={update.isPending && choice === false}
                 onClick={() => choose(false)}
-                className="picsou-touch-hit"
+                className="picsou-touch-hit w-full"
               />
-              <Button
-                label={t('telemetry.consent.enable')}
-                variant="primary"
-                isDisabled={update.isPending}
-                isLoading={update.isPending && choice === true}
-                onClick={() => choose(true)}
-                className="picsou-touch-hit"
-              />
-            </DialogActions>
+            </div>
           }
         >
           <Text color="secondary">{t('telemetry.consent.intro')}</Text>
-          <ConsentList title={t('telemetry.consent.collectedTitle')} items={COLLECTED.map((k) => t(`telemetry.consent.${k}`))} />
-          <ConsentList title={t('telemetry.consent.neverTitle')} items={NEVER.map((k) => t(`telemetry.consent.${k}`))} />
-          <Text type="supporting" color="secondary">
-            {desktopMode ? t('telemetry.consent.tunnelDesktop') : t('telemetry.consent.tunnel')}
-          </Text>
+          <ReportsDisclosure desktop={desktopMode} />
         </DialogLayout>
       )}
     </Dialog>
-  )
-}
-
-function ConsentList({ title, items }: { title: string; items: string[] }) {
-  const id = useId()
-  return (
-    <section aria-labelledby={id} className="flex flex-col gap-1.5">
-      <Heading level={3} id={id}>{title}</Heading>
-      <ul className="flex list-disc flex-col gap-1 pl-5 marker:text-[var(--color-icon-accent)]">
-        {items.map((item) => (
-          <li key={item}><Text>{item}</Text></li>
-        ))}
-      </ul>
-    </section>
   )
 }

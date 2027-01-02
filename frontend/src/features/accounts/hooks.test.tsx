@@ -5,13 +5,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
 import { QUERY_STALE_TIMES } from '@/lib/constants'
 import type { DashboardData } from '@/types/api'
+import { useAuthStore } from '@/stores/auth-store'
+import { useProfileStore } from '@/stores/profile-store'
 
 const {
   holdings, holdingsBatch, prices, list, updateScpiPosition, updateOwnership, get, accountHistory,
   importExecute, setVisibility, positions, addTransaction, deleteTransaction, updateTransaction,
   addSnapshot, updateHolding, deleteHolding, createAccount, updateAccount, deleteAccount,
-  restore, importTRTransactions, updateDebtMetadata, updateRealEstateMetadata, refreshValuation,
+  restore, importTRTransactions, updateDebtMetadata, updateRealEstateMetadata, refreshValuation, setInstalmentPaid, crowdfundingLoan,
 } = vi.hoisted(() => ({
+  setInstalmentPaid: vi.fn(),
+  crowdfundingLoan: vi.fn(),
   holdings: vi.fn(),
   holdingsBatch: vi.fn(),
   prices: vi.fn(),
@@ -55,7 +59,7 @@ vi.mock('./api', () => ({
     importExecute, setVisibility, positions, addTransaction, deleteTransaction, updateTransaction,
     addSnapshot, updateHolding, deleteHolding, create: createAccount, update: updateAccount,
     delete: deleteAccount, restore, importTRTransactions, updateDebtMetadata,
-    updateRealEstateMetadata, refreshValuation,
+    updateRealEstateMetadata, refreshValuation, setInstalmentPaid, crowdfundingLoan,
   },
 }))
 
@@ -70,7 +74,7 @@ const {
   useHoldingsWithLivePrices, useImportTRTransactions, usePortfolio, useRefreshValuation,
   useRestoreAccount, useToggleAccountVisibility, useUpdateAccount, useUpdateDebtMetadata,
   useUpdateHolding, useUpdateOwnership, useUpdateRealEstateMetadata, useUpdateScpiPosition,
-  useUpdateTransaction,
+  useUpdateTransaction, useManualLoanMutations, useCrowdfundingLoan,
 } = await import('./hooks')
 const { useHistory } = await import('@/features/history/hooks')
 const { useDashboard, usePnl } = await import('@/features/dashboard/hooks')
@@ -1293,5 +1297,52 @@ describe('account query enable guards', () => {
     })
     expect(holdings).not.toHaveBeenCalled()
     expect(get).not.toHaveBeenCalled()
+  })
+})
+
+describe('useManualLoanMutations', () => {
+  const setup = () => {
+    const client = new QueryClient({ defaultOptions: { mutations: { retry: false }, queries: { retry: false } } })
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    )
+    return renderHook(() => ({ loan: useCrowdfundingLoan(42, 7), mutations: useManualLoanMutations(42) }), { wrapper })
+  }
+
+  afterEach(() => {
+    useAuthStore.setState({ user: null })
+    useProfileStore.setState({ activeMemberId: null })
+  })
+
+  it('shows the loan as the server saved it, even when the refetch fails', async () => {
+    crowdfundingLoan.mockResolvedValueOnce({ id: 7, saved: false }).mockRejectedValueOnce(new Error('offline'))
+    setInstalmentPaid.mockResolvedValue({ id: 7, saved: true })
+    const { result } = setup()
+    await waitFor(() => expect(result.current.loan.data).toEqual({ id: 7, saved: false }))
+
+    await act(() => result.current.mutations.setPaid.mutateAsync({ loanId: 7, number: 1, paid: true }))
+
+    expect(setInstalmentPaid).toHaveBeenCalledWith(42, 7, 1, true)
+    expect(crowdfundingLoan).toHaveBeenCalledTimes(2)
+    await waitFor(() => expect(result.current.loan.isError).toBe(true))
+    expect(result.current.loan.data).toEqual({ id: 7, saved: true })
+  })
+
+  it("keeps a save's answer out of the profile switched to meanwhile", async () => {
+    useAuthStore.setState({ user: { ...useAuthStore.getState().user, role: 'ADMIN' } as never })
+    useProfileStore.setState({ activeMemberId: 1 })
+    // The refetch fails: only the answer written by the save could change what is shown.
+    crowdfundingLoan.mockResolvedValueOnce({ id: 7, member: 2 }).mockRejectedValueOnce(new Error('offline'))
+    setInstalmentPaid.mockImplementation(async () => {
+      useProfileStore.setState({ activeMemberId: 2 })
+      return { id: 7, member: 1 }
+    })
+    const { result } = setup()
+    await waitFor(() => expect(result.current.loan.data).toEqual({ id: 7, member: 2 }))
+
+    await act(() => result.current.mutations.setPaid.mutateAsync({ loanId: 7, number: 1, paid: true }))
+
+    await waitFor(() => expect(result.current.loan.isError).toBe(true))
+    expect(result.current.loan.data).toEqual({ id: 7, member: 2 })
   })
 })

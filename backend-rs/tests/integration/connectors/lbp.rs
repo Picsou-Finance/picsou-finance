@@ -12,7 +12,9 @@ use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::support::{
-    admin, answer, app_with_sidecar, balances, count, d, fail, member, n, seed_relabelled, settle,
+    OLD_TRANSFER, admin, answer, app_with_sidecar, assert_left_alone, balances, count, d,
+    during_a_pairing, fail, keep_by_hand, member, n, old_month, seed_relabelled, settle,
+    store_old_credit,
 };
 
 const URL: &str = "LBP_AUTH_URL";
@@ -37,7 +39,11 @@ fn tx(id: &str, date: &str, amount: &str, label: &str) -> Value {
     json!({ "externalId": id, "date": date, "amount": amount, "currency": "EUR", "label": label })
 }
 
-async fn store_lbp_session(app: &picsou::testing::TestApp, member_id: i64, plain: &str) -> i64 {
+pub(crate) async fn store_lbp_session(
+    app: &picsou::testing::TestApp,
+    member_id: i64,
+    plain: &str,
+) -> i64 {
     let enc = app.state.crypto.encrypt(plain).unwrap();
     picsou::db::query_scalar(
         "INSERT INTO lbp_session (member_id, session_state, last_validated_at, is_active, sync_status) \
@@ -798,4 +804,154 @@ async fn an_unlisted_account_closes_at_zero_whatever_its_provider_label() {
             ("lbp_kept_by_hand".into(), d("50")),
         ]
     );
+}
+
+#[tokio::test]
+async fn an_account_the_member_keeps_by_hand_is_left_alone_while_still_listed() {
+    let mut current = acct("1001", "CURRENT_ACCOUNT", Some("CCP"), "1234.56");
+    current["transactions"] = json!([tx("t1", "2026-11-01", "-12.30", "SUPERMARCHE")]);
+    let sidecar = MockServer::start().await;
+    answer(
+        &sidecar,
+        "/accounts",
+        json!({ "accounts": [current], "unsupported": [] }),
+    )
+    .await;
+    let app = app_with_sidecar(URL, &sidecar).await;
+    let (client, member_id) = admin(&app).await;
+    store_lbp_session(&app, member_id, "plain-state").await;
+    assert_eq!(sync(&app, &client).await["syncStatus"], "SUCCESS");
+    keep_by_hand(&app, &client, "lbp_1001").await;
+
+    assert_eq!(sync(&app, &client).await["syncStatus"], "SUCCESS");
+
+    assert_left_alone(&app, "lbp_1001").await;
+}
+
+/// The member filed a row under the wrong category, and corrects it while a sync that has already
+/// read the row is rewriting the account.
+#[tokio::test]
+async fn a_category_corrected_by_hand_during_a_sync_is_kept() {
+    let sidecar = MockServer::start().await;
+    let mut current = acct("1001", "CURRENT_ACCOUNT", Some("CCP"), "100.00");
+    current["transactions"] = json!([
+        tx("op-1", "2026-01-10", "-12.00", "SYNTHETIC SHOP"),
+        tx("op-2", "2026-01-09", "-50.00", "SYNTHETIC STORE"),
+    ]);
+    answer(
+        &sidecar,
+        "/accounts",
+        json!({ "accounts": [current], "unsupported": [] }),
+    )
+    .await;
+    let app = app_with_sidecar(URL, &sidecar).await;
+    let (client, member_id) = admin(&app).await;
+    store_lbp_session(&app, member_id, "plain-state").await;
+    assert_eq!(sync(&app, &client).await["syncStatus"], "SUCCESS");
+
+    let mut categories = Vec::new();
+    for name in ["Food", "Gifts"] {
+        let created = client
+            .post("/api/categories")
+            .json(&json!({"name": name, "kind": "EXPENSE"}))
+            .send()
+            .await;
+        assert_eq!(created.status, 201, "{}", created.text());
+        categories.push(created.json()["id"].as_i64().unwrap());
+    }
+    let (food, gifts) = (categories[0], categories[1]);
+    let store: i64 = picsou::db::query_scalar(
+        "SELECT id FROM \"transaction\" WHERE description = 'SYNTHETIC STORE'",
+    )
+    .fetch_one(&app.state.db)
+    .await
+    .unwrap();
+    let path = format!("/api/transactions/{store}/category");
+    let filed = client
+        .put(&path)
+        .json(&json!({"categoryId": food}))
+        .send()
+        .await;
+    assert_eq!(filed.status, 204, "{}", filed.text());
+
+    // The sync has read both rows when it waits for the first one.
+    let mut busy = app.state.db.begin().await.unwrap();
+    picsou::db::query(
+        "UPDATE \"transaction\" SET description = description \
+         WHERE description = 'SYNTHETIC SHOP'",
+    )
+    .execute(&mut busy)
+    .await
+    .unwrap();
+    let sqlite = app.state.db.is_sqlite();
+    let corrected = tokio::sync::Notify::new();
+    let (synced, by_hand, ()) = tokio::join!(
+        sync(&app, &client),
+        async {
+            app.wait_for_blocked(1).await;
+            let response = client
+                .put(&path)
+                .json(&json!({"categoryId": gifts}))
+                .send()
+                .await;
+            corrected.notify_one();
+            response
+        },
+        async {
+            if sqlite {
+                // One writer: the member's request waits for this one too.
+                app.wait_for_blocked(2).await;
+            } else {
+                corrected.notified().await;
+            }
+            busy.commit().await.unwrap();
+        },
+    );
+    assert_eq!(synced["syncStatus"], "SUCCESS", "{synced}");
+    assert_eq!(by_hand.status, 204, "{}", by_hand.text());
+
+    let category: Option<i64> =
+        picsou::db::query_scalar("SELECT category_id FROM \"transaction\" WHERE id = $1")
+            .bind(store)
+            .fetch_one(&app.state.db)
+            .await
+            .unwrap();
+    assert_eq!(category, Some(gifts), "the member's last choice");
+}
+
+#[tokio::test]
+async fn a_sync_pairs_a_transfer_with_the_side_the_member_already_had() {
+    let sidecar = MockServer::start().await;
+    let mut current = acct("1001", "CURRENT_ACCOUNT", Some("CCP"), "100.00");
+    current["transactions"] = json!([tx("t1", OLD_TRANSFER, "-500.00", "VIREMENT LIVRET")]);
+    let accounts = json!({ "accounts": [current], "unsupported": [] });
+    answer(&sidecar, "/accounts", accounts).await;
+    let app = app_with_sidecar(URL, &sidecar).await;
+    let (client, member_id) = admin(&app).await;
+    let (other, other_id) = member(&app, "alice").await;
+    store_old_credit(&app, member_id).await;
+    store_old_credit(&app, other_id).await;
+    store_lbp_session(&app, member_id, "plain-state").await;
+
+    assert_eq!(sync(&app, &client).await["syncStatus"], "SUCCESS");
+
+    assert_eq!(old_month(&client).await, (d("0"), d("0")));
+    assert_eq!(old_month(&other).await, (d("500"), d("0")));
+}
+
+#[tokio::test]
+async fn a_sync_that_rewrites_its_rows_can_overlap_a_pairing() {
+    let sidecar = MockServer::start().await;
+    let mut current = acct("1001", "CURRENT_ACCOUNT", Some("CCP"), "100.00");
+    current["transactions"] = json!([tx("op-1", "2026-01-10", "-12.00", "SYNTHETIC SHOP")]);
+    let accounts = json!({ "accounts": [current], "unsupported": [] });
+    answer(&sidecar, "/accounts", accounts).await;
+    let app = app_with_sidecar(URL, &sidecar).await;
+    let (client, member_id) = admin(&app).await;
+    store_lbp_session(&app, member_id, "plain-state").await;
+    assert_eq!(sync(&app, &client).await["syncStatus"], "SUCCESS");
+
+    let again = during_a_pairing(&app, member_id, sync(&app, &client)).await;
+
+    assert_eq!(again["syncStatus"], "SUCCESS", "{again}");
 }

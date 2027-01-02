@@ -1,7 +1,6 @@
 //! The La Première Brique login, the queued import and how its answer becomes accounts.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use crate::db::DbHandle;
@@ -14,6 +13,7 @@ use unicode_normalization::UnicodeNormalization;
 
 use crate::AppState;
 use crate::connectors::sidecar::portfolio::{self as portfolio_write, PortfolioAccount};
+use crate::connectors::sidecar::removals::SignIn;
 use crate::connectors::sidecar::session;
 use crate::connectors::sidecar::template::error;
 use crate::connectors::sidecar::{
@@ -35,10 +35,10 @@ use crate::ledger::{holdings, members, providers, reconstruct, snapshots};
 use super::history;
 use super::loans::{self, LoanData};
 use super::portfolio;
-
 use super::wallet::{self, Instalment, WalletOperation};
+use super::webview;
 
-const BANK: SidecarBank = SidecarBank::PremiereBrique;
+pub(super) const BANK: SidecarBank = SidecarBank::PremiereBrique;
 pub const PROVIDER: &str = providers::PREMIERE_BRIQUE;
 // Every account this connector writes has an external id starting with "premiere_brique_", which
 // is how `accounts::connection` traces an account back to its connection.
@@ -47,7 +47,8 @@ const PORTFOLIO_ID: &str = "premiere_brique_loans";
 const PORTFOLIO_NAME: &str = "La Première Brique (prêts)";
 /// The account per loan and per subscription that imports wrote before the single account: the
 /// next import removes them.
-const RETIRED_PREFIXES: [&str; 2] = ["premiere_brique_loan_", RETIRED_PENDING_PREFIX];
+const RETIRED_PREFIXES: [&str; 2] = [RETIRED_LOAN_PREFIX, RETIRED_PENDING_PREFIX];
+const RETIRED_LOAN_PREFIX: &str = "premiere_brique_loan_";
 const RETIRED_PENDING_PREFIX: &str = "premiere_brique_pending_";
 /// Before any La Première Brique account: where the history of the accounts per loan is read from.
 const HISTORY_START: NaiveDate = NaiveDate::from_ymd_opt(2000, 1, 1).expect("a valid date");
@@ -60,34 +61,7 @@ const AUTH_TIMEOUT: Duration = Duration::from_secs(120);
 const PORTFOLIO_TIMEOUT: Duration = Duration::from_secs(300);
 const NO_SESSION: &str = "La Première Brique opened no session";
 
-/// Per member, how many times the connection was removed: a sign-in that started before a removal
-/// must not store its session after it (the sidecar call can take a minute, reCAPTCHA included).
-static GENERATIONS: LazyLock<Mutex<HashMap<(usize, i64), u64>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
-
-fn generation_key(state: &AppState, member_id: i64) -> (usize, i64) {
-    (std::ptr::from_ref(&state.connectors) as usize, member_id)
-}
-
-fn generations() -> MutexGuard<'static, HashMap<(usize, i64), u64>> {
-    GENERATIONS.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-fn generation(state: &AppState, member_id: i64) -> u64 {
-    generations()
-        .get(&generation_key(state, member_id))
-        .copied()
-        .unwrap_or(0)
-}
-
-/// Voids any sign-in in flight for the member: called when the session or the connection goes.
-pub fn forget_member(state: &AppState, member_id: i64) {
-    *generations()
-        .entry(generation_key(state, member_id))
-        .or_insert(0) += 1;
-}
-
-fn client(state: &AppState) -> SidecarClient {
+pub(super) fn client(state: &AppState) -> SidecarClient {
     SidecarClient::new(state, BANK, SidecarErrorCode::SessionExpired)
 }
 
@@ -107,7 +81,7 @@ pub async fn authenticate(
     password: &str,
     member_id: i64,
 ) -> AppResult<SessionStatusResponse> {
-    let started = generation(state, member_id);
+    let sign_in = sign_in(state, member_id);
     let result: crate::connectors::sidecar::SidecarInitiate = client(state)
         .post(
             "/initiate",
@@ -117,19 +91,46 @@ pub async fn authenticate(
             Some(SidecarErrorCode::InvalidCredentials),
         )
         .await?;
-    let plain_state = result
-        .session_state
-        .filter(|s| !s.trim().is_empty() && !result.mfa_required)
+    let plain_state = result.session_state.filter(|_| !result.mfa_required);
+    store_session(state, sign_in, plain_state, member_id).await
+}
+
+/// Marks where a sign-in starts, for [`store_session`].
+pub(super) fn sign_in(state: &AppState, member_id: i64) -> SignIn {
+    template().sign_in(state, member_id)
+}
+
+/// Refuses a sign-in whose connection was removed since it started.
+pub(super) fn refuse_if_removed(
+    state: &AppState,
+    sign_in: SignIn,
+    member_id: i64,
+) -> AppResult<()> {
+    let removals = &state.connectors.removals;
+    if !removals.removed_since(sign_in, BANK.as_str(), member_id) {
+        return Ok(());
+    }
+    Err(error(
+        SidecarErrorCode::SessionExpired,
+        "The La Première Brique connection was removed during the sign-in",
+    )
+    .into())
+}
+
+/// Stores the session a sign-in opened and queues its import, unless the connection was removed
+/// since `sign_in`.
+pub(super) async fn store_session(
+    state: &AppState,
+    sign_in: SignIn,
+    plain_state: Option<String>,
+    member_id: i64,
+) -> AppResult<SessionStatusResponse> {
+    let plain_state = plain_state
+        .filter(|s| !s.trim().is_empty())
         .ok_or_else(|| error(SidecarErrorCode::InvalidData, NO_SESSION))?;
     let mut tx = state.db.begin().await?;
     members::lock_or_throw(&mut tx, member_id).await?;
-    if generation(state, member_id) != started {
-        return Err(error(
-            SidecarErrorCode::SessionExpired,
-            "The La Première Brique connection was removed during the sign-in",
-        )
-        .into());
-    }
+    refuse_if_removed(state, sign_in, member_id)?;
     let job = template()
         .insert_queued(
             state,
@@ -142,7 +143,8 @@ pub async fn authenticate(
         .await?;
     // Read before the commit: once it is committed, nothing fallible may stand between it and
     // the job's submission, or the session would stay QUEUED with no job behind it.
-    let status = SessionStatusResponse::of(
+    let status = status_of(
+        state,
         &session::find(&mut tx, BANK, member_id)
             .await?
             .ok_or_else(|| AppError::internal("queued La Première Brique session missing"))?,
@@ -153,23 +155,27 @@ pub async fn authenticate(
 }
 
 pub async fn queue_sync(state: &AppState, member_id: i64) -> AppResult<SessionStatusResponse> {
-    Ok(SessionStatusResponse::of(
+    Ok(status_of(
+        state,
         &template().queue(state, member_id, false).await?,
     ))
 }
 
+fn status_of(state: &AppState, session: &SidecarSession) -> SessionStatusResponse {
+    SessionStatusResponse::of(session).with_webview_supported(webview::supported(state))
+}
+
 pub async fn get_status(state: &AppState, member_id: i64) -> AppResult<SessionStatusResponse> {
-    Ok(template()
-        .find(state, member_id)
-        .await?
-        .map_or_else(SessionStatusResponse::inactive, |s| {
-            SessionStatusResponse::of(&s)
-        }))
+    Ok(match template().find(state, member_id).await? {
+        Some(session) => status_of(state, &session),
+        None => SessionStatusResponse::inactive().with_webview_supported(webview::supported(state)),
+    })
 }
 
 pub async fn clear_session(state: &AppState, member_id: i64) -> AppResult<bool> {
-    forget_member(state, member_id);
-    template().clear(state, member_id).await
+    let removed = template().clear(state, member_id).await?;
+    webview::close(state, webview::forget_member(state, member_id)).await;
+    Ok(removed)
 }
 
 /// The scheduled sync: it reuses the stored session and never signs in.
@@ -190,11 +196,11 @@ pub struct Snapshot {
     #[serde(default, deserialize_with = "lenient")]
     pub instalments: Option<Vec<Instalment>>,
     pub wallet_eur: Option<Decimal>,
-    /// Every wallet operation since the account opened; None when the wallet export failed, or
-    /// when an operation could not be read (the loans and balances are still written).
+    /// Every wallet operation since the account opened; None when the wallet export failed or held
+    /// none, or when an operation could not be read (the loans and balances are still written).
     #[serde(default, deserialize_with = "lenient")]
     pub wallet_operations: Option<Vec<WalletOperation>>,
-    /// None when the sidecar could not read the wallet export: the loans and the wallet balance
+    /// None when the sidecar could not read the wallet export, or found it empty: the loans and the wallet balance
     /// are still written, the pending subscriptions are left as they were.
     pub pending_subscriptions: Option<Vec<PendingSubscription>>,
     /// False when the wallet's operations do not add up to its balance: a subscription made
@@ -253,7 +259,7 @@ where
 /// wallet's labels carry emoji the loans' names do not; this drops them (and any variation
 /// selector). Composed first (NFC), so an accent written as a combining mark is not dropped
 /// from one name and kept in the other, as the sidecar's own key does.
-pub(super) fn project_key(name: &str) -> String {
+pub(crate) fn project_key(name: &str) -> String {
     name.nfc()
         .filter(|c| c.is_alphanumeric() || c.is_whitespace())
         .flat_map(char::to_lowercase)
@@ -494,25 +500,26 @@ async fn import_wallet_operations(
         );
         return Ok(());
     };
-    // A soft-deleted wallet was not written back: its operations are not either.
-    let Some(account) =
-        accounts::find_by_external_id_and_member(&mut *conn, WALLET_ID, member_id).await?
+    // A wallet soft-deleted or kept by hand was not written back: its operations are not either.
+    let Some(account) = accounts::find_by_external_id_and_member(&mut *conn, WALLET_ID, member_id)
+        .await?
+        .filter(|a| !a.is_kept_by_hand())
     else {
         return Ok(());
     };
     let now = state.clock.now();
     // Every operation's three forms, in one query: a number written under any of them stays
     // as written, whatever operation holds it now.
-    let candidate_keys: Vec<String> = wallet::keys(operations)
+    let candidate_keys: Vec<String> = wallet::keys(operations, &HashMap::new())
         .into_iter()
         .flat_map(|key| [format!("{key}:capital"), format!("{key}:interest"), key])
         .collect();
-    let stored: HashSet<String> =
+    let stored: HashMap<String, String> =
         transactions::stored_external_ids(&mut *conn, member_id, &candidate_keys)
             .await?
             .into_iter()
             .filter(|t| t.account_id == account.id)
-            .map(|t| t.external_id)
+            .map(|t| (t.external_id, t.description))
             .collect();
     let rows = wallet::transactions(operations, instalments, &stored);
     let knowledge_base = state.ledger.knowledge_base_on(&mut *conn).await?;
@@ -648,17 +655,34 @@ async fn write_loans(
         return Ok(None);
     }
     let retired = retired_accounts(conn, member_id).await?;
-    // The subscriptions known before this read: the loans account's lines, or on the first import,
-    // the subscription accounts per loan.
-    let mut stored: Vec<HoldingDraft> = match &existing {
-        Some(account) => holdings::find_by_account(&mut *conn, account.id)
-            .await?
-            .iter()
-            .filter(|h| portfolio::is_subscription(&h.ticker))
-            .map(HoldingDraft::from)
-            .collect(),
+    let held = match &existing {
+        Some(account) => holdings::find_by_account(&mut *conn, account.id).await?,
         None => Vec::new(),
     };
+    // LPB's export keeps repaid loans, so one that lists none for a member who has some is a wrong
+    // answer. The sidecar cannot tell: it does not know what is stored, and a wallet at 0 looks the
+    // same for a new member and for one who lent everything.
+    let had_loans = held.iter().any(|h| portfolio::is_loan(&h.ticker))
+        || retired.iter().any(|a| {
+            a.current_balance > Decimal::ZERO
+                && a.external_account_id
+                    .as_deref()
+                    .is_some_and(|id| id.starts_with(RETIRED_LOAN_PREFIX))
+        });
+    if snapshot.loans.is_empty() && had_loans {
+        return Err(error(
+            SidecarErrorCode::PortfolioIncomplete,
+            "La Première Brique listed no loan for a member who has some",
+        )
+        .into());
+    }
+    // The subscriptions known before this read: the loans account's lines, or on the first import,
+    // the subscription accounts per loan.
+    let mut stored: Vec<HoldingDraft> = held
+        .iter()
+        .filter(|h| portfolio::is_subscription(&h.ticker))
+        .map(HoldingDraft::from)
+        .collect();
     // Keyed by the external id, which a rename leaves alone: `le-sapin` is `le sapin`. Two old
     // accounts of one key both go in: `lines` adds them up.
     let first_import = existing.is_none();
@@ -972,6 +996,7 @@ async fn upsert(
     let existing =
         accounts::find_by_external_id_and_member(&mut *conn, &line.external_id, member_id).await?;
     let mut account = match existing {
+        Some(account) if accounts::kept_by_hand(&account, PROVIDER) => return Ok(()),
         Some(account) => account,
         None => {
             if accounts::exists_soft_deleted_by_external_id(

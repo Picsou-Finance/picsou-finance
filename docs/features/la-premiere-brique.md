@@ -1,15 +1,20 @@
 # Feature: La Première Brique connector (`premiere-brique-auth`)
 
-> Last updated: 2026-12-15
+> Last updated: 2026-12-27
+>
+> **Unverified on Picsou Desktop**: nobody has run its sign-in window and its Rust reader on a real
+> account yet, and the panel says so there. Docker and Kubernetes are not concerned. The first
+> successful live check removes this warning and `unverified` in `PremiereBriquePanel.tsx`.
 
 ## Context
 
 La Première Brique (LPB) is a French real-estate crowdlending platform: members lend to property
 operations (and a few rental products) through many small loans, each repaid on its own schedule.
-It has no API for members, so a browser sidecar signs in as the member and downloads the two exports
-the web app offers: the portfolio (loans and instalments) and the wallet's operations. The backend
-connector turns that read into one `CROWDFUNDING` account with a line per loan, and a `CHECKING`
-account for the wallet (issue #1045).
+It has no API for members, so Picsou signs in as the member and downloads the two exports the web app
+offers: the portfolio (loans and instalments) and the wallet's operations. On Docker and Kubernetes a
+browser sidecar does it; Picsou Desktop opens LPB's own sign-in page in a window and reads the
+exports in Rust, with no browser to ship. The backend connector turns that read into one
+`CROWDFUNDING` account with a line per loan, and a `CHECKING` account for the wallet (issue #1045).
 
 ## How it works
 
@@ -64,6 +69,12 @@ left) while its ticker keeps the project key. A repaid project leaves the accoun
 away from market quotes (`providers::is_fund_code`) and from the weekly security-profile sweep
 (`providers::has_security_profile`), and the provider is in `NEVER_MARKET_PRICED`.
 
+LPB's export keeps repaid loans, so a read that lists no loan is refused (`PORTFOLIO_INCOMPLETE`) while
+the account holds a loan's line, or while an old account per loan with money in it is still to migrate:
+nothing is written, the wallet included. A member who signs in to another LPB account, still without a
+loan, is refused until it has one; its loans then replace the lines. Deleting the loans account is no
+way out: a deleted account is never written again.
+
 A subscription whose project already has a loan is that loan: the collection closed. When the
 sidecar could not read the wallet export, or the wallet's operations do not add up to its balance
 (`walletReconciled: false`), the subscription lines already stored are kept as they were, unless
@@ -84,9 +95,8 @@ back.
    accounts hidden as the loans account is (a hidden one counts in no net worth; one restored
    after the migration is only deleted): one `DERIVED` point a day (`insert_if_absent`, a day already written is kept), from
    their first point to yesterday, each the sum of every old account's latest value on or before
-   that day (as `/history` carries values forward), the amount invested equal to the value. One
-   point a day because `/history` reads an account only from its first point inside the window it
-   shows (#1300). The net-worth curve is the same on every past day, and no day counts LPB twice;
+   that day (as `/history` carries values forward), the amount invested equal to the value. The
+   net-worth curve is the same on every past day, and no day counts LPB twice;
 2. all of it runs in the import's transaction: an error leaves the old accounts as they were;
 3. on the import that creates the loans account, a goal that counted every old account holding
    money (one at 0, a repaid loan, adds nothing) counts the loans account instead (one statement, so a goal the member took LPB out of meanwhile stays
@@ -237,13 +247,12 @@ amount and execution instant (in UTC, so the offset the sidecar writes does not 
 when several operations share both, in an order that does not depend on the export's (the
 successful ones first, then kind, project, instalment rank and the sidecar's id): an operation
 already stored is not written again, and a pending or failed one, appearing or changing, moves
-no stored key. When a pending one later succeeds, it may take the number of a stored twin of
-another kind or project (same amount and second). A number written under any of its forms (the
-key, `:capital`, `:interest`) is never written again, whatever operation holds it now, so the
-gross amounts are always right; but the labels, categories and a split repayment's capital and
-interest (so capital income) may then follow the other operation. LPB has shown no pending
-operation so far; hashing the kind, project and rank into the key would settle it, at the price of
-importing a project's whole history again if LPB renames it. A repayment written as
+no stored key. An operation takes back the number its label is stored under, so a pending one that
+later succeeds leaves the number of a stored twin of another kind or project (same amount and
+second) alone, and with it the twin's label, category and split (#1341). A number written under any
+of its forms (the key, `:capital`, `:interest`) is never written again, whatever operation holds it
+now, so the gross amounts are always right, also when LPB reworded a stored twin's label and nothing
+tells the two apart. A repayment written as
 interest only is keyed `<key>:interest`, so a later read tells it from one stored whole. The key
 leaves out the label, unlike the sidecar's `operationId`: a label LPB rewords (a project renamed,
 an emoji added) does not make the whole history new again (at most it could reorder operations
@@ -291,7 +300,11 @@ withholdings are still written as taxes, so its interest is missing from capital
 account, no repayment was left without a line). Gift codes and unknown operations are left to the
 member's rules. Each line
 serves one repayment, a repayment already stored whole is never split later, nor one stored split
-written whole, so none is counted twice.
+written whole, so none is counted twice. A split rounded from a line within 5 cents also stays as
+stored when LPB later corrects the schedule and gives the exact line (#1342). That repayment keeps its
+right gross amount, the capital of the earlier line and the rest as interest: off by what LPB corrected,
+usually a few cents. The import only adds rows, and nothing on a stored row says that it was rounded:
+correcting it would take a column to mark it, too much for that gap.
 
 Subscriptions, their cancellations, top-ups and withdrawals are moves between the member's own
 accounts and get the internal-transfer category; the wallet's own interest is capital income.
@@ -325,11 +338,7 @@ in that import:
 
 Both accounts then get a point on every day from their first movement to yesterday that has none,
 the value at the end of that day (the loans' curve; the wallet's transactions walked back from its
-balance), as DERIVED: the net-worth history reads an account only
-from its first point inside the window it shows, so a sparse history would count as nothing at the
-start of a window falling between two of its points. That is a general limit of `/history`
-([#1300](https://github.com/Cloeille/picsou-finance/issues/1300)), worked around here. Nothing is
-filled when the rebuild was refused, nor any of the wallet's days (its reconstruction included) when
+balance), as DERIVED. Nothing is filled when the rebuild was refused, nor any of the wallet's days (its reconstruction included) when
 its walk-back does not start from an empty wallet or goes below zero (a stored transaction edited or deleted by hand would shift every
 day before it). A point already stored must fit the rebuilt values: its
 day's closing value, or, for a point read live on a day that moved, anything between that day's
@@ -350,7 +359,7 @@ loss explains.
 `app.lapremierebrique.fr` is server-rendered Rails (Devise sign-in, Hotwire Turbo) behind Cloudflare.
 Its sign-in form posts a reCAPTCHA v3 token (action `login`); with a low score LPB answers "La
 vérification ReCaptcha a échoué" and shows a v2 checkbox. Headless Chromium was refused, so the sidecar
-runs a headful Camoufox (Firefox, `humanize=True`) under the shared Xvfb entrypoint, on the
+runs a headful Camoufox (Firefox, `humanize` on) under the shared Xvfb entrypoint, on the
 `sidecar-camoufox` base, like `amex-auth` and `bnp-auth`. Nothing else is done about the reCAPTCHA.
 
 1. `POST /initiate` (e-mail, password) opens `/fr/users/sign_in`, types both fields at human speed,
@@ -369,6 +378,17 @@ runs a headful Camoufox (Firefox, `humanize=True`) under the shared Xvfb entrypo
    whose export form (`POST /fr/mon-compte/portefeuille/exports`) yields every wallet operation since
    the account opened. A redirect back to the sign-in page is `SESSION_EXPIRED`.
 
+   LPB can push a `status` in place of the URL. `empty` means nothing to export: no operation for the
+   wallet, and no loan for the portfolio, but the latter only when the wallet's successful operations add up to
+   the balance and none is a repayment. Otherwise the read is `PORTFOLIO_INCOMPLETE`, since importing
+   no loan would take every line out of the account. The backend refuses it too for a member who
+   already has loans, which the sidecar cannot know. A wallet without any operation is returned as a
+   failed wallet export (`pendingSubscriptions` null): a new member has nothing to lose by it, and an
+   answer that is wrong takes no subscription out. Any other status is an error and fails that export
+   at once (`UPSTREAM_UNAVAILABLE`), not after the 90 s wait; a status pushed before the export was
+   asked for is ignored. Both were read in LPB's public script; neither has been seen on a live
+   account.
+
 The export has three sheets, each a note line, a header line, then rows; columns are found by header:
 
 - **Mes prêts - Opération** and **Mes prêts - Locatif**: one row per loan. A loan's balance is the
@@ -386,7 +406,7 @@ its capital, interest, bonus and penalty parts; LPB's schedule is per project, s
 its project and rank, not a loan), the wallet balance and every wallet operation. The portfolio is
 read and checked first; if the wallet export then fails, `walletOperations`, `walletOperationsTotalEur`
 and `walletReconciled` are null and the rest is still returned (an expired session still fails the
-read). An operation keeps LPB's own `status` next to `succeeded` (only "Réussi"), and `executedAt`
+read, and so does an `empty` portfolio export, which the wallet must confirm). An operation keeps LPB's own `status` next to `succeeded` (only "Réussi"), and `executedAt`
 carries the Paris offset LPB's wall-clock time leaves implicit. Each
 operation has a kind read from its label: `SUBSCRIPTION`, `SUBSCRIPTION_CANCELLED`, `REPAYMENT` (with
 its project and instalment number), `CSG_CRDS`, `INCOME_TAX`, `TOP_UP`, `WALLET_INTEREST`, `GIFT_CODE`,
@@ -413,11 +433,55 @@ date (the member's own subscription date, set on every row), so it is stable fro
 next. Two subscriptions to one project on one day are one
 loan. One browser runs at a time.
 
+### Picsou Desktop
+
+Camoufox is a 300 MB Firefox the desktop app does not ship, so the connector was greyed out there.
+Only the sign-in form needs a browser (its reCAPTCHA): the pages and exports behind it need the
+session's cookies alone.
+
+- **Sign-in** (`desktop/src-tauri/src/webview_bank/premiere_brique.rs`): the member signs in on LPB's
+  page in a native window. An init script ticks "Se souvenir de moi" (without it LPB would end the
+  session within hours; once the member unticks it, it stays so on every form shown after) and hides
+  the Google, Apple and LinkedIn buttons, which refuse to sign in inside an app's window; such an
+  account first sets a password with "Mot de passe oublié". The main frame stays on
+  `lapremierebrique.fr`. LPB has public pages (its projects), so leaving the sign-in page proves
+  nothing: each page past the account pages is checked over HTTP with the window's cookies
+  (`Reader::confirm_session`), and the window closes at the first page LPB serves to a signed-in member.
+  The page the member stays on is checked again every 5 seconds: the cookies may reach the window's
+  store after the page, and one failed request must not cost them the sign-in. A dashboard without the
+  balance proves nothing either. The window closes by itself after 5 minutes. When its first page cannot
+  be loaded, macOS shows an empty window: it closes after 3 seconds (`UPSTREAM_UNAVAILABLE`). Windows and
+  Linux should show the browser's own error page there until the 5 minutes end (read in their web views'
+  sources, not run).
+- **Routes** (`backend-rs/src/connectors/premiere_brique/webview.rs`): `POST …/webview/start`,
+  `GET …/webview/status/{processId}`, `POST …/webview/cancel/{processId}`, 404 outside Picsou Desktop.
+  A window belongs to the member who opened it. The poll that finds it signed in stores the session and
+  queues the import, as `POST /auth` does. Removing the connection closes the member's windows, and a
+  session that comes back afterwards is not stored. `GET /status` carries `webviewLoginSupported: true`,
+  which makes the panel show the window's button instead of the form.
+- **Reads** (`backend-rs/src/native_sidecars/premiere_brique/`): the same steps as the sidecar's
+  `/portfolio`, over HTTP. It reads the balance on the dashboard, subscribes to `ExportChannel` on
+  `/cable` with the page's `data-profile-id`, submits the page's export form with its CSRF token, and
+  downloads the file from the URL the channel pushes, from LPB's bucket only and with no cookie. The
+  answer is the sidecar's, field for field. Ids are part of it: `loanId` and `operationId` hash the same
+  text in both. The channel is opened by the pages' HTTP client, so an outbound proxy set in the
+  environment (`HTTPS_PROXY`) applies to it too.
+- LPB can answer `empty` instead of a link. No loan is then imported only when the wallet export agrees:
+  its operations add up to the balance and none is a repayment. Otherwise the read is
+  `PORTFOLIO_INCOMPLETE`; the connector also refuses it for a member who already has loans (above). A
+  wallet without any operation is returned as a failed wallet export, so a wrong `empty` takes no
+  subscription out. Not known: whether LPB drops from the export a loan cancelled after its collection
+  closed. If it does, a member whose only loan it was is refused at each read, until another loan.
+
 ### Key files
 
 - `backend-rs/src/connectors/premiere_brique/` — routes, sign-in, import strategy, account mapping;
   `wallet.rs` turns the wallet operations into transactions, `loans.rs` reads each loan and its schedule,
-  `history.rs` rebuilds the loans account's past days
+  `history.rs` rebuilds the loans account's past days, `webview.rs` signs in on Picsou Desktop
+- `backend-rs/src/native_sidecars/premiere_brique/` — LPB read in Rust for the desktop: `mod.rs` the
+  session and the two exports, `cable.rs` the ActionCable subscription, `page.rs` what is read from
+  the HTML, `export.rs` the port of `export_parser.py`
+- `desktop/src-tauri/src/webview_bank/premiere_brique.rs` — the sign-in window
 - `backend-rs/src/ledger/crowdfunding_loans.rs` — the loans and schedules, on
   `backend-rs/migrations/V173__crowdfunding_loan.sql` / SQLite `V20__crowdfunding_loan.sql`
 - `backend-rs/src/accounts/crowdfunding_loans.rs` — the loans' read API under `/api/accounts/{id}`
@@ -440,6 +504,7 @@ loan. One browser runs at a time.
 | Camoufox, headful, `humanize` | Headless Chromium's sign-in was refused by the reCAPTCHA | Chromium; solving or bypassing the reCAPTCHA |
 | The app's own `.xlsx` export | Complete (every loan and instalment), stable columns, no pagination | Parsing the HTML and Turbo Stream cards |
 | Export URL read from the socket | Does not depend on how the page triggers the download | Waiting for a browser download |
+| On the desktop, a native window for the sign-in and Rust for the rest | The reCAPTCHA only guards the form; the member passes it themselves and Picsou never sees the password. Same pattern as BNP Paribas and Amex | Shipping Camoufox; keeping a hidden window open for every sync |
 | Standard-library `.xlsx` reader | No new dependency in the shared base image | `openpyxl` |
 | Capital owed, checked against the schedule | The figure the member gets back; two of LPB's sheets must agree | Invested amount, or capital plus accrued interest |
 | One account, a line per project ([ADR](../decisions/2026-12-14-premiere-brique-one-account.md)) | A member holds dozens of loans; lines keep the detail without crowding the account list. Reverses decision 3 of #1045 | One account per loan (the first version) |
@@ -473,21 +538,36 @@ loan. One browser runs at a time.
   cancelled rather than saved in the container.
 - The app's scripts come from a CloudFront distribution: `*.cloudfront.net` is allowed for passive
   script, stylesheet and image loads only.
-- Picsou Desktop does not ship Camoufox sidecars, so `premiere-brique-auth` is Docker/Kubernetes only.
+- `export_parser.py` and `native_sidecars/premiere_brique/export.rs` are one parser written twice: change
+  both. A different `operationId` would import every wallet operation a second time.
+- The session state is a cookie list in both, so a database moved from Docker to the desktop keeps its
+  connection. The other way the member may have to sign in again: the desktop keeps a cookie's name,
+  value, domain and path only, not whether it also covers the subdomains.
 
 ## Tests
 
 - `backend-rs/tests/integration/connectors/premiere_brique.rs` — sign-in, the loans account and its
   lines and their cost, removal of the accounts per loan, a new subscription to a funded
   project, subscription becoming a loan,
-  cancelled and unknown subscriptions, totals, expired session, refused reCAPTCHA,
+  cancelled and unknown subscriptions, a read listing no loan refused once the member has some,
+  totals, expired session, refused reCAPTCHA,
   wallet transactions written gross and once, withholdings as taxes, every loan and its schedule
   stored and read through its account (another member gets 404), a loan a later read omits keeping only its
   paid instalments, unreadable details holding up nothing, the loans' and the wallet's history
   rebuilt (subscriptions, cancellations, a collection, repayments, a loss, a finished loan a later
   read omits), never over a point read live, nor when it misses today by more than a cent or the
   wallet is not reconciled, the days between two imports given their closing values, none after
-  a refused import
+  a refused import; the desktop window's routes (404 elsewhere, one member's window closed to the
+  others, session stored once, failures, cancel, a disconnect at each step)
+- `backend-rs/tests/integration/native_sidecars_b/premiere_brique.rs` — the Rust reader against a fake
+  LPB (pages, export forms, `/cable`, downloads): the whole portfolio, expired session, a wallet that
+  fails, `empty` exports, a foreign download URL
+- `backend-rs/src/native_sidecars/premiere_brique/` (unit) — the parser's figures and ids equal to the
+  Python sidecar's, the page reader, the ActionCable frames
+- `desktop/src-tauri/src/webview_bank/premiere_brique.rs` (unit) — pages worth a check, provider
+  sign-ins blocked, cookies kept, a session given once; when the window closes (signed in, a check that
+  fails at first, a refusal, LPB unreachable, five minutes). The init script has no test: nothing runs
+  JavaScript there
 - `backend-rs/src/connectors/premiere_brique/history.rs` (unit) — the loans account's curve and its checks
 - `backend-rs/src/connectors/premiere_brique/portfolio.rs` (unit) — one line per project and product,
   its cost, tickers
@@ -496,6 +576,8 @@ loan. One browser runs at a time.
 - `backend-rs/src/connectors/premiere_brique/wallet.rs` (unit tests) — pairing withholdings with
   repayments, withholdings present or not, unsettled operations, the capital split
 - `frontend/src/demo/premiere-brique.test.ts` — demo-mode endpoints
+- `frontend/src/components/sync/PremiereBriquePanel.test.tsx` — the form elsewhere, the window on the
+  desktop, cancel, failure
 - `frontend/src/components/crowdfunding/CrowdfundingLoansSection.test.tsx` — positions, late flag, order,
   finished loans and their total, a loss, the gross note written once, the sheet opened from each
 - `frontend/src/components/crowdfunding/UpcomingInstalmentsCard.test.tsx`, `LoanSheet.test.tsx`,
@@ -505,6 +587,6 @@ loan. One browser runs at a time.
 
 - `services/premiere-brique-auth/test_export_parser.py` — balances, late loans, schedule check, ids,
   `.xlsx` limits, wallet text, on synthetic workbooks (`xlsx_fixture.py`)
-- `services/premiere-brique-auth/test_main.py` — allowed hosts, request guard, export frame, endpoint
-  status mapping
+- `services/premiere-brique-auth/test_main.py` — allowed hosts, request guard, export frame, `empty` and
+  error answers, endpoint status mapping
 - `services/premiere-brique-auth/test_sidecar_auth.py` — shared sidecar-key contract

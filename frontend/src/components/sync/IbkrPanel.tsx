@@ -5,9 +5,12 @@ import { Text } from '@astryxdesign/core/Text'
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog'
 import { IbkrFlexGuide } from '@/components/sync/IbkrFlexGuide'
 import { Hash, Key } from '@phosphor-icons/react'
-import { ConnectorField, ConnectorNote, ConnectorSessionActions, ConnectorStatus, ConnectorSubmit } from './ConnectorControls'
+import {
+  ConnectorField, ConnectorNote, ConnectorSessionActions, ConnectorSignInCancel, ConnectorStatus, ConnectorSubmit,
+} from './ConnectorControls'
 import { ConnectorErrorCard } from './ConnectorDiagnostic'
 import { useIbkrStatus, useConnectIbkr, useSyncIbkr, useDisconnectIbkr } from '@/features/sync/hooks'
+import { useSignInAgain } from '@/features/sync/sign-in-again'
 import { extractErrorMessage, getErrorCode } from '@/lib/errors'
 import { formatDateTime } from '@/lib/utils'
 
@@ -32,6 +35,7 @@ export function IbkrPanel({ onConnected }: IbkrPanelProps = {}) {
   const isConnected = status?.connected ?? false
   const isError = status?.status === 'ERROR'
   const tokenRefused = status?.status === STATUS_REAUTH_REQUIRED
+  const signIn = useSignInAgain(isConnected)
 
   const connectMutation = useConnectIbkr()
   const syncMutation = useSyncIbkr()
@@ -55,6 +59,7 @@ export function IbkrPanel({ onConnected }: IbkrPanelProps = {}) {
           setToken('')
           setQueryId('')
           setError(null)
+          signIn.done()
           onConnected?.()
         },
         onError: (err: unknown) => setError(errorMessage(err, 'sync.ibkr.errors.connectFailed')),
@@ -86,7 +91,7 @@ export function IbkrPanel({ onConnected }: IbkrPanelProps = {}) {
 
       {error && <ConnectorErrorCard message={error} />}
 
-      {(!isConnected || tokenRefused) && (
+      {(!signIn.connected || tokenRefused) && (
         <form onSubmit={handleConnect} className="flex flex-col gap-4">
           <Text type="supporting" color="secondary">{t(tokenRefused ? 'sync.ibkr.replaceTokenHint' : 'sync.ibkr.setupHint')}</Text>
           <ConnectorField
@@ -99,12 +104,16 @@ export function IbkrPanel({ onConnected }: IbkrPanelProps = {}) {
           />
           <ConnectorSubmit
             busy={changingConnection}
-            label={t(tokenRefused ? 'sync.ibkr.replaceToken' : 'sync.ibkr.connect')}
+            label={t(isConnected ? 'sync.ibkr.replaceToken' : 'sync.ibkr.connect')}
           />
         </form>
       )}
 
-      {isConnected && (
+      {signIn.cancel && !tokenRefused && !changingConnection && (
+        <ConnectorSignInCancel onCancel={() => { setError(null); signIn.close() }} />
+      )}
+
+      {signIn.connected && (
         // A refused token keeps its connection: replacing it is the form's job, removing it this one.
         <ConnectorSessionActions
           translationPrefix="sync.ibkr"
@@ -119,6 +128,7 @@ export function IbkrPanel({ onConnected }: IbkrPanelProps = {}) {
             },
             onError: (err: unknown) => setError(errorMessage(err, 'sync.ibkr.errors.syncFailed')),
           })}
+          onSignInAgain={!tokenRefused && (error || isError) ? () => { setError(null); signIn.start() } : undefined}
           onDisconnect={() => { if (!connectMutation.isPending) setShowDisconnectConfirm(true) }}
         />
       )}

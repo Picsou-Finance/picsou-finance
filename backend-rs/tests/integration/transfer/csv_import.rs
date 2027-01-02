@@ -1,12 +1,14 @@
 //! CSV import of trades and of bank and card statement lines (TransactionImportServiceTest,
 //! TransactionRowMapperTest, LedgerRowMapperTest).
 
+use picsou::connectors::sidecar::jobs::Pool;
 use picsou::ledger::model::AccountType;
 use picsou::testing::{Client, TestApp};
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
 
 use super::support::{account, admin_member, file};
+use crate::connectors::support::{d, keyword_rule, old_month, series, store_old_credit};
 
 const CSV: &str = "Date;Sens;Ticker;Nom;Quantité;Prix;Frais;Devise\n\
 15/01/2020;ACHAT;CW8.PA;Amundi MSCI World;3;412,50;1,99;EUR\n\
@@ -960,4 +962,248 @@ async fn trade_import_preserves_derived_amount_and_rejects_price_underflow() {
     assert_eq!(saved[0].0, "0.00000001".parse::<Decimal>().unwrap());
     assert_eq!(saved[0].1, "1400000".parse::<Decimal>().unwrap());
     assert_eq!(saved[0].2, "-0.014".parse::<Decimal>().unwrap());
+}
+
+/// The member adds the account at the 1,000 the bank shows, spends 30 in cash, then imports the
+/// statement of the month: its payments, those of the day included, are in the 1,000.
+#[tokio::test]
+async fn a_statement_imported_the_day_the_account_is_added_keeps_the_balance_typed() {
+    let app = TestApp::with_admin().await;
+    let client = app.login_admin().await;
+    let created = client
+        .post("/api/accounts")
+        .json(
+            &json!({"name": "Courant", "type": "CHECKING", "currency": "EUR", "isManual": true,
+                      "currentBalance": 1000}),
+        )
+        .send()
+        .await;
+    assert_eq!(created.status, 201, "{}", created.text());
+    let id = created.json()["id"].as_i64().unwrap();
+    let spend = async |amount: i64| {
+        app.clock.advance(std::time::Duration::from_secs(60));
+        let row = client
+            .post(&format!("/api/accounts/{id}/transactions"))
+            .json(&json!({"date": "2026-01-15", "description": "Entry", "amount": amount}))
+            .send()
+            .await;
+        assert_eq!(row.status, 201, "{}", row.text());
+        app.clock.advance(std::time::Duration::from_secs(60));
+    };
+    spend(-30).await;
+
+    let statement = "Date;Libellé;Débit;Crédit\n\
+                     10/01/2026;CB CARREFOUR;45,30;\n\
+                     15/01/2026;CB BOULANGERIE;3,20;\n";
+    let r = statement_import(&client, id, statement, false).await;
+    assert_eq!(r.status, 201, "{}", r.text());
+    assert_eq!(r.json()["imported"], 2);
+    assert_eq!(balance(&app, id).await, Decimal::from(970));
+
+    spend(-10).await;
+    assert_eq!(balance(&app, id).await, Decimal::from(960));
+}
+
+/// The account is added at zero. The member types the 1,000 the bank shows, as the note on this import
+/// asks, then imports the statement of the month: its payment of the day is in the 1,000, as it is
+/// when that figure is typed with the account.
+#[tokio::test]
+async fn a_balance_typed_just_before_a_file_counts_the_rows_of_that_day() {
+    let app = TestApp::with_admin().await;
+    let client = app.login_admin().await;
+    let created = client
+        .post("/api/accounts")
+        .json(
+            &json!({"name": "Courant", "type": "CHECKING", "currency": "EUR", "isManual": true,
+                      "currentBalance": 0}),
+        )
+        .send()
+        .await;
+    assert_eq!(created.status, 201, "{}", created.text());
+    let id = created.json()["id"].as_i64().unwrap();
+    app.clock.advance(std::time::Duration::from_secs(60));
+    let typed = client
+        .post(&format!("/api/accounts/{id}/history"))
+        .json(&json!({"date": "2026-01-15", "balance": 1000}))
+        .send()
+        .await;
+    assert_eq!(typed.status, 201, "{}", typed.text());
+    app.clock.advance(std::time::Duration::from_secs(60));
+
+    let statement = "Date;Libellé;Débit;Crédit\n\
+                     10/01/2026;CB CARREFOUR;45,30;\n\
+                     15/01/2026;CB BOULANGERIE;3,20;\n";
+    let r = statement_import(&client, id, statement, false).await;
+    assert_eq!(r.status, 201, "{}", r.text());
+    assert_eq!(r.json()["imported"], 2);
+
+    assert_eq!(balance(&app, id).await, Decimal::from(1000));
+}
+
+/// Added at 1,000, then an entry of 30 by hand and a file with a row of the day. The entry was a
+/// mistake: deleting it gives the 30 back, as it did before the file.
+#[tokio::test]
+async fn a_hand_entry_deleted_after_a_file_gives_its_amount_back() {
+    let app = TestApp::with_admin().await;
+    let client = app.login_admin().await;
+    let created = client
+        .post("/api/accounts")
+        .json(
+            &json!({"name": "Courant", "type": "CHECKING", "currency": "EUR", "isManual": true,
+                      "currentBalance": 1000}),
+        )
+        .send()
+        .await;
+    assert_eq!(created.status, 201, "{}", created.text());
+    let id = created.json()["id"].as_i64().unwrap();
+    app.clock.advance(std::time::Duration::from_secs(60));
+    let entry = client
+        .post(&format!("/api/accounts/{id}/transactions"))
+        .json(&json!({"date": "2026-01-15", "description": "Entry", "amount": -30}))
+        .send()
+        .await;
+    assert_eq!(entry.status, 201, "{}", entry.text());
+    let entry = entry.json()["id"].as_i64().unwrap();
+    app.clock.advance(std::time::Duration::from_secs(60));
+    let statement = "Date;Libellé;Débit;Crédit\n\
+                     10/01/2026;CB CARREFOUR;45,30;\n\
+                     15/01/2026;CB BOULANGERIE;3,20;\n";
+    let r = statement_import(&client, id, statement, false).await;
+    assert_eq!(r.status, 201, "{}", r.text());
+    let before = balance(&app, id).await;
+    app.clock.advance(std::time::Duration::from_secs(60));
+
+    let deleted = client
+        .delete(&format!("/api/accounts/{id}/transactions/{entry}"))
+        .send()
+        .await;
+    assert_eq!(deleted.status, 204, "{}", deleted.text());
+
+    assert_eq!(balance(&app, id).await - before, Decimal::from(30));
+}
+
+/// A livret the bank last valued at 1,000 on the morning of 12 January; the daily job repeats that
+/// figure. The member takes it over, then imports the statement of the month. Nobody typed a balance
+/// on the 12th: the row booked that day came after the sync, as the one of the 13th.
+#[tokio::test]
+async fn a_file_moves_the_balance_of_an_account_taken_over() {
+    let app = TestApp::with_admin().await;
+    let client = app.login_admin().await;
+    let member = admin_member(&app).await;
+    let id = account(&app, member, AccountType::Checking, false).await.id;
+    // Bound, as the app stores them: SQLite compares instants as text.
+    let at = |instant: &str| instant.parse::<chrono::DateTime<chrono::Utc>>().unwrap();
+    let requisition: i64 = picsou::db::query_scalar(
+        "INSERT INTO requisition (member_id, requisition_id, institution_id, institution_name, status, \
+         created_at, updated_at) \
+         VALUES ($1, 'req-example', 'Synthetic Bank::FR::personal', 'Synthetic Bank', 'LINKED', now(), now()) \
+         RETURNING id",
+    )
+    .bind(member)
+    .fetch_one(&app.state.db)
+    .await
+    .unwrap();
+    picsou::db::query(
+        "UPDATE account SET current_balance = 1000, external_account_id = 'uid-example', \
+         requisition_id = $1, last_synced_at = $2 WHERE id = $3",
+    )
+    .bind(requisition)
+    .bind(at("2026-01-15T07:00:00Z"))
+    .bind(id)
+    .execute(&app.state.db)
+    .await
+    .unwrap();
+    for day in ["2026-01-12", "2026-01-13", "2026-01-14", "2026-01-15"] {
+        picsou::db::query(
+            "INSERT INTO balance_snapshot (account_id, date, balance, invested_amount, created_at, source) \
+             VALUES ($1, $2, 1000, 1000, $3, 'DERIVED')",
+        )
+        .bind(id)
+        .bind(day.parse::<chrono::NaiveDate>().unwrap())
+        .bind(at(&format!("{day}T07:00:00Z")))
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    }
+    let taken_over = client
+        .put(&format!("/api/accounts/{id}"))
+        .json(
+            &json!({"name": "Account", "type": "CHECKING", "currency": "EUR", "isManual": true,
+                      "currentBalance": 1000}),
+        )
+        .send()
+        .await;
+    assert_eq!(taken_over.status, 200, "{}", taken_over.text());
+    app.clock.advance(std::time::Duration::from_secs(60));
+
+    let statement = "Date;Libellé;Débit;Crédit\n\
+                     12/01/2026;CB CARREFOUR;50,00;\n\
+                     13/01/2026;CB BOULANGERIE;30,00;\n";
+    let r = statement_import(&client, id, statement, false).await;
+    assert_eq!(r.status, 201, "{}", r.text());
+    assert_eq!(r.json()["imported"], 2);
+
+    assert_eq!(balance(&app, id).await, Decimal::from(920));
+}
+
+#[tokio::test]
+async fn a_statement_import_finds_its_recurring_payments_without_waiting_for_them() {
+    let app = TestApp::with_admin().await;
+    let client = app.login_admin().await;
+    let checking = account(&app, admin_member(&app).await, AccountType::Checking, true).await;
+    let release = std::sync::Arc::new(tokio::sync::Notify::new());
+    let held = release.clone();
+    app.state
+        .connectors
+        .jobs
+        .submit("recurring-detection", Pool::SINGLE_WORKER, async move {
+            held.notified().await;
+        })
+        .unwrap();
+    let mut statement = "Date;Libellé;Débit;Crédit\n".to_owned();
+    for month in ["10/2025", "11/2025", "12/2025", "01/2026"] {
+        statement.push_str(&format!("05/{month};SPOTIFY;10,00;\n"));
+    }
+
+    let r = statement_import(&client, checking.id, &statement, false).await;
+    assert_eq!(r.status, 201, "{}", r.text());
+    assert_eq!(client.get("/api/recurring").send().await.json(), json!([]));
+
+    release.notify_one();
+    assert_eq!(series(&app, &client).await, ["SPOTIFY"]);
+}
+
+#[tokio::test]
+async fn a_statement_import_pairs_a_transfer_with_the_side_the_member_already_had() {
+    let app = TestApp::with_admin().await;
+    let client = app.login_admin().await;
+    let member_id = admin_member(&app).await;
+    store_old_credit(&app, member_id).await;
+    let checking = account(&app, member_id, AccountType::Checking, true).await;
+    let statement = "Date;Libellé;Débit;Crédit\n\
+                     10/06/2025;VIR LIVRET;500,00;\n\
+                     11/06/2025;PHARMACIE;12,50;\n";
+
+    let r = statement_import(&client, checking.id, statement, false).await;
+
+    assert_eq!(r.status, 201, "{}", r.text());
+    assert_eq!(old_month(&client).await, (d("0"), d("12.5")));
+}
+
+#[tokio::test]
+async fn a_statement_import_pairs_a_transfer_a_rule_files_as_savings() {
+    let app = TestApp::with_admin().await;
+    let client = app.login_admin().await;
+    keyword_rule(&client, "livret", "Épargne").await;
+    let member_id = admin_member(&app).await;
+    store_old_credit(&app, member_id).await;
+    let checking = account(&app, member_id, AccountType::Checking, true).await;
+    let statement = "Date;Libellé;Débit;Crédit\n\
+                     10/06/2025;VIR LIVRET;500,00;\n\
+                     11/06/2025;PHARMACIE;12,50;\n";
+
+    let r = statement_import(&client, checking.id, statement, false).await;
+
+    assert_eq!(r.status, 201, "{}", r.text());
+    assert_eq!(old_month(&client).await, (d("0"), d("12.5")));
 }

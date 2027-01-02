@@ -12,7 +12,7 @@ import {
 } from '@astryxdesign/core/DropdownMenu'
 import { Icon } from '@astryxdesign/core/Icon'
 import { SideNav, SideNavItem, SideNavSection } from '@astryxdesign/core/SideNav'
-import { CaretUpDown, Shield, SignOut, UserCircle } from '@phosphor-icons/react'
+import { CaretUpDown, GearSix, Shield, SignOut, UserCircle } from '@phosphor-icons/react'
 import type { Icon as PhosphorIcon } from '@phosphor-icons/react'
 import { readAsNewProfile } from '@/features/family/profile-switch'
 import { useFamilyMembers } from '@/features/family/hooks'
@@ -21,9 +21,11 @@ import { useLogout } from '@/features/auth/hooks'
 import { useAuthStore } from '@/stores/auth-store'
 import { selectIsAdvancedMode, selectQuietDemo, useAppStore } from '@/stores/app-store'
 import { useProfileStore } from '@/stores/profile-store'
+import { ChristmasTree } from '@/components/christmas/ChristmasTree'
 import { PicsouWordmark } from '@/components/shared/PicsouWordmark'
 import { settingsPath } from '@/pages/settings/settings-paths'
-import { HOUSEHOLD_NAV_ITEMS, NAV_ITEMS, isNavActive, type NavEntry } from './sidebar-nav-items'
+import { cn } from '@/lib/utils'
+import { ACCOUNT_MENU_ITEMS, NAV_ITEMS, isNavActive } from './sidebar-nav-items'
 import { PrivacyToggle } from './PrivacyToggle'
 import { SidebarWhatsNewCard } from './SidebarWhatsNewCard'
 
@@ -40,10 +42,10 @@ function filled(glyph: PhosphorIcon) {
   return wrapped
 }
 
-function NavRows({ items }: { items: readonly NavEntry[] }) {
+function NavRows() {
   const { t } = useTranslation()
   const { pathname } = useLocation()
-  return items.map((item) => (
+  return NAV_ITEMS.map((item) => (
     <SideNavItem
       key={item.path}
       label={t(item.labelKey)}
@@ -57,8 +59,9 @@ function NavRows({ items }: { items: readonly NavEntry[] }) {
 
 /**
  * The account row: who is signed in, or which family profile an admin is looking at, and the
- * actions that belong to the session rather than to a page (profile, administration, sign out).
- * The connections moved into Accounts, which they are about.
+ * pages about the person rather than their money (profile, settings, administration, sign out).
+ * The row is lit on those pages, as a destination is on its own: nothing else in the menu says
+ * where the member is. The connections moved into Accounts, which they are about.
  * The switcher stays visible for admins so a managed-profile override can never stay hidden.
  */
 function AccountMenu() {
@@ -72,6 +75,8 @@ function AccountMenu() {
   const profilePhotos = useAppStore((s) => s.profilePhotos)
   const activeMemberId = useProfileStore((s) => s.activeMemberId)
   const setActiveMember = useProfileStore((s) => s.setActiveMember)
+  const { pathname } = useLocation()
+  const isCurrent = ACCOUNT_MENU_ITEMS.some((item) => isNavActive(item, pathname))
   const logoutMutation = useLogout()
 
   // `/family/members` is admin-only: a member would be sent to the 403 page. The published demo
@@ -121,7 +126,11 @@ function AccountMenu() {
           type="button"
           {...props}
           aria-label={t('nav.account')}
-          className="flex min-h-11 min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-muted"
+          aria-current={isCurrent || undefined}
+          className={cn(
+            'flex min-h-11 min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-muted',
+            isCurrent && 'bg-muted',
+          )}
         >
           <Avatar name={activeName} src={activePhoto} size={32} shape="rounded" tooltip={false} />
           <span className="flex min-w-0 flex-1 flex-col">
@@ -155,6 +164,7 @@ function AccountMenu() {
       {/* Always there, so the menu is never empty: a desktop app without its lock has no
           session to end, and a member has no profile to switch or instance to administer. */}
       <DropdownMenuItem label={t('settings.tabs.profile')} icon={<Icon icon={UserCircle} />} href="/settings?tab=profile" />
+      <DropdownMenuItem label={t('nav.settings')} icon={<Icon icon={GearSix} />} href="/settings" />
       {showAdmin && (
         <DropdownMenuItem label={t('nav.admin')} icon={<Icon icon={Shield} />} href={settingsPath('members')} />
       )}
@@ -174,13 +184,14 @@ function AccountMenu() {
 }
 
 /**
- * The menu: the app's destinations, then the household group (family, settings). On a phone,
+ * The menu: the app's destinations, in one list, and the account row at the foot. On a phone,
  * AppShell moves this same component into the drawer that the tab bar's More button opens.
  * The sync state is not repeated here: the sync button carries it, and a failure is reported
  * where it can be fixed.
  */
 export function AppSidebar() {
   const { t } = useTranslation()
+  const christmas = useAppStore((s) => s.christmasMode) !== 'off'
   return (
     <SideNav
       header={
@@ -194,7 +205,12 @@ export function AppSidebar() {
       }
       footer={
         <div className="flex flex-col gap-2">
-          <SidebarWhatsNewCard />
+          {/* One block, whose last margin is the card's own: as the card collapses, the tree
+              comes down onto the account row in one move, without a gap left to jump at the end. */}
+          <div className="-mb-2 flex flex-col">
+            {christmas && <ChristmasTree />}
+            <SidebarWhatsNewCard />
+          </div>
           <div className="flex items-center gap-1">
             <AccountMenu />
             {/* Below 1024 px the top bar carries the eye, and this footer sits in the drawer. */}
@@ -206,10 +222,7 @@ export function AppSidebar() {
       }
     >
       <SideNavSection title={t('nav.main')} isHeaderHidden>
-        <NavRows items={NAV_ITEMS} />
-      </SideNavSection>
-      <SideNavSection title={t('nav.household')}>
-        <NavRows items={HOUSEHOLD_NAV_ITEMS} />
+        <NavRows />
       </SideNavSection>
     </SideNav>
   )

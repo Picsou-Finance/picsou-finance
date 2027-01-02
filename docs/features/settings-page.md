@@ -1,6 +1,6 @@
 # Feature: Settings page (a list of sections)
 
-> Last updated: 2026-12-19
+> Last updated: 2026-12-23
 
 ## Context
 
@@ -40,6 +40,10 @@ administrator (the lock is set there) or advanced mode is on.
 instance's settings), then redirects `?tab=members|integrations|ai|system` to the section each tab
 became (`system` is now Diagnostics), keeping the state that carries where Back returns to.
 
+The anonymous reports card ([telemetry.md](./telemetry.md)) is in Space and system, for
+administrators: the desktop app shows Diagnostics in advanced mode only, and stopping the reports
+must not depend on it.
+
 Sections:
 
 - **Appearance** (`AppearanceSection.tsx`): theme, language and date format, each an Astryx
@@ -71,8 +75,8 @@ Sections:
 - **Applications** (`sections/AccessKeysSection.tsx`, `ConnectedAppsSection.tsx`): the access keys,
   the card that connects an assistant, then the apps approved over OAuth, each an Astryx `Card`
   whose rows are `ActionRow`s with what the key or app may do in words and a revoke button named
-  after it. « Nouvelle clé » is the page's one primary button. The key's secret dialog closes only
-  through « Terminé » ([mcp-server.md](./mcp-server.md), [mcp-oauth-remote.md](./mcp-oauth-remote.md)).
+  after it; a revoked key has a delete button instead. « Nouvelle clé » is the page's one primary
+  button. The key's secret dialog closes only through « Terminé » ([mcp-server.md](./mcp-server.md), [mcp-oauth-remote.md](./mcp-oauth-remote.md)).
 - **Budget**: the budget's preferences, rules and categories ([budget.md](./budget.md)).
 - **Space and system** (`SystemSection.tsx`): the household's sharing page, the deleted accounts
   that can be restored ([account-restore.md](./account-restore.md)), the exports
@@ -165,4 +169,5 @@ Sections:
 ## Links
 
 - [admin-page.md](./admin-page.md), [budget.md](./budget.md), [member-profile.md](./member-profile.md),
-  [privacy-mode.md](./privacy-mode.md), [sidebar-navigation.md](./sidebar-navigation.md)
+  [privacy-mode.md](./privacy-mode.md), [sidebar-navigation.md](./sidebar-navigation.md),
+  [christmas-mode.md](./christmas-mode.md) (its switch, in Appearance)

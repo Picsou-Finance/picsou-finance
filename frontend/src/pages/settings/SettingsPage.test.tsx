@@ -35,6 +35,8 @@ const auth = vi.hoisted(() => ({
 // sections reads it, to set its two groups side by side.
 const layout = vi.hoisted(() => ({ tier: 'wide' as WidthTier }))
 
+const admin = vi.hoisted(() => ({ settings: undefined as undefined | { telemetry: { available: boolean; consent: string } } }))
+
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (key: string) => key,
@@ -48,8 +50,9 @@ vi.mock('@/stores/auth-store', () => ({
 vi.mock('@/hooks/use-width-tier', () => ({ useWidthTier: () => [() => undefined, layout.tier] }))
 vi.mock('@/features/admin/hooks', () => ({
   useInstanceStatus: () => ({ data: undefined, isFetching: false, refetch: vi.fn() }),
-  useAdminSettings: () => ({ data: undefined, isLoading: false, isError: false }),
+  useAdminSettings: () => ({ data: admin.settings, isLoading: false, isError: false }),
 }))
+vi.mock('@/pages/admin/sections/TelemetrySection', () => ({ TelemetrySection: () => <div>anonymous reports</div> }))
 vi.mock('@/hooks/use-money', () => ({
   useMoney: () => ({ format: (value: number) => String(value), amount: (value: number) => String(value) }),
 }))
@@ -91,6 +94,7 @@ describe('SettingsPage', () => {
   beforeEach(() => {
     auth.user = { username: 'jane', role: 'MEMBER', memberId: 1 }
     layout.tier = 'wide'
+    admin.settings = undefined
     useAppStore.setState({ desktopMode: false, advancedMode: false, demoMode: false })
   })
   afterEach(cleanup)
@@ -166,6 +170,28 @@ describe('SettingsPage', () => {
 
     expect(screen.getByRole('heading', { level: 1, name: 'settings.tabs.system' })).toBeInTheDocument()
     expect(screen.getByText('data export')).toBeInTheDocument()
+  })
+
+  // The first screen promises that the reports can be stopped there, whatever the app shows.
+  it('keeps the anonymous reports in Space and system on the desktop app, without advanced mode', () => {
+    auth.user = { username: 'admin', role: 'ADMIN', memberId: 1 }
+    useAppStore.setState({ desktopMode: true, advancedMode: false })
+    admin.settings = { telemetry: { available: true, consent: 'ENABLED' } }
+    renderSettings('/settings?tab=system')
+
+    expect(screen.getByText('anonymous reports')).toBeInTheDocument()
+  })
+
+  it.each([
+    ['there is nowhere to send them', 'ADMIN', false],
+    ['the member is not an administrator', 'MEMBER', true],
+  ] as const)('leaves the anonymous reports out when %s', (_, role, available) => {
+    auth.user = { username: 'jane', role, memberId: 1 }
+    admin.settings = { telemetry: { available, consent: 'UNSET' } }
+    renderSettings('/settings?tab=system')
+
+    expect(screen.getByText('data export')).toBeInTheDocument()
+    expect(screen.queryByText('anonymous reports')).not.toBeInTheDocument()
   })
 
   it('offers installation on the web but not in the desktop app', () => {

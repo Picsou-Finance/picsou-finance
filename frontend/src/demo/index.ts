@@ -1094,6 +1094,7 @@ handlers.set(key('GET', '/accounts/2/realized-pnl'), () => ({
     { ticker: 'TSLA', name: 'Tesla Inc.', date: '2024-09-02', quantity: 3, avgCost: 250.5, proceeds: 660, realized: -91.5 },
   ],
 }))
+handlers.set(key('GET', '/accounts/:id/history-gaps'), () => [])
 handlers.set(key('GET', '/accounts/:id/realized-pnl'), () => ({
   currency: 'EUR', realizedTotal: 0, byTicker: [], lots: [],
 }))
@@ -1841,7 +1842,9 @@ handlers.set(key('DELETE', '/lbp/session'), () => {
 })
 
 // BNP Paribas / Hello bank! — same shortcut: a demo keypad (text keys), an app approval, then a session.
-let demoBnpAuthenticated = false
+// With everything on, the session is open but its last import failed, until the member signs in again.
+let demoBnpFailed = DEMO_EVERYTHING
+let demoBnpAuthenticated = DEMO_EVERYTHING
 let demoBnpSynced = false
 const demoBnpStatus = () => ({
   isActive: demoBnpAuthenticated,
@@ -1851,6 +1854,7 @@ const demoBnpStatus = () => ({
   lastSyncError: null,
   unsupported: [],
   unsupportedCount: 0,
+  ...(demoBnpFailed && { syncStatus: 'FAILED', ...everything.failedBnpSync }),
 })
 handlers.set(key('GET', '/bnp/status'), () => demoBnpStatus())
 handlers.set(key('POST', '/bnp/auth/initiate'), () => ({
@@ -1863,6 +1867,7 @@ handlers.set(key('POST', '/bnp/auth/keypad'), () => ({
 }))
 handlers.set(key('POST', '/bnp/auth/complete'), () => {
   demoBnpAuthenticated = true
+  demoBnpFailed = false
   return demoBnpStatus()
 })
 handlers.set(key('POST', '/bnp/webview/start'), () => ({
@@ -1870,6 +1875,7 @@ handlers.set(key('POST', '/bnp/webview/start'), () => ({
   status: 'WAITING_LOGIN',
 }))
 handlers.set(key('GET', '/bnp/webview/status/:processId'), () => {
+  demoBnpFailed = false
   demoBnpAuthenticated = true
   demoBnpSynced = true
   return { status: 'SYNCING', session: demoBnpStatus() }
@@ -1879,11 +1885,12 @@ handlers.set(key('POST', '/bnp/webview/cancel/:processId'), () => ({
 }))
 handlers.set(key('POST', '/bnp/sync'), () => {
   demoBnpAuthenticated = true
-  demoBnpSynced = true
+  demoBnpSynced = !demoBnpFailed
   return demoBnpStatus()
 })
 handlers.set(key('DELETE', '/bnp/session'), () => {
   demoBnpAuthenticated = false
+  demoBnpFailed = false
   demoBnpSynced = false
   return { removed: true, bankSessionRevoked: false, message: '' }
 })
@@ -2023,10 +2030,35 @@ const activateDemoPremiereBrique = () => {
 }
 handlers.set(key('GET', '/premiere-brique/status'), () => demoPremiereBriqueStatus)
 handlers.set(key('POST', '/premiere-brique/auth'), activateDemoPremiereBrique)
+handlers.set(key('POST', '/premiere-brique/webview/start'), () => ({ processId: 'demo', status: 'WAITING_LOGIN' }))
+handlers.set(key('GET', '/premiere-brique/webview/status/:processId'), () => ({
+  status: 'SYNCING',
+  session: activateDemoPremiereBrique(),
+}))
+handlers.set(key('POST', '/premiere-brique/webview/cancel/:processId'), () => ({ cancelled: true }))
 handlers.set(key('POST', '/premiere-brique/sync'), () =>
   (demoPremiereBriqueStatus.isActive ? activateDemoPremiereBrique() : demoPremiereBriqueStatus))
 handlers.set(key('DELETE', '/premiere-brique/session'), () => {
   demoPremiereBriqueStatus = demoIdleSidecar
+  return null
+})
+let demoSgStatus: Record<string, unknown> = demoIdleSidecar
+const activateDemoSg = () => {
+  const now = new Date().toISOString()
+  demoSgStatus = {
+    ...demoIdleSidecar, isActive: true, syncStatus: 'SUCCESS', lastSyncStartedAt: now, lastSyncCompletedAt: now,
+  }
+  return demoSgStatus
+}
+handlers.set(key('GET', '/sg/status'), () => demoSgStatus)
+handlers.set(key('POST', '/sg/auth/initiate'), () => {
+  activateDemoSg()
+  return { processId: null, mfaRequired: false, mfaType: null }
+})
+handlers.set(key('POST', '/sg/auth/complete'), activateDemoSg)
+handlers.set(key('POST', '/sg/sync'), () => (demoSgStatus.isActive ? activateDemoSg() : demoSgStatus))
+handlers.set(key('DELETE', '/sg/session'), () => {
+  demoSgStatus = demoIdleSidecar
   return null
 })
 handlers.set(key('GET', '/louve/status'), () => ({ connected: false, status: null, lastSyncedAt: null }))
@@ -2047,7 +2079,7 @@ const demoIdleSyncProgress = {
   errorCode: null,
   discovered: [],
 }
-handlers.set(key('GET', '/revolut/status'), () => ({ connected: false, remembered: false, lastSyncedAt: null }))
+handlers.set(key('GET', '/revolut/status'), () => ({ connected: false, lastSyncedAt: null }))
 handlers.set(key('GET', '/revolut/sync/progress'), () => demoIdleSyncProgress)
 handlers.set(key('POST', '/revolut/webview/start'), () => ({
   processId: 'demo',
@@ -2055,7 +2087,7 @@ handlers.set(key('POST', '/revolut/webview/start'), () => ({
 }))
 handlers.set(key('GET', '/revolut/webview/status/:processId'), () => ({
   status: 'SYNCING',
-  session: { connected: true, remembered: false, lastSyncedAt: null },
+  session: { connected: true, lastSyncedAt: null },
 }))
 handlers.set(key('POST', '/revolut/webview/cancel/:processId'), () => ({
   cancelled: true,
@@ -2069,17 +2101,18 @@ const demoTrStatus = {
   lastSyncCompletedAt: null,
   lastSyncError: null,
   maskedPhone: '+33 * ** ** ** 78',
+  connectedAt: null,
 }
 handlers.set(key('GET', '/tr/status'), () => demoTrStatus)
 
 // Trade Republic - initiate auth
 handlers.set(key('POST', '/tr/auth/initiate'), () => ({
-  processId: 'demo-tr-process', flow: 'confirmInApp', countdownInSeconds: 120,
+  processId: 'demo-tr-process', flow: 'confirmInApp', countdownInSeconds: 120, startedAt: '2026-01-01T08:00:00Z',
 }))
 
 // Trade Republic - reconnect with the stored phone (PIN or password only)
 handlers.set(key('POST', '/tr/auth/reconnect'), () => ({
-  processId: 'demo-tr-process', flow: 'confirmInApp', countdownInSeconds: 120,
+  processId: 'demo-tr-process', flow: 'confirmInApp', countdownInSeconds: 120, startedAt: '2026-01-01T08:00:00Z',
 }))
 
 // Trade Republic - complete auth
@@ -2380,8 +2413,8 @@ handlers.set(key('DELETE', '/auth/sessions'), () => {
   return null
 })
 
-// Settings — access keys (MCP). One list backs list/create/revoke, replaced on each change, so
-// the UI's refetch after a mutation reflects it (in memory only, reset on reload).
+// Settings — access keys (MCP). One list backs list/create/revoke/delete, replaced on each change,
+// so the UI's refetch after a mutation reflects it (in memory only, reset on reload).
 let demoAccessKeys: {
   id: number
   name: string
@@ -2423,6 +2456,10 @@ handlers.set(key('POST', '/access-keys'), (config) => {
 handlers.set(key('DELETE', '/access-keys/:id'), (_config, { id }) => {
   // A new object for the revoked key: the cached list keeps the previous one untouched.
   demoAccessKeys = demoAccessKeys.map((k) => (String(k.id) === id ? { ...k, revokedAt: new Date().toISOString() } : k))
+  return null
+})
+handlers.set(key('DELETE', '/access-keys/revoked/:id'), (_config, { id }) => {
+  demoAccessKeys = demoAccessKeys.filter((k) => String(k.id) !== id || k.revokedAt === null)
   return null
 })
 
@@ -2486,7 +2523,8 @@ handlers.set(key('DELETE', '/family/members/:id'), (_config, { id }) => {
 handlers.set(key('GET', '/family/dashboard'), () => {
   const sharedAccounts = _demoAccounts.filter(a => a.id === 1 || a.id === 2).map(a => ({
     id: a.id, ownerName: 'Demo', name: a.name, type: a.type, currency: a.currency,
-    balance: a.currentBalance, balanceEur: a.currentBalanceEur,
+    balance: a.currentBalance, balanceEur: a.currentBalanceEur, provider: a.provider ?? undefined,
+    logoUrl: a.logoUrl ?? undefined, logoKey: a.logoKey ?? undefined,
   }))
   const sharedGoals = mockGoals.filter(g => g.id === 1).map(g => ({
     id: g.id, ownerName: 'Demo', name: g.name, targetAmount: g.targetAmount ?? 0,

@@ -31,6 +31,7 @@ import json
 import re
 import time
 import uuid
+from collections.abc import Awaitable
 from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any, Literal
@@ -62,6 +63,8 @@ log = configure_logging("bourso-auth", quiet=("httpx",))
 
 BASE_URL = "https://clients.boursobank.com"
 LOGIN_PATH = "/connexion/"
+# Where BoursoBank sends an expired session (`?expire=1`).
+LOGOUT_PATH = "/se-deconnecter"
 VIRTUAL_PAD_PATH = "/connexion/clavier-virtuel?_hinclude=1"
 PASSWORD_PATH = "/connexion/saisie-mot-de-passe"
 SECURISATION_PATH = "/securisation"
@@ -87,6 +90,9 @@ PENDING_TTL_SECONDS = 600
 APP_VALIDATION_TIMEOUT_SECONDS = 120
 APP_VALIDATION_POLL_SECONDS = 2.0
 REQUEST_TIMEOUT_SECONDS = 30.0
+# Right after a login, the account list is only asked whether it is parked. A silent answer must
+# not use up the 45 s that the backend gives the whole login.
+PARKED_CHECK_TIMEOUT_SECONDS = 10.0
 MAX_MOVEMENT_PAGES = 20
 # The optional history reads (IBAN and movements of every current account and
 # livret) may only use what is left of this budget, counted from the start of
@@ -184,13 +190,13 @@ class AccountPayload(BaseModel):
 class SkippedAccount(BaseModel):
     """An account the dashboard lists that this sync neither imports nor refreshes.
 
-    A kind and a fixed code, never an amount or a label; only a PER carries its id,
-    so the backend can name the account it keeps stale.
+    A kind and a fixed code, never an amount or a label; only an unreadable account
+    carries its id, so the backend can name the account it keeps stale.
     """
 
     model_config = ConfigDict(extra="forbid")
 
-    kind: Literal["PER_UNREADABLE", "THIRD_PARTY"]
+    kind: Literal["PER_UNREADABLE", "ACCOUNT_UNREADABLE", "THIRD_PARTY"]
     reason: str = Field(pattern=r"^[A-Z_]{1,32}$")
     externalId: str | None = Field(default=None, min_length=1, max_length=100)
 
@@ -331,6 +337,22 @@ def extract_brs_config(page: str) -> tuple[str, str]:
     return api_url.replace("\\/", "/").rstrip("/"), user_hash
 
 
+def _outage(response: httpx.Response, path: str) -> HTTPException | None:
+    """An outage page lacks every marker too. It is neither a logout nor a new page format."""
+    if response.status_code in (408, 429) or response.status_code >= 500:
+        # The path asked for, never the final URL: a redirect can carry an identifier.
+        log.warning("BoursoBank answered HTTP %s on %s", response.status_code, path)
+        return upstream_unavailable(response.status_code, has_retry_after="retry-after" in response.headers)
+    return None
+
+
+async def _get_page(client: httpx.AsyncClient, path: str, *, follow_redirects: bool = False) -> httpx.Response:
+    response = await client.get(path, follow_redirects=follow_redirects)
+    if outage := _outage(response, path):
+        raise outage
+    return response
+
+
 async def _bootstrap(client: httpx.AsyncClient) -> str:
     """Clear the `__brs_mit` cookie gate and return the real login page.
 
@@ -338,8 +360,7 @@ async def _bootstrap(client: httpx.AsyncClient) -> str:
     reloads. There is nothing to execute -- the value is right there in the body
     -- so it is read, set as a cookie, and the page re-requested.
     """
-    response = await client.get(LOGIN_PATH)
-    body = response.text
+    body = (await _get_page(client, LOGIN_PATH)).text
     if _LOGGED_IN_MARKER in body:
         return body
 
@@ -353,14 +374,14 @@ async def _bootstrap(client: httpx.AsyncClient) -> str:
 
     client.cookies.set("__brs_mit", token, domain=".boursobank.com", path="/")
     client.cookies.set("brsDomainMigration", "migrated", domain=".boursobank.com", path="/")
-    return (await client.get(LOGIN_PATH)).text
+    return (await _get_page(client, LOGIN_PATH)).text
 
 
 async def _login(client: httpx.AsyncClient, customer_id: str, password: str) -> None:
     login_page = await _bootstrap(client)
     form_token = extract_form_token(login_page)
 
-    pad_page = (await client.get(VIRTUAL_PAD_PATH)).text
+    pad_page = (await _get_page(client, VIRTUAL_PAD_PATH)).text
     keys = parse_virtual_pad(pad_page)
     challenge = extract_challenge(pad_page)
 
@@ -383,16 +404,49 @@ async def _login(client: httpx.AsyncClient, customer_id: str, password: str) -> 
         body = response.text
         if any(marker in body for marker in _BAD_CREDENTIALS_MARKERS):
             raise HTTPException(status_code=401, detail="INVALID_CREDENTIALS")
+        if outage := _outage(response, PASSWORD_PATH):
+            raise outage
         log.warning("BoursoBank login returned HTTP %s instead of a redirect", response.status_code)
         raise HTTPException(status_code=502, detail="UPSTREAM_FORMAT_CHANGED")
 
 
-async def _home(client: httpx.AsyncClient) -> str:
-    response = await client.get("/", follow_redirects=True)
-    # An outage page lacks the signed-in marker too. It must not trigger a new login.
-    if response.status_code in (408, 429) or response.status_code >= 500:
-        raise upstream_unavailable(response.status_code, has_retry_after="retry-after" in response.headers)
-    return response.text
+async def _home(client: httpx.AsyncClient) -> httpx.Response:
+    return await _get_page(client, "/", follow_redirects=True)
+
+
+def _is_securisation_path(path: str) -> bool:
+    """The strong-authentication page or a page below it.
+
+    Decided on where a request ends, never on the text: that page carries the
+    logout link too, and a signed-in page may link to it (#845).
+    """
+    path = path.rstrip("/")
+    return path == SECURISATION_PATH or path.startswith(SECURISATION_PATH + "/")
+
+
+def landed_on_securisation(home: httpx.Response) -> bool:
+    return _is_securisation_path(home.url.path)
+
+
+def is_signed_in(home: httpx.Response) -> bool:
+    return _LOGGED_IN_MARKER in home.text and not landed_on_securisation(home)
+
+
+def _redirect_path(response: httpx.Response) -> str | None:
+    """Where a redirect leads, on any host, or `None` for any other answer."""
+    if not response.is_redirect:
+        return None
+    return response.url.join(response.headers.get("location", "")).path
+
+
+def redirects_to_securisation(response: httpx.Response) -> bool:
+    path = _redirect_path(response)
+    return path is not None and _is_securisation_path(path)
+
+
+def redirects_to_logout(response: httpx.Response) -> bool:
+    path = _redirect_path(response)
+    return path is not None and path.rstrip("/") == LOGOUT_PATH
 
 
 def is_fraud_education_page(home: str) -> bool:
@@ -433,7 +487,7 @@ def _strong_auth_params(page: str) -> tuple[str, str]:
 async def _start_app_push(client: httpx.AsyncClient) -> dict[str, Any]:
     """Ask BoursoBank to push a validation to the customer's phone."""
     await client.get(SECURISATION_PATH, follow_redirects=True)
-    page = (await client.get(VALIDATION_PATH, follow_redirects=True)).text
+    page = (await _get_page(client, VALIDATION_PATH, follow_redirects=True)).text
 
     if "brs-otp-webtoapp" not in page:
         other = re.search(r"brs-otp-(?P<kind>sms|email)", page)
@@ -493,9 +547,12 @@ async def _await_app_push(client: httpx.AsyncClient, state: dict[str, Any]) -> b
     return False
 
 
-async def _confirm_validation(client: httpx.AsyncClient, validation_token: str) -> None:
-    """Submit the securisation form once the push has been approved."""
-    await client.post(
+async def _confirm_validation(client: httpx.AsyncClient, validation_token: str) -> HTTPException | None:
+    """Submit the securisation form once the push has been approved.
+
+    Returns the outage it met, if any: only the session tells whether the form still went through.
+    """
+    response = await client.post(
         VALIDATION_PATH,
         data={"form[_token]": validation_token},
         headers={
@@ -503,9 +560,19 @@ async def _confirm_validation(client: httpx.AsyncClient, validation_token: str) 
             "Referer": f"{BASE_URL}{VALIDATION_PATH}",
         },
     )
+    return _outage(response, VALIDATION_PATH)
 
 
 # ─── Accounts ───────────────────────────────────────────────────────────────
+
+
+def _ends_session(response: httpx.Response) -> bool:
+    """A refusal, or a redirect to the sign-in or logout page: the session expired, the page is not at fault."""
+    if response.status_code in (401, 403):
+        return True
+    if not response.is_redirect:
+        return False
+    return LOGIN_PATH in response.headers.get("location", "") or redirects_to_logout(response)
 
 
 async def _fetch_trading_account(
@@ -520,7 +587,7 @@ async def _fetch_trading_account(
         },
         headers={"Accept": "application/json"},
     )
-    if response.status_code in (401, 403):
+    if _ends_session(response):
         raise HTTPException(status_code=401, detail="SESSION_EXPIRED")
     if response.status_code != 200:
         log.warning(
@@ -530,7 +597,9 @@ async def _fetch_trading_account(
         )
         if response.status_code == 429 or response.status_code >= 500:
             raise upstream_unavailable(response.status_code, has_retry_after="retry-after" in response.headers)
-        raise HTTPException(status_code=502, detail="UPSTREAM_FORMAT_CHANGED")
+        raise AccountsFormatError(
+            "UPSTREAM_FORMAT_CHANGED", f"Trading summary answered HTTP {response.status_code}"
+        )
     try:
         payload = response.json()
     except ValueError as exc:
@@ -549,9 +618,7 @@ async def _positions_page(client: httpx.AsyncClient, account_href: str, kind: st
     account_url = _same_origin_url(account_href, BASE_URL)
     positions_url = _same_origin_url(urljoin(account_url.rstrip("/") + "/", "positions"), account_url)
     response = await client.get(positions_url, follow_redirects=False)
-    if response.status_code in (401, 403) or (
-        response.is_redirect and LOGIN_PATH in response.headers.get("location", "")
-    ):
+    if _ends_session(response):
         raise HTTPException(status_code=401, detail="SESSION_EXPIRED")
     if response.status_code != 200:
         log.warning("BoursoBank %s page failed (HTTP %s)", kind, response.status_code)
@@ -568,36 +635,43 @@ async def _fetch_life_insurance(client: httpx.AsyncClient, account_href: str) ->
     """
     response = await _positions_page(client, account_href, "assurance-vie")
     if response.status_code != 200:
-        raise HTTPException(status_code=502, detail="UPSTREAM_FORMAT_CHANGED")
+        raise AccountsFormatError(
+            "UPSTREAM_FORMAT_CHANGED", f"Assurance-vie page answered HTTP {response.status_code}"
+        )
     return parse_life_insurance(response.text)
 
 
-async def _read_per(
-    client: httpx.AsyncClient, account_id: str, account_href: str
-) -> tuple[dict[str, Any] | None, str | None]:
-    """Read a PER from its positions page, or (None, reason) when the page cannot be read.
-
-    A PER has no trading-board summary either (#351). Its layout rests on few live
-    runs, so an unreadable page -- unexpected status, shape or reconciliation -- skips
-    this one account rather than failing every other, as the provisional kinds of
-    the BPCE sidecars do; the backend keeps its last synced values. An expired
-    session or an outage still ends the sync: those are not about this page.
-    """
+async def _fetch_per(client: httpx.AsyncClient, account_href: str) -> dict[str, Any]:
+    """Read a PER from its positions page: it has no trading-board summary either (#351)."""
     response = await _positions_page(client, account_href, "PER")
+    if response.status_code != 200:
+        raise AccountsFormatError("UPSTREAM_FORMAT_CHANGED", f"PER page answered HTTP {response.status_code}")
+    return parse_per(response.text)
+
+
+async def _read_portfolio(
+    fetch: Awaitable[dict[str, Any]], kind: str, account_id: str
+) -> tuple[dict[str, Any] | None, str | None]:
+    """An investment account's own page, or (None, reason) when that page cannot be read.
+
+    Each of these accounts is read and reconciled from a page of its own, so an
+    unusable one -- unexpected status, shape or reconciliation -- skips this one
+    account rather than failing every other (#1174); the backend keeps its last
+    synced values. An expired session or an outage still ends the sync: those are
+    not about this page.
+    """
     try:
-        if response.status_code != 200:
-            raise AccountsFormatError("UPSTREAM_FORMAT_CHANGED", f"PER page answered HTTP {response.status_code}")
-        plan = parse_per(response.text)
-        guard_symbol_collisions(plan["positions"])
+        portfolio = await fetch
+        guard_symbol_collisions(portfolio["positions"])
     except AccountsFormatError as exc:
         # The message carries the failing check, never an amount.
-        log.warning("BoursoBank: PER %s… unreadable, skipped (%s: %s)", account_id[:8], exc.code, exc)
+        log.warning("BoursoBank: %s %s… unreadable, skipped (%s: %s)", kind, account_id[:8], exc.code, exc)
         return None, exc.code
     except ArithmeticError:
         # An amount out of Decimal's range (e.g. "1E30" in a merge): unreadable too.
-        log.warning("BoursoBank: PER %s… unreadable, skipped (amount out of range)", account_id[:8])
+        log.warning("BoursoBank: %s %s… unreadable, skipped (amount out of range)", kind, account_id[:8])
         return None, "INVALID_DATA"
-    return plan, None
+    return portfolio, None
 
 
 def redirects_to_identity_selector(response: httpx.Response) -> bool:
@@ -623,8 +697,32 @@ def notice_dismiss_link(page: str) -> str | None:
     return None
 
 
+async def _request_dashboard(
+    client: httpx.AsyncClient, *, timeout: float = REQUEST_TIMEOUT_SECONDS
+) -> httpx.Response:
+    return await client.get(ACCOUNTS_PATH, headers={"X-Requested-With": "XMLHttpRequest"}, timeout=timeout)
+
+
+async def _account_list_is_parked(client: httpx.AsyncClient) -> bool:
+    """Right after a login: does the account list still ask for the second factor?
+
+    A failed request says nothing of it, and the sync that follows reports the outage.
+    """
+    try:
+        response = await _request_dashboard(client, timeout=PARKED_CHECK_TIMEOUT_SECONDS)
+        return redirects_to_securisation(response)
+    except httpx.HTTPError:
+        return False
+
+
 async def _get_dashboard(client: httpx.AsyncClient) -> httpx.Response:
-    return await client.get(ACCOUNTS_PATH, headers={"X-Requested-With": "XMLHttpRequest"})
+    response = await _request_dashboard(client)
+    # Only a new login can ask for the app push that /securisation waits for.
+    if redirects_to_logout(response) or redirects_to_securisation(response):
+        raise HTTPException(status_code=401, detail="SESSION_EXPIRED")
+    if outage := _outage(response, ACCOUNTS_PATH):
+        raise outage
+    return response
 
 
 async def _dismiss_profile_notice(client: httpx.AsyncClient, response: httpx.Response) -> httpx.Response:
@@ -782,7 +880,7 @@ async def _collect_accounts(
     loop = asyncio.get_running_loop()
     deadline = loop.time() + ACCOUNTS_HISTORY_DEADLINE_SECONDS
     home = await _home(client)
-    if _LOGGED_IN_MARKER not in home:
+    if not is_signed_in(home):
         raise HTTPException(status_code=401, detail="SESSION_EXPIRED")
 
     dashboard, switched = await _dashboard(client)
@@ -790,7 +888,9 @@ async def _collect_accounts(
         # BRS_CONFIG is re-read from the switched session: nothing says its
         # USER_HASH is shared across identities, and the trading calls use it.
         home = await _home(client)
-    api_url, user_hash = extract_brs_config(home)
+        if landed_on_securisation(home):
+            raise HTTPException(status_code=401, detail="SESSION_EXPIRED")
+    api_url, user_hash = extract_brs_config(home.text)
 
     accounts, third_party = parse_dashboard(dashboard)
     if third_party:
@@ -801,7 +901,7 @@ async def _collect_accounts(
 
     payloads: list[dict[str, Any]] = []
     history_pending: list[tuple[dict[str, Any], str]] = []
-    unreadable_per = 0
+    unreadable = 0
     for account in accounts:
         entry: dict[str, Any] = {
             "externalId": f"bourso_{account['id']}",
@@ -816,41 +916,35 @@ async def _collect_accounts(
             "snapshotComplete": True,
         }
         if account["type"] == "ASSURANCE_VIE":
-            contract = await _fetch_life_insurance(client, account["href"])
-            entry["balanceEur"] = contract["totalEur"]
-            entry["cashBalance"] = contract["cashEur"]
-            entry["positions"] = contract["positions"]
-            entry["valuationLineCount"] = contract["valuationLineCount"]
-            guard_symbol_collisions(entry["positions"])
+            fetch = _fetch_life_insurance(client, account["href"])
         elif account["type"] == "PER":
-            plan, reason = await _read_per(client, account["id"], account["href"])
-            if plan is None:
-                unreadable_per += 1
-                skipped.append(
-                    SkippedAccount(kind="PER_UNREADABLE", reason=reason, externalId=entry["externalId"])
-                )
-                continue
-            entry["balanceEur"] = plan["totalEur"]
-            entry["cashBalance"] = plan["cashEur"]
-            entry["positions"] = plan["positions"]
-            entry["valuationLineCount"] = plan["valuationLineCount"]
+            fetch = _fetch_per(client, account["href"])
         elif account["section"] == "trading":
-            summary = await _fetch_trading_account(client, api_url, user_hash, account["id"])
-            # The trading board is authoritative over the dashboard tile: it is
-            # the figure the two reconciliations above were run against.
-            entry["balanceEur"] = summary["totalEur"]
-            entry["cashBalance"] = summary["cashEur"]
-            entry["positions"] = summary["positions"]
-            guard_symbol_collisions(entry["positions"])
+            fetch = _fetch_trading_account(client, api_url, user_hash, account["id"])
+        else:
+            fetch = None
+        if fetch is not None:
+            portfolio, reason = await _read_portfolio(fetch, account["type"], account["id"])
+            if portfolio is None:
+                unreadable += 1
+                kind = "PER_UNREADABLE" if account["type"] == "PER" else "ACCOUNT_UNREADABLE"
+                skipped.append(SkippedAccount(kind=kind, reason=reason, externalId=entry["externalId"]))
+                continue
+            # The account's own page is authoritative over the dashboard tile: it is
+            # the figure its positions were reconciled against.
+            entry["balanceEur"] = portfolio["totalEur"]
+            entry["cashBalance"] = portfolio["cashEur"]
+            entry["positions"] = portfolio["positions"]
+            entry["valuationLineCount"] = portfolio.get("valuationLineCount")
         else:
             # Current accounts and every livret have a /mouvements history and a
             # RIB page; keying this on the section rather than a
             # list of types keeps a new passbook kind from silently losing them.
             history_pending.append((entry, account["href"]))
         payloads.append(entry)
-    if unreadable_per:
+    if unreadable:
         log.warning(
-            "BoursoBank: skipped %d unreadable PER(s); they keep their last synced values", unreadable_per
+            "BoursoBank: skipped %d unreadable account(s); they keep their last synced values", unreadable
         )
 
     # Second pass, once every balance and holding is in hand: history is the
@@ -900,7 +994,10 @@ async def initiate(req: InitiateRequest) -> dict:
         await _login(client, req.customerId, req.password)
         home = await _home(client)
 
-        if _LOGGED_IN_MARKER in home:
+        # The account list can ask for the second factor behind a home that looks signed in.
+        signed_in = is_signed_in(home)
+        parked = landed_on_securisation(home) or (signed_in and await _account_list_is_parked(client))
+        if signed_in and not parked:
             return {
                 "processId": None,
                 "mfaRequired": False,
@@ -908,8 +1005,9 @@ async def initiate(req: InitiateRequest) -> dict:
                 "sessionState": serialize_cookies(client),
             }
 
-        if SECURISATION_PATH not in home:
-            if is_fraud_education_page(home):
+        # Without the logout link, a page that only points at /securisation asks for it too.
+        if not parked and SECURISATION_PATH not in home.text:
+            if is_fraud_education_page(home.text):
                 # The password was accepted (login POST 302) but BoursoBank
                 # wants the account holder to acknowledge its fraud-prevention
                 # notice on the real website first. Never auto-tick it: it is
@@ -960,9 +1058,14 @@ async def complete(req: CompleteRequest) -> dict:
     try:
         if not await _await_app_push(client, state):
             raise HTTPException(status_code=408, detail="APP_VALIDATION_TIMEOUT")
-        await _confirm_validation(client, state["validationToken"])
-        if _LOGGED_IN_MARKER not in await _home(client):
-            raise HTTPException(status_code=502, detail="UPSTREAM_FORMAT_CHANGED")
+        outage = await _confirm_validation(client, state["validationToken"])
+        home = await _home(client)
+        if not is_signed_in(home) or await _account_list_is_parked(client):
+            log.warning(
+                "BoursoBank session not usable after the app validation (home on securisation: %s)",
+                landed_on_securisation(home),
+            )
+            raise outage or HTTPException(status_code=502, detail="UPSTREAM_FORMAT_CHANGED")
         return {"sessionState": serialize_cookies(client)}
     except AccountsFormatError as exc:
         log.warning("BoursoBank validation rejected (code=%s): %s", exc.code, exc)

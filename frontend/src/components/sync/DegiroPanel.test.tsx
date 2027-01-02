@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 const { post, session } = vi.hoisted(() => ({
@@ -21,7 +21,7 @@ const { DegiroPanel } = await import('./DegiroPanel')
 
 beforeEach(() => {
   post.mockReset()
-  Object.assign(session, { isActive: false, status: null })
+  Object.assign(session, { isActive: false, status: null, lastSyncedAt: null })
   statusFails = false
 })
 afterEach(() => vi.useRealTimers())
@@ -89,20 +89,24 @@ it('blames nobody when the answer is lost and no session appears', async () => {
   expect(await screen.findByText('sync.degiro.errors.approvalUnconfirmed')).toBeVisible()
 })
 
-it('forgets an abandoned approval when the member starts over', async () => {
+it('keeps waiting for the approval when a status read fails meanwhile', async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true })
-  post.mockResolvedValueOnce(APPROVAL).mockRejectedValueOnce(new Error('Network Error'))
-  const client = await signIn()
+  const onConnected = vi.fn()
+  post.mockResolvedValueOnce(APPROVAL).mockRejectedValueOnce(new Error('Network Error')).mockResolvedValueOnce({ data: {} })
+  const client = await signIn(onConnected)
   await waitFor(() => expect(post).toHaveBeenCalledTimes(2))
 
-  // A status read that fails meanwhile offers to try again, which goes back to the form.
   statusFails = true
   void client.invalidateQueries()
-  fireEvent.click(await screen.findByRole('button', { name: 'common.retry' }))
+  await act(() => vi.advanceTimersByTimeAsync(100))
+  expect(client.getQueryCache().findAll({ predicate: query => query.state.status === 'error' })).toHaveLength(1)
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  expect(screen.getByText('sync.degiro.approvalPrompt')).toBeVisible()
+
   statusFails = false
-  expect(await screen.findByLabelText('sync.degiro.username')).toBeVisible()
-  await vi.advanceTimersByTimeAsync(200_000)
-  expect(screen.queryByText('sync.degiro.errors.approvalUnconfirmed')).not.toBeInTheDocument()
+  session.isActive = true
+  await act(() => vi.advanceTimersByTimeAsync(3_000))
+  await waitFor(() => expect(onConnected).toHaveBeenCalledOnce())
 })
 
 it('requires a six-digit DEGIRO code and keeps leading zeroes', async () => {
@@ -125,4 +129,25 @@ it('requires a six-digit DEGIRO code and keeps leading zeroes', async () => {
   fireEvent.change(code, { target: { value: '001234' } })
   fireEvent.click(submit())
   await waitFor(() => expect(post).toHaveBeenLastCalledWith('/degiro/auth/complete', { processId: 'p1', code: '001234' }))
+})
+
+it('keeps the code form when the status read after a network cut fails', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  post.mockResolvedValueOnce({ data: { processId: 'p1', totpRequired: true } })
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(<QueryClientProvider client={client}><DegiroPanel /></QueryClientProvider>)
+  fireEvent.change(await screen.findByLabelText('sync.degiro.username'), { target: { value: 'sample' } })
+  fireEvent.change(screen.getByLabelText('sync.degiro.password'), { target: { value: 'synthetic' } })
+  fireEvent.click(screen.getByRole('button', { name: 'sync.degiro.connect' }))
+  fireEvent.change(await screen.findByLabelText('sync.degiro.totpCode'), { target: { value: '0012' } })
+
+  // The status has no regular read: a stale one (30 s) is read again when the browser is back online.
+  statusFails = true
+  await act(() => vi.advanceTimersByTimeAsync(31_000))
+  window.dispatchEvent(new Event('offline'))
+  window.dispatchEvent(new Event('online'))
+  await act(() => vi.advanceTimersByTimeAsync(1_000))
+  expect(client.getQueryCache().findAll({ predicate: query => query.state.status === 'error' })).toHaveLength(1)
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  expect(screen.getByLabelText('sync.degiro.totpCode')).toHaveValue('0012')
 })

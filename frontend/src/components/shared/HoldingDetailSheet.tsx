@@ -23,6 +23,7 @@ import { buildBackState } from '@/lib/back-navigation'
 import { signedAmountClass } from '@/lib/money'
 import { cn, formatDate, formatPercent, formatQuantity, toDate } from '@/lib/utils'
 import { accountTypeLabelKey } from '@/lib/constants'
+import { shownTicker } from '@/lib/line-code'
 
 type ChartMode = 'price' | 'holding'
 
@@ -169,7 +170,7 @@ export function HoldingDetailSheet({ line, onClose, now: nowProp }: HoldingDetai
         onClose={onClose}
         title={shown?.name ?? ''}
         subtitle={shown
-          ? [shown.ticker, t(accountTypeLabelKey(shown.accountType))].filter(Boolean).join(' · ')
+          ? [shownTicker(shown.ticker), t(accountTypeLabelKey(shown.accountType))].filter(Boolean).join(' · ')
           : undefined}
         width={560}
       >
@@ -256,7 +257,7 @@ export function HoldingDetailSheet({ line, onClose, now: nowProp }: HoldingDetai
                     )}
                   </span></>} />
               )}
-              <FactRow label={t('holdings.account')} value={canNavigateToAccount && accountPath ? (
+              <FactRow wide label={t('holdings.account')} value={canNavigateToAccount && accountPath ? (
                   <Link
                     to={accountPath}
                     state={buildBackState(location)}
@@ -268,6 +269,8 @@ export function HoldingDetailSheet({ line, onClose, now: nowProp }: HoldingDetai
                 ) : shown.accountName} />
               {insight?.assetType && insight.assetType !== 'UNKNOWN' && (
                 <FactRow
+                  // What a tracker follows is a name; a plain kind is one word.
+                  wide={insight.followed != null}
                   label={t('holdings.kind')}
                   value={insight.followed
                     ? t('holdings.kindFollowed', {

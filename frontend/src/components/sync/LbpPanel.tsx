@@ -5,8 +5,8 @@ import { CheckboxInput } from "@astryxdesign/core/CheckboxInput"
 import { Text } from "@astryxdesign/core/Text"
 import { Token } from "@astryxdesign/core/Token"
 import {
-  ConnectorField, ConnectorNote, ConnectorSection, ConnectorSessionActions, ConnectorStatus, ConnectorSubmit,
-  ConnectorWaiting,
+  ConnectorField, ConnectorNote, ConnectorSection, ConnectorSessionActions, ConnectorSignInCancel, ConnectorStatus,
+  ConnectorSubmit, ConnectorWaiting,
 } from "./ConnectorControls"
 import { ConnectorKeypad } from "./ConnectorKeypad"
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog"
@@ -18,9 +18,11 @@ import {
   useProviderStatus,
   useProviderSync,
 } from "@/features/sync/hooks"
+import { isNewSession, useSignInAgain } from "@/features/sync/sign-in-again"
 import { extractTypedErrorCode } from "@/lib/connector-report"
 import { useSidecarErrors, formatCountdown, isLostRequest } from "@/features/sync/sidecar-errors"
 import { useAppStore } from "@/stores/app-store"
+import type { LbpSessionStatus } from "@/types/api"
 
 /**
  * `KEYPAD` shows the bank's virtual keypad in place of the form: the user reads
@@ -101,6 +103,7 @@ export function LbpPanel({ onConnected }: LbpPanelProps = {}) {
   const notifyConnectedOnSuccess = useRef(false)
   const firstSyncStarted = useRef(false)
   const authAttempt = useRef(0)
+  const sessionBefore = useRef<LbpSessionStatus | undefined>(undefined)
 
   const status = useProviderStatus("lbp")
   const complete = useProviderComplete("lbp")
@@ -109,6 +112,8 @@ export function LbpPanel({ onConnected }: LbpPanelProps = {}) {
   const { mutate: completeMutate } = complete
   const { mutate: syncMutate } = sync
   const { refetch: refetchStatus } = status
+  const signIn = useSignInAgain(status.data?.isActive === true)
+  const { connected, close: showSession, done: signedIn } = signIn
 
   // The identifier is the only login field Picsou may keep (encrypted at rest).
   // The password and the keypad positions are never stored. `null` means the user
@@ -120,7 +125,7 @@ export function LbpPanel({ onConnected }: LbpPanelProps = {}) {
   const {
     error, setError, setLocalError, formatSyncError, formatError,
     statusError, visibleError, visibleErrorCode, canReportError,
-  } = useSidecarErrors("sync.lbp", status)
+  } = useSidecarErrors("sync.lbp", status, signIn.signingIn, !connected && authState === "AWAITING_APP")
 
   const startFirstSync = useCallback(() => {
     if (firstSyncStarted.current) return
@@ -129,14 +134,16 @@ export function LbpPanel({ onConnected }: LbpPanelProps = {}) {
     setAuthState("IDLE")
     setCustomerId(null)
     setConfirmingDisconnect(false)
+    showSession()
     void refetchStatus()
     // Armed before the call, not in its onSuccess: if the first attempt fails, the
     // manual retry must still tell the caller "connected" once the import succeeds.
     notifyConnectedOnSuccess.current = true
     syncMutate(undefined, {
+      onSuccess: signedIn,
       onError: (value) => setError(formatSyncError(value), extractTypedErrorCode(value)),
     })
-  }, [formatSyncError, refetchStatus, setError, syncMutate])
+  }, [formatSyncError, refetchStatus, setError, showSession, signedIn, syncMutate])
 
   useEffect(() => {
     if (lostCompletionAt === null) return
@@ -157,7 +164,7 @@ export function LbpPanel({ onConnected }: LbpPanelProps = {}) {
         .then((data) => {
           if (cancelled || attempt !== authAttempt.current) return
           if (Date.now() - readStartedAt >= LOST_COMPLETION_READ_TIMEOUT_MS) return
-          if (!data?.isActive) return
+          if (!data || !isNewSession(sessionBefore.current, data)) return
           cancelled = true
           clearInterval(timer)
           setError(null)
@@ -173,7 +180,6 @@ export function LbpPanel({ onConnected }: LbpPanelProps = {}) {
     }
   }, [lostCompletionAt, setError, startFirstSync, t])
 
-  const connected = status.data?.isActive === true
   const canDisconnect = connected || savedIdentifier !== null
   if (confirmingDisconnect && !canDisconnect && !logout.isPending) {
     setConfirmingDisconnect(false)
@@ -258,6 +264,7 @@ export function LbpPanel({ onConnected }: LbpPanelProps = {}) {
 
   const awaitSecurPass = (processId: string) => {
     // One completion call: only session status may be polled if its answer is lost.
+    sessionBefore.current = status.data
     completeMutate(
       { processId },
       {
@@ -389,7 +396,7 @@ export function LbpPanel({ onConnected }: LbpPanelProps = {}) {
         />
       )}
 
-      {(connected || savedIdentifier !== null) && (
+      {(connected || (savedIdentifier !== null && !signIn.cancel && !signIn.requested)) && (
         <>
           <ConnectorSessionActions
             translationPrefix="sync.lbp"
@@ -400,6 +407,11 @@ export function LbpPanel({ onConnected }: LbpPanelProps = {}) {
               sync.mutate(undefined, {
                 onError: (value) => setError(formatSyncError(value), extractTypedErrorCode(value)),
               })
+            } : undefined}
+            onSignInAgain={connected && visibleError && !statusError ? () => {
+              setError(null)
+              setAuthState("IDLE")
+              signIn.start()
             } : undefined}
             onDisconnect={() => setConfirmingDisconnect(true)}
           />
@@ -485,6 +497,12 @@ export function LbpPanel({ onConnected }: LbpPanelProps = {}) {
           </Text>
         </ConnectorWaiting>
       )}
+
+      {signIn.cancel && showForm && !pending && <ConnectorSignInCancel onCancel={() => {
+        setError(null)
+        setAuthState("IDLE")
+        signIn.close()
+      }} />}
 
       <ConfirmDialog
         open={confirmingDisconnect}

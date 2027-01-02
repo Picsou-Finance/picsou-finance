@@ -19,6 +19,7 @@ use crate::db::{AsDbHandle, DbFromRow, DbHandle};
 use crate::error::{AppError, AppResult};
 use crate::http::json::{Errors, Json, Path, Validate};
 use crate::ledger::manual_transactions::{PeerLoanLink, PeerLoanLinkKind, TransactionResponse};
+use crate::ledger::members;
 use crate::ledger::model::{CategorizationRule, RuleMatchType, RuleSource};
 use crate::ledger::sync_values::{java_is_blank, java_trim};
 use crate::ledger::transactions;
@@ -207,7 +208,7 @@ async fn retro_apply(
         }
         if rule_matches(rule, &tx) {
             tx.category_id = Some(rule.category_id);
-            repo::save_categorization(&mut *conn, &tx).await?;
+            repo::save_automatic_categorization(&mut *conn, &tx).await?;
         }
     }
     Ok(())
@@ -221,6 +222,10 @@ pub async fn categorize(
 ) -> AppResult<StatusCode> {
     let member_id = auth.member_id;
     let mut conn = state.db.begin().await?;
+    if req.create_rule {
+        // The rule files other rows, which a recurring detection takes in another order.
+        members::lock_no_key(&mut conn, member_id).await?;
+    }
     let mut tx = transactions::find_by_id_and_member(&mut conn, id, member_id)
         .await?
         .ok_or_else(transaction_not_found)?;

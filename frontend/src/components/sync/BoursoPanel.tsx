@@ -3,21 +3,25 @@ import { Bank, DeviceMobile } from '@phosphor-icons/react'
 import { useTranslation } from "react-i18next"
 import { Text } from "@astryxdesign/core/Text"
 import {
-  ConnectorField, ConnectorNote, ConnectorSection, ConnectorSessionActions, ConnectorStatus, ConnectorSubmit,
-  ConnectorWaiting,
+  ConnectorField, ConnectorNote, ConnectorSection, ConnectorSessionActions, ConnectorSignInCancel, ConnectorStatus,
+  ConnectorSubmit, ConnectorWaiting,
 } from "./ConnectorControls"
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog"
 import { ConnectorErrorCard } from "./ConnectorDiagnostic"
 import {
+  useLostBoursoConfirmation,
   useProviderClear,
   useProviderComplete,
   useProviderInitiate,
   useProviderStatus,
   useProviderSync,
 } from "@/features/sync/hooks"
+import { useSignInAgain } from "@/features/sync/sign-in-again"
 import { extractTypedErrorCode } from "@/lib/connector-report"
 import { useSidecarErrors } from "@/features/sync/sidecar-errors"
+import { isLostConfirmation } from "@/features/sync/use-lost-confirmation"
 import { formatDate } from "@/lib/utils"
+import type { BoursoSessionStatus } from "@/types/api"
 
 /**
  * There is no OTP state: BoursoBank's app validation is the only second factor
@@ -44,34 +48,53 @@ export function BoursoPanel({ onConnected }: BoursoPanelProps = {}) {
   const sync = useProviderSync("bourso")
   const logout = useProviderClear("bourso")
   const { mutate: completeMutate } = complete
+  const signIn = useSignInAgain(status.data?.isActive === true)
+  const { connected } = signIn
 
   const {
     error, setError, formatSyncError, formatError,
     statusError, visibleError, visibleErrorCode, canReportError,
-  } = useSidecarErrors("sync.bourso", status)
+  } = useSidecarErrors("sync.bourso", status, signIn.signingIn)
 
   const resetAuth = () => {
     setAuthState("IDLE")
   }
 
+  const watchLostConfirmation = useLostBoursoConfirmation(authState === "AWAITING_APP")
+
+  const finishLogin = (session: BoursoSessionStatus) => {
+    notifyConnectedOnSuccess.current = true
+    resetAuth()
+    setCustomerId("")
+    setPassword("")
+    if (session.syncStatus === "SUCCESS") {
+      notifyConnectedOnSuccess.current = false
+      onConnected?.()
+    } else {
+      void status.refetch()
+    }
+    signIn.done()
+  }
+
   const awaitAppValidation = (id: string) => {
+    const sessionBefore = status.data
     setError(null)
     completeMutate(
       { processId: id },
       {
-        onSuccess: (result) => {
-          notifyConnectedOnSuccess.current = true
-          resetAuth()
-          setCustomerId("")
-          setPassword("")
-          if (result.syncStatus === "SUCCESS") {
-            notifyConnectedOnSuccess.current = false
-            onConnected?.()
-          } else {
-            void status.refetch()
-          }
-        },
+        onSuccess: finishLogin,
         onError: (value) => {
+          if (isLostConfirmation(value)) {
+            // The waiting card stays: the session status tells whether the login went through.
+            watchLostConfirmation(sessionBefore, {
+              onConnected: finishLogin,
+              onTimeout: () => {
+                setError(t("sync.bourso.errors.appValidationTimeout"), "APP_VALIDATION_TIMEOUT")
+                setAuthState("ERROR")
+              },
+            })
+            return
+          }
           setError(formatError(value), extractTypedErrorCode(value))
           setAuthState("ERROR")
         },
@@ -79,15 +102,14 @@ export function BoursoPanel({ onConnected }: BoursoPanelProps = {}) {
     )
   }
 
-  const connected = status.data?.isActive === true
   if (confirmingDisconnect && !connected && !logout.isPending) {
     setConfirmingDisconnect(false)
   }
   const syncStatus = status.data?.syncStatus ?? "IDLE"
   // What the last sync left out, shown while the session is active and that sync succeeded.
   const skipped = connected && syncStatus === "SUCCESS" ? (status.data?.skipped ?? []) : []
-  const skippedPers = skipped.filter((entry) => entry.kind === "PER_UNREADABLE")
-  const thirdPartyCount = skipped.length - skippedPers.length
+  const unreadable = skipped.filter((entry) => entry.kind !== "THIRD_PARTY")
+  const thirdPartyCount = skipped.length - unreadable.length
   const isSyncing = syncStatus === "QUEUED" || syncStatus === "RUNNING"
   const requestingSync = sync.isPending || isSyncing
 
@@ -118,7 +140,9 @@ export function BoursoPanel({ onConnected }: BoursoPanelProps = {}) {
         )}
       </ConnectorStatus>
 
-      {visibleError && (
+      {/* While the member validates, a status read that fails with the phone's network says nothing of
+          the login, and its retry would abandon it. */}
+      {visibleError && (connected || authState !== "AWAITING_APP") && (
         <ConnectorErrorCard
           message={visibleError}
           code={visibleErrorCode}
@@ -135,15 +159,17 @@ export function BoursoPanel({ onConnected }: BoursoPanelProps = {}) {
         <ConnectorSection className="gap-2">
           <Text weight="medium">{t("sync.bourso.skipped.title")}</Text>
           <ul className="flex flex-col gap-1">
-            {skippedPers.map((entry, index) => (
+            {unreadable.map((entry, index) => (
               <li key={index}>
                 <Text type="supporting" color="secondary">
                   {entry.accountName && entry.lastSyncedAt
-                    ? t("sync.bourso.skipped.per", {
+                    ? t("sync.bourso.skipped.account", {
                         name: entry.accountName,
                         date: formatDate(entry.lastSyncedAt),
                       })
-                    : t("sync.bourso.skipped.perNew")}
+                    : t(entry.kind === "PER_UNREADABLE"
+                        ? "sync.bourso.skipped.perNew"
+                        : "sync.bourso.skipped.accountNew")}
                 </Text>
               </li>
             ))}
@@ -169,6 +195,11 @@ export function BoursoPanel({ onConnected }: BoursoPanelProps = {}) {
               onError: (value) => setError(formatSyncError(value), extractTypedErrorCode(value)),
             })
           }}
+          onSignInAgain={visibleError && !statusError ? () => {
+            setError(null)
+            resetAuth()
+            signIn.start()
+          } : undefined}
           onDisconnect={() => setConfirmingDisconnect(true)}
         />
       )}
@@ -226,6 +257,7 @@ export function BoursoPanel({ onConnected }: BoursoPanelProps = {}) {
                   setCustomerId("")
                   setAuthState("IDLE")
                   void status.refetch()
+                  signIn.done()
                 },
                 onError: (value) => {
                   setPassword("")
@@ -257,6 +289,14 @@ export function BoursoPanel({ onConnected }: BoursoPanelProps = {}) {
           title={t("sync.bourso.appValidationPrompt")}
           hint={t("sync.bourso.appValidationHint")}
         />
+      )}
+
+      {signIn.cancel && (authState === "IDLE" || authState === "ERROR") && !initiate.isPending && (
+        <ConnectorSignInCancel onCancel={() => {
+          setError(null)
+          resetAuth()
+          signIn.close()
+        }} />
       )}
     </div>
   )

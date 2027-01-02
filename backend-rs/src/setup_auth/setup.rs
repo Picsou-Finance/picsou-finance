@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize, Serializer};
 use serde_with::skip_serializing_none;
 
 use crate::AppState;
+use crate::admin::telemetry;
 use crate::auth::{password, users};
 use crate::db::AsDbHandle;
 use crate::error::{AppError, AppResult, Problem};
@@ -132,6 +133,9 @@ struct StatusResponse {
     desktop_username: Option<String>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     legacy_postgres_detected: bool,
+    /// Before setup only: anonymous reports have a collector, so the first screen offers them.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    reports_available: bool,
     /// An archive import staged from the first screen: `pending`, `done` or `failed` with a code.
     archive_import: Option<super::archive::ImportStatus>,
 }
@@ -207,6 +211,7 @@ pub async fn status(
         desktop_lock_enabled,
         desktop_username,
         legacy_postgres_detected,
+        reports_available: needs_setup && telemetry::is_available(&state),
         archive_import: super::archive::status(&state, !needs_setup),
     }))
 }
@@ -266,6 +271,8 @@ pub struct AdminRequest {
     password: Option<String>,
     display_name: Option<String>,
     avatar_color: Option<String>,
+    /// The anonymous reports choice of the same screen; absent when it was not offered.
+    share_reports: Option<bool>,
 }
 
 impl Validate for AdminRequest {
@@ -455,6 +462,9 @@ pub async fn admin(
         req.avatar_color.as_deref(),
     )
     .await?;
+    // After the account, not in its transaction: sending the form again finds the account and
+    // saves the choice, and until then nothing is reported.
+    telemetry::save_first_choice(&state, &state.db, req.share_reports).await?;
     audit::record(
         &state,
         "setup.admin.created",

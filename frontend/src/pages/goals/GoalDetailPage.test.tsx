@@ -30,6 +30,9 @@ vi.mock('@/features/history/hooks', () => ({
   useHistory: hooks.useHistory,
 }))
 
+// The logo of the bank behind an account asks the budget settings first.
+vi.mock('@/features/accounts/hooks', () => ({ useInstitutionLogoUrl: () => () => null }))
+
 // Recharts does not lay out in jsdom: the chart is checked by what the page hands it.
 vi.mock('@/components/shared/ValueChart', () => ({
   ValueChart: (props: ValueChartProps) => {

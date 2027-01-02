@@ -1,6 +1,6 @@
 # Feature: Kubernetes deployment (Helm chart)
 
-> Last updated: 2026-11-30
+> Last updated: 2026-12-26
 
 ## Context
 
@@ -13,7 +13,7 @@ same published images, same configuration surface, Kubernetes-native exposure an
 
 One release creates:
 
-- **app** — a `Recreate` Deployment of `ghcr.io/cloeille/picsou-finance` (one non-root Spring Boot
+- **app** — a `Recreate` Deployment of `ghcr.io/picsou-finance/picsou-finance` (one non-root Spring Boot
   process), a `/data` PVC and a `ClusterIP` Service on 8080. Rendering
   rejects more than one replica; zero is supported for maintenance. Custom pod labels
   cannot override the three selector labels on the app or migration pod.
@@ -36,10 +36,11 @@ One release creates:
 - **migration Job** — `pre-upgrade` hook running `ReleaseMigrationCli migrate` then `verify`
   with the new image.
 - **NetworkPolicies** — ingress to each sidecar and to PostgreSQL only from the app (and the
-  migration Job for PostgreSQL), optional restriction of the app's own ingress. `amex-auth` also
-  gets an Egress policy (DNS and public TCP 443 only; private, link-local, CGNAT and loopback
-  ranges blocked; `networkPolicy.amexEgress`), the chart's counterpart of Compose's
-  `amex-auth-net` / `amex-egress` pair.
+  migration Job for PostgreSQL), optional restriction of the app's own ingress. `amex-auth` and `revolut-auth` also
+  get an Egress policy (DNS and public TCP 443 only; private, link-local, CGNAT and loopback
+  ranges blocked; `networkPolicy.amexEgress` and `networkPolicy.revolutEgress`), the chart's
+  counterpart of Compose's `amex-auth-net` / `amex-egress` and `revolut-auth-net` /
+  `revolut-egress` pairs.
 - **Ingress or HTTPRoute** — optional, TLS terminated by the controller. NOTES accept empty or
   null hostname lists and direct operators to their controller or Gateway listener address.
   Empty or null `ingress.hosts` routes requests to the app through the Ingress default backend;
@@ -58,6 +59,11 @@ and publishes to `oci://ghcr.io/<owner>/charts/picsou`:
   network call: the checkout token is not persisted, so `git ls-remote` could not authenticate on a
   private repository. The version must be a valid semantic version (no leading zero in a numeric
   pre-release identifier), otherwise nothing is published.
+
+Release charts are then copied to `oci://ghcr.io/cloeille/charts/picsou`, their address before the repository moved.
+The copy names the images of the new address. The `--devel` pre-releases of `main` are not copied: an install
+that follows them must take the chart from `oci://ghcr.io/picsou-finance/charts/picsou`
+([why](../decisions/2026-12-26-images-at-the-old-address.md)).
 
 The chart checkout fetches full history and tags. Main version selection uses local
 `git tag --list` without a remote lookup. The timestamp comes from the HEAD commit
@@ -265,7 +271,7 @@ helm upgrade
   (PostgreSQL starts as root and sidecar images declare non-numeric users). The app, migration
   Job and `test-health` pod run as numeric non-root UIDs with `runAsNonRoot`,
   `seccompProfile: RuntimeDefault` and `capabilities.drop: [ALL]`, meeting `restricted` when
-  `postgresql.enabled=false`, `nativeSidecars=true` and browser sidecars are disabled; the app
+  `postgresql.enabled=false`, `nativeSidecars=true` (the default) and browser sidecars are disabled; the app
   pod sets `fsGroup: 1000` with `OnRootMismatch` for `/data`.
 - **Annotation values are quoted** in pod templates: `--set app.podAnnotations.x=1` would
   otherwise send a number, which the API server rejects.

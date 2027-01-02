@@ -2,7 +2,10 @@ import { useEffect, useRef, useState } from "react"
 import { DeviceMobile, User } from '@phosphor-icons/react'
 import { useTranslation } from "react-i18next"
 import { Text } from "@astryxdesign/core/Text"
-import { ConnectorField, ConnectorNote, ConnectorSessionActions, ConnectorStatus, ConnectorSubmit, ConnectorWaiting } from "./ConnectorControls"
+import {
+  ConnectorField, ConnectorNote, ConnectorSessionActions, ConnectorSignInCancel, ConnectorStatus, ConnectorSubmit,
+  ConnectorWaiting,
+} from "./ConnectorControls"
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog"
 import { ConnectorErrorCard } from "./ConnectorDiagnostic"
 import {
@@ -14,6 +17,7 @@ import {
 } from "@/features/sync/hooks"
 import { degiroApi } from "@/features/sync/api"
 import { syncKeys } from "@/features/sync/keys"
+import { useSignInAgain } from "@/features/sync/sign-in-again"
 import { useConnectorError } from "@/features/sync/use-connector-error"
 import { isLostConfirmation, useLostConfirmation } from "@/features/sync/use-lost-confirmation"
 import { extractTypedErrorCode } from "@/lib/connector-report"
@@ -60,12 +64,16 @@ export function DegiroPanel({ onConnected }: DegiroPanelProps = {}) {
     return extractErrorMessage(value, t("sync.degiro.errors.serverError"))
   }
 
-  const connected = status.data?.isActive === true
+  const signIn = useSignInAgain(status.data?.isActive === true)
+  const { connected } = signIn
   const needsReauth = status.data?.status === "REAUTH_REQUIRED"
   if (confirmingDisconnect && (!connected || needsReauth) && !logout.isPending) {
     setConfirmingDisconnect(false)
   }
-  const statusError = status.isError ? formatError(status.error) : null
+  // While DEGIRO waits for the member, a failed status read says nothing of that login, and the retry of
+  // its card would give it up.
+  const waiting = authState !== "IDLE" && authState !== "ERROR"
+  const statusError = status.isError && !waiting ? formatError(status.error) : null
   const visibleError = error ?? statusError
   const visibleErrorCode = error
     ? errorCode
@@ -103,10 +111,14 @@ export function DegiroPanel({ onConnected }: DegiroPanelProps = {}) {
     onConnected: () => {
       resetAuth()
       setUsername("")
+      signIn.close()
       // The session is stored before the first import ends, and the answer that says how it went is
       // lost: import again, so that the account is there, or its error shown, before the panel closes.
       sync.mutate(undefined, {
-        onSuccess: () => onConnected?.(),
+        onSuccess: () => {
+          onConnected?.()
+          signIn.done()
+        },
         onError: value => setError(formatError(value), extractTypedErrorCode(value)),
       })
     },
@@ -124,6 +136,7 @@ export function DegiroPanel({ onConnected }: DegiroPanelProps = {}) {
           resetAuth()
           setUsername("")
           setPassword("")
+          signIn.done()
         },
         onError: value => {
           if (code === undefined && isLostConfirmation(value)) watchLostApproval()
@@ -174,6 +187,11 @@ export function DegiroPanel({ onConnected }: DegiroPanelProps = {}) {
               onError: (value) => setError(formatError(value), extractTypedErrorCode(value)),
             })
           }}
+          onSignInAgain={error || status.data?.status === "FAILED" ? () => {
+            setError(null)
+            setAuthState("IDLE")
+            signIn.start()
+          } : undefined}
           onDisconnect={() => setConfirmingDisconnect(true)}
         />
       )}
@@ -203,7 +221,7 @@ export function DegiroPanel({ onConnected }: DegiroPanelProps = {}) {
         }}
       />
 
-      {(!connected || needsReauth) && authState !== "AWAITING_TOTP" && authState !== "AWAITING_APPROVAL" && (
+      {(!connected || needsReauth) && !waiting && (
         <form
           className="flex flex-col gap-4"
           onSubmit={event => {
@@ -237,6 +255,7 @@ export function DegiroPanel({ onConnected }: DegiroPanelProps = {}) {
                   setUsername("")
                   setAuthState("IDLE")
                   void status.refetch()
+                  signIn.done()
                 },
                 onError: value => {
                   setPassword("")
@@ -278,6 +297,14 @@ export function DegiroPanel({ onConnected }: DegiroPanelProps = {}) {
           />
           <ConnectorSubmit busy={complete.isPending} label={t("sync.degiro.connect")} />
         </form>
+      )}
+
+      {signIn.cancel && !needsReauth && !waiting && !initiate.isPending && (
+        <ConnectorSignInCancel onCancel={() => {
+          setError(null)
+          setAuthState("IDLE")
+          signIn.close()
+        }} />
       )}
     </div>
   )

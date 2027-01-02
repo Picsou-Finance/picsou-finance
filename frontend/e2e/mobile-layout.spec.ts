@@ -58,7 +58,7 @@ const PAGES = [
   ['/settings?tab=api', 'Applications connectées'],
   // The sharing choices, three to a row, kept inside their card.
   ['/settings/family', 'Choisir'],
-  // The score table, its note and parts one a line, then the allocation bars.
+  // The score, the cushion, then the allocation bars, one card under the other.
   ['/analysis', "Répartition par classe d'actifs"],
   ['/accounts/2', 'Ajouter'],
   // A property's characteristics, two to a row, and its address on one of its own.
@@ -394,6 +394,29 @@ test.describe('Mobile layout', () => {
     }
     await page.setViewportSize({ width: 1024, height: 844 })
     await expect(bar).toBeHidden()
+  })
+
+  test('a phone held sideways keeps the page and the bars clear of its camera cutout', async ({ page }) => {
+    // The insets of a recent iPhone in landscape, which Playwright's viewport does not have.
+    const cutout = 62
+    const cdp = await page.context().newCDPSession(page)
+    await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { left: cutout, right: cutout, bottom: 20 } })
+    const bar = page.getByRole('navigation', { name: 'Accès rapide' })
+    for (const width of [667, 874]) {
+      await page.setViewportSize({ width, height: 402 })
+      await page.goto('/accounts')
+      const content = await contentBox(page)
+      expect(content.left).toBeGreaterThanOrEqual(cutout + NAV_INSET)
+      expect(content.right).toBeLessThanOrEqual(width - cutout - NAV_INSET)
+      const logo = (await bar.getByRole('img', { name: 'Picsou' }).boundingBox())!
+      expect(logo.x).toBeCloseTo(content.left, 0)
+      const eye = (await bar.getByRole('button', { name: /Masquer les montants|Afficher les montants/ }).boundingBox())!
+      expect(eye.x + eye.width).toBeCloseTo(content.right, 0)
+      // The tab bar spans the screen, its tabs between the insets.
+      const tabs = (await tabBar(page).locator('> div').boundingBox())!
+      expect(tabs.x).toBeGreaterThanOrEqual(cutout)
+      expect(tabs.x + tabs.width).toBeLessThanOrEqual(width - cutout)
+    }
   })
 
   test('the privacy eye stays in the top bar on every page', async ({ page }) => {

@@ -1,6 +1,6 @@
 # Feature: Navigation (app frame, menu and tab bar)
 
-> Last updated: 2026-12-20
+> Last updated: 2026-12-26
 
 ## Context
 
@@ -21,9 +21,9 @@ of reach there; the tab bar and the top bar answer both.
   spacing sets it on the page title's line and the first destination level with the top of the
   page's first card; `PageHeader` keeps one 24 px gap under every title for that (stack it with
   `space-y-*`, never a flex `gap-*`, which adds to its margin).
-- **Destinations**: `NAV_ITEMS` (Home, Accounts, Budget, Goals, Analysis) in a section whose
-  heading is hidden, then the **Household** group (`HOUSEHOLD_NAV_ITEMS`: Family, Settings).
-  Both lists live in `sidebar-nav-items.ts`, the one registry the tab bar also reads. A row is
+- **Destinations**: `NAV_ITEMS` (Home, Accounts, Budget, Goals, Analysis, Family) in one section
+  whose heading is hidden. The list lives in `sidebar-nav-items.ts`, the one registry the tab bar
+  also reads, beside `ACCOUNT_MENU_ITEMS`: the pages the account menu opens. A row is
   current on its path and every sub-path (`isNavActive`: `/accounts/12` lights Accounts; `/`
   only lights on itself). The current row gets Astryx's selected fill and Phosphor's drawn
   `fill` weight of its glyph (`selectedIcon`).
@@ -39,7 +39,9 @@ anchor.
 - **Top bar** (Astryx `TopNav`, landmark "Quick access"): the wordmark and the privacy eye, on
   every page. It only exists below 1024 px (`useMediaQuery('(width < 1024px)')`, AppShell's
   own switch point), since the menu carries both above. The logo and the privacy button
-  align with the page gutters, 16 px on phones and 24 px from 768 px to 1023 px.
+  align with the page gutters, 16 px on phones and 24 px from 768 px to 1023 px, both plus the side safe
+  areas of a phone held sideways (#1444): AppShell adds them around the top bar, `AppLayout` to the page
+  column. The tab bar and the notices (`Toaster.tsx`) add them too.
 - **Tab bar** (`MobileBottomNav.tsx`, landmark "Main navigation", fixed, `z-40`): Home,
   Accounts, Budget, Goals (`TAB_BAR_ITEMS`, the first four `NAV_ITEMS`), each with its icon
   and its visible name, then **More**. A tab is at least 56 px tall; on a tablet the five sit
@@ -54,8 +56,8 @@ anchor.
   iOS reports every `env(safe-area-inset-*)` as 0 and the bar sits under the home indicator.
 - **Drawer**: More opens AppShell's mobile navigation (`mobileNav={ breakpoint: 'lg',
   hasToggle: false, isOpen, onOpenChange }`), a modal dialog from the right that holds the same
-  `AppSidebar`. It closes on Escape, on its close button, and when a row navigates; focus
-  returns to More. The eye is hidden in the drawer's footer (`max-lg:hidden`), since the top bar
+  `AppSidebar`. It closes on Escape, on its close button, and on any navigation, from a row or from
+  the account menu (`AppLayout` ties it to the current location); focus returns to More. The eye is hidden in the drawer's footer (`max-lg:hidden`), since the top bar
   carries it.
 
 Tablets take the phone's frame on purpose: a 260 px menu at 768 px would leave pages 508 px, less
@@ -71,10 +73,15 @@ and what it is (a managed profile, Administrator, or "My account"). The menu hol
    `selectSwitchableMembers()`), then a divider.
 2. **Profile & Account** (`/settings?tab=profile`), always: the menu is never empty, even in an
    unlocked desktop app for a member, which has no switcher, administration or sign-out.
-3. **Administration**, for admins (in the desktop app, only in advanced mode).
-4. **Sign out**, except in an unlocked desktop app (`!desktopMode || desktopLockEnabled`).
+3. **Settings** (`/settings`), always.
+4. **Administration**, for admins (in the desktop app, only in advanced mode).
+5. **Sign out**, except in an unlocked desktop app (`!desktopMode || desktopLockEnabled`).
 
-Settings left this menu: it is a destination now, in the Household group. So did Sync: the
+On a page this menu opens (`ACCOUNT_MENU_ITEMS`: Settings, Administration), the account row is
+filled and carries `aria-current="page"`, so the menu always says where you are.
+
+Settings was a destination of its own, with Family under a "Household" heading, until 2026-12-26:
+it is about the member's account and app, not the household. Sync left this menu: the
 connections are part of Accounts, opened from its "More actions" menu
 ([accounts-overview.md](./accounts-overview.md#connections)).
 
@@ -126,7 +133,7 @@ a fresh prompt. Reloading the page allows a new prompt.
 If the prompt expires or the browser offers none, `InstallPicsouButton.tsx` shows instructions
 for Safari, Edge, or Chrome. An insecure context shows the HTTPS requirement instead.
 
-The [installation guide](../../README.md#install-the-web-app-on-iphone-or-windows) covers server
+The [installation guide](../INSTALL.md#install-the-web-app-on-a-phone-or-a-computer) covers server
 access. The installed web app still connects to that server.
 
 ### First visit to a page
@@ -135,6 +142,12 @@ The dashboard and Budget routes share their JavaScript loaders with the sidebar,
 and Budget tabs. Hover, focus or touch can prepare a page without mounting it or querying
 financial data. Save-Data skips these preloads. The dashboard keeps its existing boot preload.
 Other top-level routes keep their normal React.lazy transitions.
+
+The sign-in page uses the same loader: React.lazy kept the fallback on screen for 300 ms after the
+code had arrived. A visitor without a session gets there from any page that needs one, once the
+server has refused the session. The boot prefetch (`app/boot-prefetch.ts`) therefore requests the
+page's code while the session is being checked, on every address where it checks one. A signed-in
+member who opens a new tab downloads it for nothing, about 30 kB once per release.
 
 `app/preloadable.tsx` shares one import per page. A prepared page renders on its first commit.
 On a direct visit, the page displays the delayed `RouteFallback` while the import resolves.
@@ -208,7 +221,7 @@ The app shell scrolls one element: AppShell's main region (`role="main"`,
 ## Tests
 
 - `frontend/src/components/layout/AppSidebar.test.tsx` — the wordmark link, the destinations in
-  order and the Household group, the current row on sub-paths, client-side navigation, the admin
+  order, Settings in the account menu and the account row current on it, the current row on sub-paths, client-side navigation, the admin
   switcher (non-admins load no members and see no switcher, managed-profile filtering, Query
   invalidation, the reset when the impersonated member disappears), the Profile row and no
   Sync row, Accounts current on `/sync`, the eye (toggle, persistence) and the shortcut (ignored in a field
@@ -243,4 +256,5 @@ The app shell scrolls one element: AppShell's main region (`role="main"`,
 
 - Related: `docs/features/demo-mode.md` — the account row shows "Demo" in demo mode
 - Related: `docs/features/privacy-mode.md` — what the eye masks
+- Related: `docs/features/christmas-mode.md` — the tree above the release card
 - Decision: [2026-12-16-astryx-redesign.md](../decisions/2026-12-16-astryx-redesign.md) — Astryx, the fonts and the redesign's lots

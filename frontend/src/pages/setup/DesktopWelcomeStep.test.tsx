@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import fr from '@/i18n/locales/fr.json'
@@ -107,6 +107,8 @@ describe('Desktop 1-step welcome onboarding', () => {
 
     expect(await screen.findByText('desktop.onboarding.title')).toBeInTheDocument()
     expect(screen.queryByText('desktop.onboarding.legacyPostgresTitle')).not.toBeInTheDocument()
+    // No collector, no question.
+    expect(screen.queryByRole('radiogroup')).not.toBeInTheDocument()
     const input = screen.getByLabelText(/desktop\.onboarding\.nameLabel/)
     fireEvent.change(input, { target: { value: '  Camille  ' } })
     fireEvent.click(screen.getByRole('button', { name: 'desktop.onboarding.cta' }))
@@ -141,6 +143,76 @@ describe('Desktop 1-step welcome onboarding', () => {
 
     await waitFor(() => expect(screen.getByText('dashboard-landed')).toBeInTheDocument())
     expect(desktopQuickStart).toHaveBeenCalledWith({ displayName: undefined })
+  })
+
+  it.each([
+    ['telemetry.consent.share', true],
+    ['telemetry.consent.decline', false],
+  ])('sends the anonymous reports answer with the account: %s', async (answer, shareReports) => {
+    getStatus.mockResolvedValue({
+      state: 'PENDING_ADMIN',
+      needsSetup: true,
+      integrations: {},
+      desktopMode: true,
+      desktopLockEnabled: false,
+      reportsAvailable: true,
+    })
+    desktopQuickStart.mockResolvedValue({ username: 'local', role: 'ADMIN', memberId: 1, displayName: 'Local' })
+
+    renderIntro()
+
+    const question = await screen.findByRole('radiogroup', { name: 'telemetry.choice.title' })
+    expect(question).toHaveAccessibleDescription('telemetry.choice.hint')
+    fireEvent.click(screen.getByRole('radio', { name: answer }))
+    fireEvent.click(screen.getByRole('button', { name: 'desktop.onboarding.cta' }))
+
+    await waitFor(() => expect(desktopQuickStart).toHaveBeenCalledWith({ displayName: undefined, shareReports }))
+  })
+
+  it('chooses no answer about anonymous reports in advance, and waits for one', async () => {
+    getStatus.mockResolvedValue({
+      state: 'PENDING_ADMIN',
+      needsSetup: true,
+      integrations: {},
+      desktopMode: true,
+      desktopLockEnabled: false,
+      reportsAvailable: true,
+    })
+
+    renderIntro()
+
+    const answers = await screen.findAllByRole('radio')
+    expect(answers).toHaveLength(2)
+    answers.forEach((answer) => expect(answer).not.toBeChecked())
+    fireEvent.click(screen.getByRole('button', { name: 'desktop.onboarding.cta' }))
+
+    // Read in the form: Astryx also keeps the last message in a live region of the page.
+    const form = answers[0].closest('form')!
+    expect(await within(form).findByText('telemetry.choice.required')).toBeInTheDocument()
+    await waitFor(() => expect(answers[0]).toHaveFocus())
+    expect(desktopQuickStart).not.toHaveBeenCalled()
+
+    fireEvent.click(answers[1])
+    expect(within(form).queryByText('telemetry.choice.required')).not.toBeInTheDocument()
+  })
+
+  it('says what reports hold and never hold before anything is sent', async () => {
+    getStatus.mockResolvedValue({
+      state: 'PENDING_ADMIN',
+      needsSetup: true,
+      integrations: {},
+      desktopMode: true,
+      desktopLockEnabled: false,
+      reportsAvailable: true,
+    })
+
+    renderIntro()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'telemetry.choice.details' }))
+    expect(screen.getByText('telemetry.consent.never1')).toBeVisible()
+    expect(screen.getByText('telemetry.consent.collected1')).toBeVisible()
+    expect(screen.getByText('telemetry.consent.tunnelDesktop')).toBeVisible()
+    expect(desktopQuickStart).not.toHaveBeenCalled()
   })
 
   it('shows a calm informational notice when a legacy postgres/ folder is detected', async () => {

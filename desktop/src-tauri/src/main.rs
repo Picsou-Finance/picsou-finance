@@ -6,6 +6,7 @@ mod external;
 mod i18n;
 mod sidecars;
 mod supervisor;
+mod theme;
 mod update;
 mod upgrade;
 mod webview_bank;
@@ -18,7 +19,6 @@ use supervisor::{Failed, Layout, Shared};
 use tauri::menu::{CheckMenuItem, Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::webview::PageLoadEvent;
-use tauri::window::Color;
 use tauri::{Manager, RunEvent, Url, WindowEvent};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 
@@ -84,19 +84,6 @@ fn since_launch() -> u128 {
         .map_or(0, |t| t.elapsed().as_millis())
 }
 
-/// The canvas of the loading page (DESIGN.md: Vault Light, or the dark canvas), so the window
-/// never flashes black or white before the page paints.
-fn paint_canvas(app: &tauri::AppHandle) {
-    if let Some(window) = app.get_webview_window("main") {
-        let dark = matches!(window.theme(), Ok(tauri::Theme::Dark));
-        let _ = window.set_background_color(Some(if dark {
-            Color(10, 10, 10, 255)
-        } else {
-            Color(255, 255, 255, 255)
-        }));
-    }
-}
-
 /// Bound TCP port of the embedded loopback backend, shared between the startup thread and the
 /// main window's `on_navigation` guard. `0` means no backend port has been bound yet.
 #[derive(Clone, Default)]
@@ -158,6 +145,7 @@ fn classify_main_navigation(url: &Url, backend_port: Option<u16>) -> MainNavigat
 fn register_backend_capabilities(app: &tauri::AppHandle, port: u16) -> tauri::Result<()> {
     app.add_capability(update::capability(port))?;
     app.add_capability(enable_banking::capability(port))?;
+    app.add_capability(theme::capability(port))?;
     Ok(())
 }
 
@@ -313,12 +301,14 @@ fn main() {
             if window.label() != "main" {
                 return;
             }
-            if let WindowEvent::CloseRequested { api, .. } = event {
-                if !TRAY_OK.load(Ordering::SeqCst) {
-                    return;
+            match event {
+                WindowEvent::CloseRequested { api, .. } if TRAY_OK.load(Ordering::SeqCst) => {
+                    api.prevent_close();
+                    let _ = window.hide();
                 }
-                api.prevent_close();
-                let _ = window.hide();
+                // Only while the theme is left to the system: a chosen one does not change with it.
+                WindowEvent::ThemeChanged(_) => theme::paint(window.app_handle()),
+                _ => {}
             }
         })
         .manage(Failure::default())
@@ -327,7 +317,10 @@ fn main() {
             enable_banking::open_enable_banking_auth,
             update::get_desktop_update_status,
             update::check_desktop_update,
-            update::install_desktop_update
+            update::install_desktop_update,
+            update::get_desktop_nightly,
+            update::set_desktop_nightly,
+            theme::set_desktop_theme
         ])
         .on_page_load(|webview, payload| {
             if webview.label() == "main" && payload.event() == PageLoadEvent::Finished {
@@ -348,7 +341,7 @@ fn main() {
             picsou::logging::init(Some(&layout.data.join("logs").join("backend.log")));
             let backend_port = BackendPort::default();
             main_window(app, backend_port.clone())?;
-            paint_canvas(&handle);
+            theme::restore(&handle, &layout.data);
             // libappindicator panics when its library is missing: the app then runs without a tray.
             match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| tray(app))) {
                 Ok(Ok(())) => {}
@@ -601,6 +594,9 @@ mod tests {
             "get_desktop_update_status",
             "check_desktop_update",
             "install_desktop_update",
+            "get_desktop_nightly",
+            "set_desktop_nightly",
+            "set_desktop_theme",
             "plugin:event|listen",
             "plugin:event|unlisten",
         ];
@@ -623,6 +619,7 @@ mod tests {
         authority
             .add_capability(enable_banking::capability(47823))
             .unwrap();
+        authority.add_capability(theme::capability(47823)).unwrap();
 
         for cmd in cmds {
             assert!(

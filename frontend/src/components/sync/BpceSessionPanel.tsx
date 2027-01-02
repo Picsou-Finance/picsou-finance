@@ -7,8 +7,8 @@ import { Selector } from "@astryxdesign/core/Selector"
 import { Text } from "@astryxdesign/core/Text"
 import { Token } from "@astryxdesign/core/Token"
 import {
-  ConnectorField, ConnectorNote, ConnectorSection, ConnectorSessionActions, ConnectorStatus, ConnectorSubmit,
-  ConnectorWaiting,
+  ConnectorField, ConnectorNote, ConnectorSection, ConnectorSessionActions, ConnectorSignInCancel, ConnectorStatus,
+  ConnectorSubmit, ConnectorWaiting,
 } from "./ConnectorControls"
 import { ConnectorKeypad } from "./ConnectorKeypad"
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog"
@@ -19,6 +19,7 @@ import {
   useProviderStatus,
   useProviderSync,
 } from "@/features/sync/hooks"
+import { isNewSession, useSignInAgain } from "@/features/sync/sign-in-again"
 import { extractTypedErrorCode, SIDECAR_PROVIDER_TO_CONNECTOR_ID } from "@/lib/connector-report"
 import { useSidecarErrors, formatCountdown, isLostRequest } from "@/features/sync/sidecar-errors"
 import type { BpceAuthInitResponse, BpceSessionStatus } from "@/types/api"
@@ -153,6 +154,7 @@ export function BpceSessionPanel({
   const notifyConnectedOnSuccess = useRef(false)
   const firstSyncStarted = useRef(false)
   const authAttempt = useRef(0)
+  const sessionBefore = useRef<BpceSessionStatus | undefined>(undefined)
 
   const status = useProviderStatus(provider)
   const complete = useProviderComplete(provider)
@@ -161,11 +163,13 @@ export function BpceSessionPanel({
   const { mutate: completeMutate } = complete
   const { mutate: syncMutate } = sync
   const { refetch: refetchStatus } = status
+  const signIn = useSignInAgain(status.data?.isActive === true)
+  const { connected, close: showSession, done: signedIn } = signIn
 
   const {
     error, setError, formatSyncError, formatError,
     statusError, visibleError, visibleErrorCode, canReportError,
-  } = useSidecarErrors(translationPrefix, status)
+  } = useSidecarErrors(translationPrefix, status, signIn.signingIn, !connected && authState === "AWAITING_APP")
 
   const startFirstSync = useCallback(() => {
     if (firstSyncStarted.current) return
@@ -174,16 +178,18 @@ export function BpceSessionPanel({
     setAuthState("IDLE")
     setCustomerId("")
     setTypingIdentifier(false)
+    showSession()
     void refetchStatus()
     // A fresh session holds no accounts yet. Both completion paths queue one
     // first sync, and the caller is told only once its accounts exist.
     syncMutate(undefined, {
       onSuccess: () => {
         notifyConnectedOnSuccess.current = true
+        signedIn()
       },
       onError: (value) => setError(formatSyncError(value), extractTypedErrorCode(value)),
     })
-  }, [formatSyncError, refetchStatus, setError, syncMutate])
+  }, [formatSyncError, refetchStatus, setError, showSession, signedIn, syncMutate])
 
   useEffect(() => {
     if (lostCompletionAt === null) return
@@ -204,7 +210,7 @@ export function BpceSessionPanel({
         .then((data) => {
           if (cancelled || attempt !== authAttempt.current) return
           if (Date.now() - readStartedAt >= LOST_COMPLETION_READ_TIMEOUT_MS) return
-          if (!data?.isActive) return
+          if (!data || !isNewSession(sessionBefore.current, data)) return
           cancelled = true
           clearInterval(timer)
           setError(null)
@@ -220,7 +226,6 @@ export function BpceSessionPanel({
     }
   }, [api, key, lostCompletionAt, setError, startFirstSync, t])
 
-  const connected = status.data?.isActive === true
   if (confirmingDisconnect && !connected && !logout.isPending) {
     setConfirmingDisconnect(false)
   }
@@ -275,6 +280,7 @@ export function BpceSessionPanel({
 
   const awaitSecurPass = (processId: string) => {
     // One completion call: only session status may be polled if its answer is lost.
+    sessionBefore.current = status.data
     completeMutate(
       { processId },
       {
@@ -409,6 +415,11 @@ export function BpceSessionPanel({
                 onError: (value) => setError(formatSyncError(value), extractTypedErrorCode(value)),
               })
             }}
+            onSignInAgain={visibleError && !statusError ? () => {
+              setError(null)
+              setAuthState("IDLE")
+              signIn.start()
+            } : undefined}
             onDisconnect={() => setConfirmingDisconnect(true)}
           />
 
@@ -539,6 +550,12 @@ export function BpceSessionPanel({
           </Text>
         </ConnectorWaiting>
       )}
+
+      {signIn.cancel && showForm && !pending && <ConnectorSignInCancel onCancel={() => {
+        setError(null)
+        setAuthState("IDLE")
+        signIn.close()
+      }} />}
 
       <ConfirmDialog
         open={confirmingDisconnect}

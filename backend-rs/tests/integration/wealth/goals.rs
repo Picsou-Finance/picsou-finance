@@ -420,9 +420,11 @@ async fn batched_goals_and_dashboard_summaries_match_single_goal_endpoints_inclu
     // 2. All goal accounts visible: exercises the preloaded ValuationBatch & shares fast path.
     let dash_visible = f.admin.get("/api/dashboard").send().await.json();
     let vis_summaries = dash_visible["goalSummaries"].as_array().unwrap();
-    assert_eq!(vis_summaries.len(), 2);
+    assert_eq!(vis_summaries.len(), 3);
     assert_eq!(vis_summaries[0], single_1);
     assert_eq!(vis_summaries[1], single_2);
+    // A recurring plan is a goal too: left out, the home page said the member had none.
+    assert_eq!(vis_summaries[2], single_3);
     // livret 50% of 5000 = 2500, minus loan 1000 = 1500.
     assert_eq!(d(&vis_summaries[0]["currentTotal"].to_string()), d("1500"));
 
@@ -438,9 +440,10 @@ async fn batched_goals_and_dashboard_summaries_match_single_goal_endpoints_inclu
     let single_2_hidden = f.admin.get(&format!("/api/goals/{g2}")).send().await.json();
     let dash_mixed = f.admin.get("/api/dashboard").send().await.json();
     let mixed_summaries = dash_mixed["goalSummaries"].as_array().unwrap();
-    assert_eq!(mixed_summaries.len(), 2);
+    assert_eq!(mixed_summaries.len(), 3);
     assert_eq!(mixed_summaries[0], single_1);
     assert_eq!(mixed_summaries[1], single_2_hidden);
+    assert_eq!(mixed_summaries[2], single_3);
     assert_eq!(
         d(&mixed_summaries[1]["currentTotal"].to_string()),
         d("3000")
@@ -494,7 +497,7 @@ async fn a_property_carried_back_to_its_purchase_is_no_months_saving() {
     let saved = f
         .admin
         .put(&format!("/api/accounts/{home}/real-estate"))
-        .json(&json!({"purchasePrice": 240000, "purchaseDate": "2017-09-18"}))
+        .json(&json!({"purchasePrice": 240000, "purchaseDate": "2018-01-01"}))
         .send()
         .await;
     assert_eq!(saved.status, 200, "{}", saved.text());

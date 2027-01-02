@@ -98,11 +98,13 @@ export function TodoCard({ items, onFixBanks }: TodoCardProps) {
                     startContent={<Icon icon={Target} />}
                     label={<Text weight="medium">{t('dashboard.todo.goal', { name: item.name })}</Text>}
                     description={line(
-                      item.monthlyNeeded
-                        ? t('dashboard.todo.goalHint', {
-                            amount: money.amount(item.monthlyNeeded, undefined, { maximumFractionDigits: 0 }),
-                          })
-                        : t('dashboard.todo.goalHintNoAmount'),
+                      item.deadlinePassed
+                        ? t('dashboard.todo.goalHintPassed')
+                        : item.monthlyNeeded
+                          ? t('dashboard.todo.goalHint', {
+                              amount: money.amount(item.monthlyNeeded, undefined, { maximumFractionDigits: 0 }),
+                            })
+                          : t('dashboard.todo.goalHintNoAmount'),
                     )}
                     endContent={chevron}
                   />

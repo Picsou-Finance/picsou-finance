@@ -44,6 +44,17 @@ pub async fn lock_or_throw<'e>(db: impl DbExec<'e>, member_id: i64) -> AppResult
         .ok_or_else(|| AppError::NotFound("Family member not found".to_owned()))
 }
 
+/// The lock an insert that refers to the member takes, taken early: a sync holds the member
+/// ([`lock`]) before it writes accounts, so a request that locks an account and then inserts such a
+/// row calls this first.
+pub async fn lock_shared<'e>(db: impl DbExec<'e>, member_id: i64) -> sqlx::Result<()> {
+    crate::db::query("SELECT id FROM family_member WHERE id = $1 FOR KEY SHARE")
+        .bind(member_id)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
 /// findByIdForUpdate: row-locks the member until the transaction ends, so two syncs (or a sync
 /// and an account deletion) of one member never interleave their writes.
 pub async fn lock<'e>(db: impl DbExec<'e>, member_id: i64) -> sqlx::Result<Option<FamilyMember>> {
@@ -53,4 +64,17 @@ pub async fn lock<'e>(db: impl DbExec<'e>, member_id: i64) -> sqlx::Result<Optio
     .bind(member_id)
     .fetch_optional(db)
     .await
+}
+
+/// What a sync, an import or a pass over the rows of a member takes before its first row, unless it
+/// takes [`lock`]: each writes the rows in an order of its own, so on PostgreSQL two of them at once
+/// could each hold a row the other wants, and one would fail. Compatible with [`lock_shared`]: a
+/// request that inserts a row that refers to the member goes on. It may already hold a row the caller
+/// wants, and [`lock`] would then leave each waiting for the other.
+pub async fn lock_no_key<'e>(db: impl DbExec<'e>, member_id: i64) -> sqlx::Result<()> {
+    crate::db::query("SELECT id FROM family_member WHERE id = $1 FOR NO KEY UPDATE")
+        .bind(member_id)
+        .execute(db)
+        .await?;
+    Ok(())
 }

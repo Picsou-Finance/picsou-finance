@@ -16,11 +16,12 @@ import {
 } from '@phosphor-icons/react'
 import { useTranslation } from "react-i18next"
 import {
-  ConnectorField, ConnectorNote, ConnectorSection, ConnectorSessionActions, ConnectorStatus, ConnectorSubmit,
-  ConnectorWaiting,
+  ConnectorField, ConnectorNote, ConnectorSection, ConnectorSessionActions, ConnectorSignInCancel, ConnectorStatus,
+  ConnectorSubmit, ConnectorWaiting,
 } from "./ConnectorControls"
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog"
 import { useProviderSession } from "@/features/sync/hooks"
+import { isNewSession, useSignInAgain } from "@/features/sync/sign-in-again"
 import { panelFields, sidecarProviders } from "@/features/sync/providers"
 import type { Credentials, PanelProviderId, SecondFactor } from "@/features/sync/providers"
 import { extractTypedErrorCode, SIDECAR_PROVIDER_TO_CONNECTOR_ID } from "@/lib/connector-report"
@@ -47,6 +48,8 @@ export interface SidecarWebviewActions {
   start: () => Promise<{ processId: string; status: string; remoteView?: boolean }>
   getStatus: (processId: string) => Promise<{ status: string; errorCode?: string }>
   cancel: (processId: string) => Promise<{ cancelled: boolean }>
+  /** `unverified` for the window alone, when the form's own sign-in did run on a real account. */
+  unverified?: boolean
 }
 
 /**
@@ -106,6 +109,8 @@ export interface SidecarSessionPanelProps {
    * the panel stays on the code form for another try instead of starting over.
    */
   otpRetryable?: boolean
+  /** Says that nobody has run this connector on a real account yet (CONTRIBUTING.md, rule 9). */
+  unverified?: boolean
   /** An extra login-form choice merged into the initiate payload. */
   extraField?: SidecarExtraField
   /** An extra login-form input merged into the initiate payload when non-empty (e.g. Natixis company number). */
@@ -117,15 +122,10 @@ export interface SidecarSessionPanelProps {
    */
   rememberCredentials?: boolean
   /**
-   * A provider whose table entry has a `reconnect` logs in again from the
-   * credentials stored at the last login. It is offered while the status reports
-   * `canReconnect`; the second factor then runs as after a typed login, with the
-   * user there to approve it. This starts that reconnect as soon as the status
-   * allows it, once.
+   * Shows a bank terms-of-use warning above the submit action and requires the member to tick a
+   * confirmation checkbox before the sign-in request can be sent.
    */
-  autoReconnect?: boolean
-  /** Called once the auto-reconnect has been considered, whether it started or not. */
-  onAutoReconnectStarted?: () => void
+  termsConfirmation?: boolean
   onConnected?: () => void
   recoveryAction?: { label: string; busyLabel: string; description: string; busy: boolean; onRun: () => void }
   /**
@@ -159,11 +159,11 @@ export function SidecarSessionPanel({
   loginIcon: LoginIcon,
   appPush = false,
   otpRetryable = false,
+  unverified = false,
   extraField,
   extraInput,
   rememberCredentials = false,
-  autoReconnect = false,
-  onAutoReconnectStarted,
+  termsConfirmation = false,
   onConnected,
   recoveryAction,
   successSummary,
@@ -178,6 +178,7 @@ export function SidecarSessionPanel({
   const [extraValue, setExtraValue] = useState(extraField?.defaultValue ?? "")
   const [extraInputValue, setExtraInputValue] = useState("")
   const [remember, setRemember] = useState(false)
+  const [termsConfirmed, setTermsConfirmed] = useState(false)
   const [processId, setProcessId] = useState<string | null>(null)
   const [webviewProcessId, setWebviewProcessId] = useState<string | null>(null)
   const [webviewRemoteView, setWebviewRemoteView] = useState(false)
@@ -185,7 +186,8 @@ export function SidecarSessionPanel({
   const [confirmingDisconnect, setConfirmingDisconnect] = useState(false)
   const webviewSubmitting = useRef(false)
   const notifyConnectedOnSuccess = useRef(false)
-  const autoReconnectHandled = useRef(false)
+  const signInStarted = useRef(false)
+  const sessionBefore = useRef<SidecarSessionStatus | undefined>(undefined)
 
   const fields = panelFields[provider]
   const loginDigits = "loginDigits" in fields ? fields.loginDigits : undefined
@@ -197,13 +199,20 @@ export function SidecarSessionPanel({
   const complete = session.complete as UseMutationResult<SidecarSessionStatus, Error, SecondFactor>
   const sync = session.sync as UseMutationResult<SidecarSessionStatus, Error, void>
   const { mutate: completeMutate } = complete
+  const signIn = useSignInAgain(status.data?.isActive === true)
+  const { connected, done: signedIn } = signIn
 
   const key = (suffix: string) => `${translationPrefix}.${suffix}`
+
+  const webviewInProgress =
+    authState === "WEBVIEW_WAITING" || authState === "WEBVIEW_FETCHING"
+  const waiting =
+    !connected && (authState === "AWAITING_APP" || authState === "AWAITING_OTP" || webviewInProgress)
 
   const {
     error, setError, messageForCode, formatSyncError, formatError,
     statusError, visibleError, visibleErrorCode, canReportError,
-  } = useSidecarErrors(translationPrefix, status)
+  } = useSidecarErrors(translationPrefix, status, signIn.signingIn, waiting)
 
   const resetAuth = () => {
     setAuthState("IDLE")
@@ -216,6 +225,7 @@ export function SidecarSessionPanel({
 
   const submitSecondFactor = (id: string, otp?: string) => {
     setError(null)
+    sessionBefore.current = status.data
     completeMutate(
       { processId: id, code: otp },
       {
@@ -231,6 +241,7 @@ export function SidecarSessionPanel({
           } else {
             void status.refetch()
           }
+          signedIn()
         },
         onError: (value) => {
           if (appPush && otp === undefined && isLostRequest(value)) {
@@ -276,6 +287,7 @@ export function SidecarSessionPanel({
     setExtraInputValue("")
     setAuthState("IDLE")
     void status.refetch()
+    signedIn()
   }
 
   const handleInitError = (value: unknown) => {
@@ -288,7 +300,6 @@ export function SidecarSessionPanel({
     reconnect.mutate(undefined, { onSuccess: handleInitResult, onError: handleInitError })
   }
 
-  const connected = status.data?.isActive === true
   if (confirmingDisconnect && !connected && !logout.isPending) {
     setConfirmingDisconnect(false)
   }
@@ -298,8 +309,6 @@ export function SidecarSessionPanel({
   const syncStatus = status.data?.syncStatus ?? "IDLE"
   const isSyncing = syncStatus === "QUEUED" || syncStatus === "RUNNING"
   const requestingSync = sync.isPending || isSyncing
-  const webviewInProgress =
-    authState === "WEBVIEW_WAITING" || authState === "WEBVIEW_FETCHING"
   const webviewPending = authState === "WEBVIEW_STARTING"
   // Still mounted while FETCHING: a 401 from AMEX's member API sends the attempt back to
   // WAITING_LOGIN, and unmounting the view would drop and reopen the VNC connection for nothing.
@@ -333,6 +342,7 @@ export function SidecarSessionPanel({
             setAuthState("IDLE")
             notifyConnectedOnSuccess.current = true
             void refetchStatus()
+            signedIn()
           } else if (res.status === "CANCELLED") {
             cancelled = true
             clearInterval(timer)
@@ -367,7 +377,7 @@ export function SidecarSessionPanel({
       cancelled = true
       clearInterval(timer)
     }
-  }, [authState, formatError, messageForCode, refetchStatus, setError, webview, webviewProcessId])
+  }, [authState, formatError, messageForCode, refetchStatus, setError, signedIn, webview, webviewProcessId])
 
   const startWebviewLogin = async () => {
     if (!webview || webviewSubmitting.current) return
@@ -416,7 +426,7 @@ export function SidecarSessionPanel({
         return
       }
       void refetchStatus().then(({ data }) => {
-        if (!data?.isActive) return
+        if (!data || !isNewSession(sessionBefore.current, data)) return
         setLostConfirmationAt(null)
         setAuthState("IDLE")
         setProcessId(null)
@@ -425,18 +435,23 @@ export function SidecarSessionPanel({
         setExtraInputValue("")
         if (data.syncStatus === "SUCCESS") onConnected?.()
         else notifyConnectedOnSuccess.current = true
+        signedIn()
       })
     }, LOST_CONFIRMATION_POLL_MS)
     return () => clearInterval(timer)
-  }, [lostConfirmationAt, onConnected, refetchStatus, setError, t, translationPrefix])
+  }, [lostConfirmationAt, onConnected, refetchStatus, setError, signedIn, t, translationPrefix])
 
+  // Opened from the Sync all dialog, "Reconnect" was the click that asked for the login: whatever
+  // needs nothing typed here (stored credentials, the provider's own window) starts at once.
   useEffect(() => {
-    if (!autoReconnect || autoReconnectHandled.current || status.isLoading) return
-    autoReconnectHandled.current = true
-    onAutoReconnectStarted?.()
-    if (!connected && canReconnect && authState === "IDLE") startReconnect()
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- startReconnect is a fresh closure every render; the ref makes this run once
-  }, [autoReconnect, status.isLoading, connected, canReconnect, authState, onAutoReconnectStarted])
+    if (!signIn.requested || signInStarted.current || status.isLoading) return
+    signInStarted.current = true
+    if (connected || authState !== "IDLE") return
+    // After this effect, not within it: opening the window sets state of its own.
+    if (webviewSupported) queueMicrotask(() => void startWebviewLogin())
+    else if (canReconnect) startReconnect()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the two starters are fresh closures every render; the ref makes this run once
+  }, [signIn.requested, status.isLoading, connected, canReconnect, authState, webviewSupported])
 
   useEffect(() => {
     if (syncStatus !== "SUCCESS" || !notifyConnectedOnSuccess.current) return
@@ -448,7 +463,12 @@ export function SidecarSessionPanel({
 
   return (
     <div className="flex flex-col gap-6">
-      <ConnectorStatus connected={connected} activeLabel={t(key("sessionActive"))} scope={t(key("scope"))}>
+      <ConnectorStatus
+        connected={connected}
+        activeLabel={t(key("sessionActive"))}
+        scope={t(key("scope"))}
+        unverified={unverified || (webviewSupported && webview.unverified === true)}
+      >
         {connected && rememberCredentials && status.data?.credentialsRemembered === true && (
           <ConnectorNote>{t(key("credentialsRemembered"))}</ConnectorNote>
         )}
@@ -501,6 +521,11 @@ export function SidecarSessionPanel({
               onError: (value) => setError(formatSyncError(value), extractTypedErrorCode(value)),
             })
           }}
+          onSignInAgain={visibleError && !statusError ? () => {
+            setError(null)
+            resetAuth()
+            signIn.start()
+          } : undefined}
           onDisconnect={() => setConfirmingDisconnect(true)}
         />
       )}
@@ -595,6 +620,10 @@ export function SidecarSessionPanel({
           className="flex flex-col gap-4"
           onSubmit={(event) => {
             event.preventDefault()
+            if (termsConfirmation && !termsConfirmed) {
+              setError(t(key("termsRequired")))
+              return
+            }
             setError(null)
             initiate.mutate(
               {
@@ -657,6 +686,21 @@ export function SidecarSessionPanel({
               isDisabled={initiate.isPending}
             />
           )}
+          {termsConfirmation && (
+            <div className="flex flex-col gap-3">
+              <ConnectorNote>{t(key("termsWarning"))}</ConnectorNote>
+              <CheckboxInput
+                id={`${fieldIdPrefix}-terms`}
+                label={t(key("termsConfirm"))}
+                value={termsConfirmed}
+                onChange={(checked) => {
+                  setTermsConfirmed(checked)
+                  if (checked) setError(null)
+                }}
+                isDisabled={initiate.isPending}
+              />
+            </div>
+          )}
           <ConnectorSubmit
             busy={initiate.isPending} label={t(key("connect"))} busyLabel={t(key("connecting"))}
           />
@@ -686,6 +730,14 @@ export function SidecarSessionPanel({
             label={t(key("validate"))} busyLabel={t(key("validating"))}
           />
         </form>
+      )}
+
+      {signIn.cancel && (authState === "IDLE" || authState === "ERROR") && !initiate.isPending && !reconnect.isPending && (
+        <ConnectorSignInCancel onCancel={() => {
+          setError(null)
+          resetAuth()
+          signIn.close()
+        }} />
       )}
     </div>
   )
