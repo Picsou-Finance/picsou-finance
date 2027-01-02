@@ -282,9 +282,6 @@ async fn complete(
     ip: ClientIp,
     Json(req): Json<CompleteRequest>,
 ) -> AppResult<AxumJson<SessionStatusResponse>> {
-    let process_id = req.process_id.as_deref().unwrap_or_default();
-    let removals = &state.connectors.removals;
-    let sign_in = removals.resume(PROVIDER, auth.member_id, process_id);
     consume(&state, &policies::DEGIRO_AUTH, &ip, RATE_LIMITED)?;
     const INCOMPLETE: &str = "DEGIRO verification did not complete. Please try again.";
     let approval = req.code.is_none();
@@ -296,6 +293,12 @@ async fn complete(
             "The verification code is invalid or has expired. Please request a new one.",
         )
     };
+    // Before the sidecar, which would finish whichever member's login the id belongs to.
+    let process_id = req.process_id.as_deref().unwrap_or_default();
+    let removals = &state.connectors.removals;
+    let sign_in = removals
+        .resume(PROVIDER, auth.member_id, process_id)
+        .ok_or_else(|| SyncError::uncoded(rejected))?;
     let response = match call(
         &state,
         "/complete",

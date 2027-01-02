@@ -9,7 +9,7 @@ use wiremock::{Mock, ResponseTemplate};
 
 use super::support::{
     admin, answer, app_with_sidecar, check_kept_by_hand, count, d, fail, member, n, session_of,
-    settle, store_session, sync_stored,
+    settle, store_session, sync_stored, waiting_for_code,
 };
 
 const URL: &str = "AMUNDI_AUTH_URL";
@@ -211,6 +211,7 @@ async fn an_app_push_completes_with_an_explicit_null_code() {
     answer(&sidecar, "/positions", json!([plan("p1", "0", vec![])])).await;
     let app = app_with_sidecar(URL, &sidecar).await;
     let (client, member_id) = admin(&app).await;
+    waiting_for_code(&app, BANK.as_str(), member_id, "p-1");
 
     let response = client
         .post("/api/amundi/auth/complete")
@@ -235,7 +236,8 @@ async fn a_captcha_wall_and_a_wrong_code_reach_the_client_with_their_own_codes()
     .await;
     fail(&sidecar, "/complete", 401, json!({})).await;
     let app = app_with_sidecar(URL, &sidecar).await;
-    let (client, _) = admin(&app).await;
+    let (client, member_id) = admin(&app).await;
+    waiting_for_code(&app, BANK.as_str(), member_id, "p");
 
     let captcha = client
         .post("/api/amundi/auth/initiate")

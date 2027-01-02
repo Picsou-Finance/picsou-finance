@@ -442,6 +442,12 @@ code. A removal records itself before its `DELETE`, never between that compariso
 Paribas, La Banque Postale, Crédit Mutuel, CIC and Natixis keep a login attempt between two requests
 and drop that attempt instead.
 
+Only the member who started a login completes it. The sidecars know a pending login by its process
+id alone, so the backend checks the owner before it calls `/complete`: the id of another member, or
+one from before a restart, ends with `AUTH_ATTEMPT_EXPIRED` (DEGIRO: the message of a refused code)
+and leaves the pending login untouched. `Removals::resume` holds that check for the connectors
+without their own pending store.
+
 Every sync and every import that stores transactions locks the family member before its first
 account or transaction. The pairing of transfers, the dividend and PayPal passes, the recurring
 detection and the rules do the same. Each takes the transactions in an order of its own: without that

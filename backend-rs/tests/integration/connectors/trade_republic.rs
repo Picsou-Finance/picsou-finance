@@ -18,7 +18,7 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 use super::support::{
     MONTHLY, OLD_TRANSFER, admin, answer, app_with_sidecar, assert_left_alone, count, d,
     edit_account, fail, keep_by_hand, member, old_month, series, session_of, settle,
-    store_old_credit,
+    store_old_credit, waiting_for_code,
 };
 
 const URL: &str = "TR_AUTH_URL";
@@ -531,7 +531,8 @@ async fn complete_accepts_four_or_six_digits_or_no_code_only() {
     let sidecar = MockServer::start().await;
     fail(&sidecar, "/complete", 410, json!({})).await;
     let app = app_with_sidecar(URL, &sidecar).await;
-    let (client, _) = admin(&app).await;
+    let (client, member_id) = admin(&app).await;
+    waiting_for_code(&app, BANK.as_str(), member_id, "p-1");
     for tan in [json!(null), json!("1234"), json!("123456")] {
         let response = client
             .post("/api/tr/auth/complete")
@@ -541,6 +542,8 @@ async fn complete_accepts_four_or_six_digits_or_no_code_only() {
         assert_eq!(response.status, 422);
         assert_eq!(response.json()["code"], "AUTH_ATTEMPT_EXPIRED");
     }
+    let asked = sidecar.received_requests().await.unwrap().len();
+    assert_eq!(asked, 3, "each of them reached the sidecar");
     for tan in ["12345", "12a4", "1234567"] {
         let response = client
             .post("/api/tr/auth/complete")
@@ -599,6 +602,7 @@ async fn complete_stores_the_session_lifts_tombstones_and_runs_the_first_import(
     };
     let (app, cookies) = app(&sidecar, socket).await;
     let (client, member_id) = admin(&app).await;
+    waiting_for_code(&app, BANK.as_str(), member_id, "p-1");
     picsou::db::query(
         "INSERT INTO account (member_id, name, type, provider, currency, current_balance, external_account_id, \
          is_manual, color, created_at, updated_at, deleted_at) VALUES ($1, 'TR Titres', 'COMPTE_TITRES', \
@@ -761,6 +765,7 @@ async fn a_disconnect_during_the_wait_stores_nothing() {
         .await;
     let app = app_with_sidecar(URL, &sidecar).await;
     let (client, member_id) = admin(&app).await;
+    waiting_for_code(&app, BANK.as_str(), member_id, "p-1");
 
     let login = client
         .post("/api/tr/auth/complete")
@@ -790,6 +795,7 @@ async fn a_rejected_second_factor_stores_nothing() {
     .await;
     let app = app_with_sidecar(URL, &sidecar).await;
     let (client, member_id) = admin(&app).await;
+    waiting_for_code(&app, BANK.as_str(), member_id, "p-1");
 
     let response = client
         .post("/api/tr/auth/complete")
@@ -2532,6 +2538,7 @@ async fn complete_auth_restores_deleted_tr_accounts_except_legacy_duplicate_peas
     };
     let (app, _) = app(&sidecar, socket).await;
     let (client, member_id) = admin(&app).await;
+    waiting_for_code(&app, BANK.as_str(), member_id, "p-1");
     for (name, kind, ext_id) in [
         ("TR Titres", "COMPTE_TITRES", "tr_securities"),
         ("TR PEA", "PEA", "tr_pea"),

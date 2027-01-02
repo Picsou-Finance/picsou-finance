@@ -9,7 +9,7 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::support::{
     admin, answer, app_with_sidecar, check_kept_by_hand, count, d, fail, member, n, session_of,
-    settle, store_session,
+    settle, store_session, waiting_for_code,
 };
 
 const URL: &str = "FORTUNEO_AUTH_URL";
@@ -215,7 +215,8 @@ async fn a_rejected_code_keeps_its_stable_invalid_otp_code() {
     let sidecar = MockServer::start().await;
     fail(&sidecar, "/complete", 401, json!({})).await;
     let app = app_with_sidecar(URL, &sidecar).await;
-    let (client, _) = admin(&app).await;
+    let (client, member_id) = admin(&app).await;
+    waiting_for_code(&app, BANK.as_str(), member_id, "ft-p-2");
 
     let response = client
         .post("/api/fortuneo/auth/complete")

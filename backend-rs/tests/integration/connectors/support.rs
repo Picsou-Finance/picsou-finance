@@ -268,6 +268,14 @@ pub async fn check_cookie_renewal(
     assert!(!session_of(&app, bank, owner).await.unwrap().active);
 }
 
+/// A sign-in of this member that waits for its code, as `/auth/initiate` leaves it, without calling
+/// the sidecar.
+pub fn waiting_for_code(app: &TestApp, bank: &'static str, member_id: i64, process_id: &str) {
+    let removals = &app.state.connectors.removals;
+    let sign_in = removals.sign_in(bank, member_id);
+    removals.wait_for_code(bank, member_id, process_id, sign_in);
+}
+
 /// Stores an active, idle session as a completed login leaves it, without calling the sidecar.
 pub async fn store_session(
     app: &TestApp,

@@ -188,7 +188,7 @@ pub async fn complete_auth(
     code: &str,
     member_id: i64,
 ) -> AppResult<SessionStatusResponse> {
-    let sign_in = template().resume_sign_in(state, member_id, process_id);
+    let sign_in = template().resume_sign_in(state, member_id, process_id)?;
     let response: SidecarSessionState = client(state)
         .post(
             "/complete",

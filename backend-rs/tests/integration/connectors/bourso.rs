@@ -9,7 +9,7 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::support::{
     admin, answer, app_with_sidecar, check_kept_by_hand, count, d, fail, member, n, session_of,
-    settle, store_session,
+    settle, store_session, waiting_for_code,
 };
 
 const URL: &str = "BOURSO_AUTH_URL";
@@ -193,45 +193,6 @@ async fn initiate_without_mfa_stores_the_session_with_its_credentials_and_import
 }
 
 #[tokio::test]
-async fn completing_another_members_login_is_an_expired_attempt() {
-    let sidecar = MockServer::start().await;
-    answer(
-        &sidecar,
-        "/initiate",
-        json!({ "processId": "bourso-p-2", "mfaRequired": true, "mfaType": "app" }),
-    )
-    .await;
-    answer(
-        &sidecar,
-        "/complete",
-        json!({ "sessionState": "plain-state" }),
-    )
-    .await;
-    let app = app_with_sidecar(URL, &sidecar).await;
-    let (owner, _) = admin(&app).await;
-    let (other, other_id) = member(&app, "bob").await;
-    owner
-        .post("/api/bourso/auth/initiate")
-        .json(&json!({ "customerId": "12345678", "password": "246810" }))
-        .send()
-        .await;
-
-    let response = other
-        .post("/api/bourso/auth/complete")
-        .json(&json!({ "processId": "bourso-p-2" }))
-        .send()
-        .await;
-
-    assert_eq!(response.status, 422);
-    assert_eq!(response.json()["code"], "AUTH_ATTEMPT_EXPIRED");
-    assert_eq!(
-        response.json()["detail"],
-        "BoursoBank authentication attempt expired"
-    );
-    assert!(session_of(&app, BANK, other_id).await.is_none());
-}
-
-#[tokio::test]
 async fn a_disconnect_drops_the_pending_login_and_its_credentials() {
     let sidecar = MockServer::start().await;
     answer(
@@ -282,7 +243,8 @@ async fn an_unconfirmed_push_and_an_unsupported_factor_reach_the_client_as_their
     )
     .await;
     let app = app_with_sidecar(URL, &sidecar).await;
-    let (client, _) = admin(&app).await;
+    let (client, member_id) = admin(&app).await;
+    waiting_for_code(&app, BANK.as_str(), member_id, "bourso-p-4");
 
     let complete = client
         .post("/api/bourso/auth/complete")

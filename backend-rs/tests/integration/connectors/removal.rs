@@ -15,6 +15,7 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::support::{
     DelayedNotify, admin, answer, app_with_sidecar, count, seed_account, session_of, store_session,
+    waiting_for_code,
 };
 use crate::writer_free::Slow;
 
@@ -151,6 +152,7 @@ async fn a_login_finishing_after_its_connection_was_removed_does_not_bring_it_ba
             let app = app_with_sidecar(url, &sidecar).await;
             let (client, member_id) = admin(&app).await;
             store_session(&app, bank, member_id, "old-state").await;
+            waiting_for_code(&app, bank.as_str(), member_id, "p-1");
             let external_id = format!("{prefix}1");
             seed_account(
                 &app,
@@ -192,6 +194,7 @@ async fn a_degiro_login_finishing_after_its_removal_does_not_bring_it_back() {
             let sidecar = MockServer::start().await;
             let app = app_with_sidecar("DEGIRO_AUTH_URL", &sidecar).await;
             let (client, member_id) = admin(&app).await;
+            waiting_for_code(&app, "DEGIRO", member_id, "p-1");
             let session = "INSERT INTO degiro_session (member_id, session_blob) VALUES ($1, 'old')";
             picsou::db::query(session)
                 .bind(member_id)

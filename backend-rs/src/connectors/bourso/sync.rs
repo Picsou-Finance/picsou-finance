@@ -394,7 +394,7 @@ pub async fn complete_auth(
     process_id: &str,
     member_id: i64,
 ) -> AppResult<SessionStatusResponse> {
-    let sign_in = template().resume_sign_in(state, member_id, process_id);
+    let sign_in = template().resume_sign_in(state, member_id, process_id)?;
     // The sidecar forbids unknown fields but declares "code", so it carries an explicit null.
     let response: SidecarSessionState = client(state)
         .post(
@@ -408,16 +408,6 @@ pub async fn complete_auth(
     let logins = pending(state);
     let credentials = logins.get(process_id);
     logins.remove(process_id);
-    if credentials
-        .as_ref()
-        .is_some_and(|c| c.member_id != member_id)
-    {
-        return Err(error(
-            SidecarErrorCode::AuthAttemptExpired,
-            "BoursoBank authentication attempt expired",
-        )
-        .into());
-    }
     let plain_state = response
         .session_state
         .filter(|s| !s.trim().is_empty())
@@ -428,7 +418,7 @@ pub async fn complete_auth(
             )
         })?;
     let now = state.clock.now();
-    let valid = credentials.filter(|c| c.expires_at > now);
+    let valid = credentials.filter(|c| c.member_id == member_id && c.expires_at > now);
     store_session_and_queue(
         state,
         plain_state,
