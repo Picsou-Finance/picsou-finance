@@ -15,7 +15,7 @@ use rust_decimal::Decimal;
 use self::dto::{
     GoalMonthEntryResponse, GoalProgressResponse, GoalRequest, GoalType, MonthAmountRequest,
 };
-use self::months::YearMonth;
+use self::months::{MAX_MONTHS_AHEAD, MAX_MONTHS_BEFORE, YearMonth};
 use self::progress::Ctx;
 use self::repo::{Allocation, Goal, MonthTable, goal_not_found};
 use crate::AppState;
@@ -269,7 +269,8 @@ async fn history(
     Ok(axum::Json(points))
 }
 
-/// The calendar's first month: the creation month, or an earlier backfilled one.
+/// The calendar's first month: the creation month, or an earlier backfilled one, no earlier than
+/// MAX_MONTHS_BEFORE whatever is stored.
 fn effective_start_month(ctx: &Ctx<'_>, goal: &Goal) -> YearMonth {
     let created = ctx.created_month(goal);
     goal.history_start_month
@@ -277,6 +278,7 @@ fn effective_start_month(ctx: &Ctx<'_>, goal: &Goal) -> YearMonth {
         .and_then(YearMonth::parse)
         .filter(|h| *h < created)
         .unwrap_or(created)
+        .max(created.plus_months(-MAX_MONTHS_BEFORE))
 }
 
 pub async fn monthly_entries(
@@ -290,7 +292,9 @@ pub async fn monthly_entries(
     let objective = progress::monthly_needed(&mut conn, &ctx, &goal).await?;
     let overrides = repo::month_amounts(&mut conn, MonthTable::Override, id).await?;
     let manuals = repo::month_amounts(&mut conn, MonthTable::Manual, id).await?;
-    let end = YearMonth::of(goal.deadline.ok_or_else(progress::not_a_savings_target)?);
+    // A goal stored before its deadline was checked may end in any year.
+    let end = YearMonth::of(goal.deadline.ok_or_else(progress::not_a_savings_target)?)
+        .min(ctx.current_month().plus_months(i64::from(MAX_MONTHS_AHEAD)));
     let actuals = progress::MonthActuals::load(&mut conn, &ctx, &goal).await?;
     let mut entries = Vec::new();
     let mut month = effective_start_month(&ctx, &goal);
@@ -322,7 +326,13 @@ async fn extend_by(
     let mut conn = state.db.pool_handle();
     let mut goal = require_savings_target(get_or_throw(&mut conn, id, auth.member_id).await?)?;
     state.wealth.savings.account_responses()?;
-    let start = effective_start_month(&Ctx::of(state), &goal).plus_months(-months);
+    let ctx = Ctx::of(state);
+    let start = effective_start_month(&ctx, &goal).plus_months(-months);
+    if start < ctx.created_month(&goal).plus_months(-MAX_MONTHS_BEFORE) {
+        return Err(AppError::BadRequest(
+            "The calendar cannot start more than 50 years before the goal".to_owned(),
+        ));
+    }
     repo::set_history_start(&mut conn, id, &start.to_string(), state.clock.now()).await?;
     goal.history_start_month = Some(start.to_string());
     progress::to_response(state, &mut conn, &goal).await

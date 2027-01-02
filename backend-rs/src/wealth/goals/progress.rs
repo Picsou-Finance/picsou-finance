@@ -33,7 +33,7 @@ impl<'a> Ctx<'a> {
         }
     }
 
-    fn current_month(&self) -> YearMonth {
+    pub(super) fn current_month(&self) -> YearMonth {
         YearMonth::of(self.today)
     }
 

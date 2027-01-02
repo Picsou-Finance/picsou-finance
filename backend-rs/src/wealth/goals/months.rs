@@ -4,6 +4,12 @@ use std::fmt;
 
 use chrono::{Datelike, NaiveDate};
 
+/// How far ahead a deadline may be. The calendar has one entry per month up to it.
+pub const MAX_MONTHS_AHEAD: u32 = 100 * 12;
+
+/// How far before the goal's creation its calendar may start.
+pub const MAX_MONTHS_BEFORE: i64 = 50 * 12;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct YearMonth {
     year: i32,
