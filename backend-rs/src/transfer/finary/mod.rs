@@ -9,6 +9,7 @@ mod persist;
 pub(crate) mod xlsx;
 
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::Duration;
 
 use axum::extract::{DefaultBodyLimit, State};
@@ -16,6 +17,7 @@ use axum::handler::Handler;
 use chrono::{DateTime, NaiveDate, Utc};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
+use tokio::sync::Semaphore;
 
 use self::java_double::JavaDouble;
 use self::parse::{ParsedAccount, ParsedData};
@@ -48,14 +50,22 @@ pub fn register(routes: &mut Routes) {
 const PREVIEW_EXPIRED: &str = "Preview expired or invalid -- please re-upload the file";
 const NOT_A_SPREADSHEET: &str = "That file isn't a valid Excel spreadsheet (.xlsx).";
 
+const TOO_MANY_ACCOUNTS: &str = "That file lists too many accounts.";
+
+/// Accounts one export may list: each is matched with the member's own and offered as a row.
+const MAX_ACCOUNTS: usize = 2_000;
+
 pub struct Stores {
     previews: PreviewStore<ParsedData>,
+    /// One workbook in memory at a time; the next upload waits.
+    reading: Arc<Semaphore>,
 }
 
 impl Stores {
     pub fn new(clock: &AppClock) -> Self {
         Self {
             previews: PreviewStore::new(clock.clone(), Duration::from_secs(30 * 60), 32, 4),
+            reading: Arc::new(Semaphore::new(1)),
         }
     }
 
@@ -65,28 +75,21 @@ impl Stores {
     }
 }
 
-/// String.equalsIgnoreCase, char by char through the simple case mappings.
-pub(crate) fn java_equals_ignore_case(a: &str, b: &str) -> bool {
-    fn simple(c: char, upper: bool) -> char {
-        let mut mapped: Vec<char> = if upper {
-            c.to_uppercase().collect()
-        } else {
-            c.to_lowercase().collect()
-        };
-        if mapped.len() == 1 {
-            mapped.remove(0)
-        } else {
-            c
+/// What String.equalsIgnoreCase compares of a character: its simple upper case, lowered.
+fn java_fold(c: char) -> char {
+    fn simple(c: char, mut mapped: impl Iterator<Item = char>) -> char {
+        match (mapped.next(), mapped.next()) {
+            (Some(one), None) => one,
+            _ => c,
         }
     }
-    a.chars().count() == b.chars().count()
-        && a.chars().zip(b.chars()).all(|(x, y)| {
-            if x == y {
-                return true;
-            }
-            let (ux, uy) = (simple(x, true), simple(y, true));
-            ux == uy || simple(ux, false) == simple(uy, false)
-        })
+    let upper = simple(c, c.to_uppercase());
+    simple(upper, upper.to_lowercase())
+}
+
+/// String.equalsIgnoreCase, char by char through the simple case mappings.
+pub(crate) fn java_equals_ignore_case(a: &str, b: &str) -> bool {
+    a.chars().map(java_fold).eq(b.chars().map(java_fold))
 }
 
 /// slugify: lower case, every run of other characters one underscore, none at either end.
@@ -351,11 +354,25 @@ struct ImportResultResponse {
     imported_accounts: Vec<ImportedAccountSummary>,
 }
 
-fn transaction_count(data: &ParsedData, account: &ParsedAccount) -> usize {
-    data.transactions
-        .iter()
-        .filter(|tx| java_equals_ignore_case(&tx.account_name, &account.name))
-        .count()
+/// How many transactions name each account, in one pass over them.
+struct TransactionCounts(HashMap<String, usize>);
+
+impl TransactionCounts {
+    fn of(data: &ParsedData) -> Self {
+        let mut counts = HashMap::new();
+        for tx in &data.transactions {
+            *counts.entry(Self::key(&tx.account_name)).or_default() += 1;
+        }
+        Self(counts)
+    }
+
+    fn key(name: &str) -> String {
+        name.chars().map(java_fold).collect()
+    }
+
+    fn get(&self, account: &ParsedAccount) -> usize {
+        self.0.get(&Self::key(&account.name)).copied().unwrap_or(0)
+    }
 }
 
 async fn preview(
@@ -371,11 +388,21 @@ async fn preview(
         ));
     }
     let bytes = file.bytes.clone();
-    let workbook = tokio::task::spawn_blocking(move || xlsx::read(&bytes))
-        .await
-        .map_err(|e| AppError::Internal(format!("workbook parsing: {e}")))?
-        .map_err(|_| AppError::BadRequest(NOT_A_SPREADSHEET.into()))?;
-    let parsed = parse::parse(&workbook);
+    let reading = Arc::clone(&state.transfer.finary.reading);
+    let permit = reading.acquire_owned().await.map_err(AppError::internal)?;
+    let (parsed, counts) = tokio::task::spawn_blocking(move || {
+        // Held by the task: a caller who leaves does not stop it.
+        let _permit = permit;
+        let parsed = parse::parse(&xlsx::read(&bytes)?);
+        let counts = TransactionCounts::of(&parsed);
+        Ok::<_, xlsx::Invalid>((parsed, counts))
+    })
+    .await
+    .map_err(|e| AppError::Internal(format!("workbook parsing: {e}")))?
+    .map_err(|_| AppError::BadRequest(NOT_A_SPREADSHEET.into()))?;
+    if parsed.accounts.len() > MAX_ACCOUNTS {
+        return Err(AppError::BadRequest(TOO_MANY_ACCOUNTS.into()));
+    }
 
     let accounts: Vec<AccountPreview> = parsed
         .accounts
@@ -388,7 +415,7 @@ async fn preview(
             suggested_type: suggest_type(acc.category),
             current_balance: acc.balance.clone(),
             native_currency: acc.currency.clone(),
-            transaction_count: transaction_count(&parsed, acc),
+            transaction_count: counts.get(acc),
         })
         .collect();
     let existing = accounts::find_all_by_member(&state.db, auth.member_id).await?;

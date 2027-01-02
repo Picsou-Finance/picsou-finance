@@ -649,6 +649,24 @@ async fn a_zpub_scans_both_chains_until_the_gap_limit() {
 }
 
 #[tokio::test]
+async fn an_explorer_that_calls_every_address_used_fails_the_sync() {
+    let h = Harness::new().await;
+    Mock::given(method("GET"))
+        .and(path_regex("^/api/address/"))
+        .respond_with(esplora(1_000, 0, 1))
+        .expect(2_000)
+        .mount(&h.chain)
+        .await;
+    h.prices(&[("BTC", "60000")]);
+
+    let response = h.add("BITCOIN", BIP84_ZPUB, None).await;
+
+    assert_eq!(response.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(response.json()["detail"], sync_failed("BITCOIN"));
+    assert_eq!(h.wallets().await, json!([]), "no partial balance is kept");
+}
+
+#[tokio::test]
 async fn an_undecodable_bitcoin_key_fails_without_calling_the_explorer() {
     let h = Harness::new().await;
     Mock::given(method("GET"))

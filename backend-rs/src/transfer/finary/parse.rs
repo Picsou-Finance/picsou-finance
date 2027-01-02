@@ -49,7 +49,7 @@ pub struct ParsedData {
     pub transactions: Vec<ParsedTransaction>,
 }
 
-/// Reading the cell threw in POI: the row is skipped.
+/// Reading the cell threw in POI, or the date has another format: the row is skipped.
 struct Throws;
 
 type Row = BTreeMap<u32, Cell>;
@@ -127,10 +127,7 @@ fn transaction_row(row: &Row) -> Result<Option<ParsedTransaction>, Throws> {
     let (Some(date), Some(amount), Some(account_name)) = (date, amount, account_name) else {
         return Ok(None);
     };
-    let Some(date) = parse_date(java_trim(&date)) else {
-        tracing::warn!("Skipping transaction with unparseable date");
-        return Ok(None);
-    };
+    let date = parse_date(java_trim(&date)).ok_or(Throws)?;
     Ok(Some(ParsedTransaction {
         account_name: java_trim(&account_name).to_owned(),
         date,
@@ -144,32 +141,31 @@ fn transaction_row(row: &Row) -> Result<Option<ParsedTransaction>, Throws> {
 
 pub fn parse(workbook: &Workbook) -> ParsedData {
     let mut data = ParsedData::default();
+    let mut skipped = 0usize;
     for category in KNOWN_CATEGORIES {
         let Some(sheet) = workbook.sheet(category) else {
             continue;
         };
-        for i in 1..=sheet.last_row() {
-            let Some(row) = u32::try_from(i).ok().and_then(|i| sheet.row(i)) else {
-                continue;
-            };
+        for row in sheet.rows_below_header() {
             match account_row(row, category) {
                 Ok(Some(account)) => data.accounts.push(account),
                 Ok(None) => {}
-                Err(Throws) => tracing::warn!("Skipping malformed account row in {category}"),
+                Err(Throws) => skipped += 1,
             }
         }
     }
     if let Some(sheet) = workbook.sheet("Transactions") {
-        for i in 1..=sheet.last_row() {
-            let Some(row) = u32::try_from(i).ok().and_then(|i| sheet.row(i)) else {
-                continue;
-            };
+        for row in sheet.rows_below_header() {
             match transaction_row(row) {
                 Ok(Some(tx)) => data.transactions.push(tx),
                 Ok(None) => {}
-                Err(Throws) => tracing::warn!("Skipping malformed transaction row"),
+                Err(Throws) => skipped += 1,
             }
         }
+    }
+    // Once, not per row: the file decides how many there are.
+    if skipped > 0 {
+        tracing::warn!("Skipped {skipped} malformed row(s) of a Finary export");
     }
     data
 }

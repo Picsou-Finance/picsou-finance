@@ -196,7 +196,7 @@ sums to the holding's — which is what keeps the sections reconcilable with the
 - **Extended public key** (`xpub...`, `zpub...`) -- BIP32 HD wallet key derivation. Derives P2WPKH addresses (BIP84) along external (`m/0/*`) and change (`m/1/*`) chains.
 - **Output descriptor** (`wpkh([fingerprint/path]xpub.../chain/*)#checksum`) -- Proton Wallet format, normalized to xpub before derivation.
 
-The adapter scans each chain until `GAP_LIMIT` (20) consecutive unused addresses are found (BIP44 standard). `BitcoinKeyUtils` provides BIP32 key derivation, Base58Check decoding, and Bech32 encoding.
+The adapter scans each chain until `GAP_LIMIT` (20) consecutive unused addresses are found (BIP44 standard). The explorer decides where that gap is, so a chain that has not ended after 2,000 addresses, or a scan that lasts over five minutes, fails the sync and keeps the previous balance: a partial sum is never recorded. `BitcoinKeyUtils` provides BIP32 key derivation, Base58Check decoding, and Bech32 encoding.
 
 ### EVM wallet adapter (multichain fan-out)
 
