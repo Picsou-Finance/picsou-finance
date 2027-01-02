@@ -125,7 +125,6 @@
 | 2026-12-23 | [Two release channels, `stable` and `nightly`](./decisions/2026-12-23-stable-and-nightly-channels.md) | ✅ Active |
 | 2026-12-26 | [The first screen asks about anonymous reports, with two equal buttons](./decisions/2026-12-26-anonymous-reports-on-the-first-screen.md) | ✅ Active |
 | 2026-12-26 | [Releases are also copied to the images' old address](./decisions/2026-12-26-images-at-the-old-address.md) | ✅ Active |
-| 2027-01-01 | [A typed repayment plan belongs to the member, the balance to the bank](./decisions/2027-01-01-repayment-plan-belongs-to-the-member.md) | ✅ Active |
 
 ## Feature notes
 
