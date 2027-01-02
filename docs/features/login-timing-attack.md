@@ -63,9 +63,9 @@ POST /api/auth/login
   5 attempts / 15 min per IP (`loginBuckets`) and the bucket is consumed *before* the
   user lookup, so each timing probe still costs a token. The decoy closes the residual
   oracle that remained within that budget.
-- **The other early-return branches are deliberately oracle-free.** The admin-recovery
-  branch returns the same `403` regardless of password (see
-  [admin-recovery.md](./admin-recovery.md)); the not-activated branch runs *after* the
+- **The other early-return branches are deliberately oracle-free.** While admin
+  recovery is on, every failed login, known username or not, returns the same `403` after one
+  comparison (see [admin-recovery.md](./admin-recovery.md)); the not-activated branch runs *after* the
   password check, so it contributes no extra timing signal.
 
 ## Tests

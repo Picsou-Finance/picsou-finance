@@ -1451,6 +1451,50 @@ async fn admin_recovery_deactivates_every_admin_with_a_one_hour_link() {
     assert_eq!(audit, 1);
 }
 
+/// The hint is the same for every failure, and each one costs one comparison.
+#[tokio::test]
+async fn admin_recovery_does_not_tell_admin_usernames_from_the_others() {
+    let app = TestApp::builder()
+        .env("ADMIN_RECOVERY_ENABLED", "true")
+        .with_admin()
+        .spawn()
+        .await;
+    app.create_member("member", "member-password-1").await;
+    let (sso, _) = app.create_member("sso-only", "unused-password").await;
+    picsou::db::query("UPDATE app_user SET password_hash = '' WHERE id = $1")
+        .bind(sso)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    picsou::admin::recovery::run(&app.state).await.unwrap();
+
+    let mut answers = Vec::new();
+    for (username, compared) in [
+        ("admin", false),
+        ("nobody", false),
+        ("sso-only", false),
+        ("member", true),
+    ] {
+        let before = app.state.login_timing.burns();
+        let answer = app
+            .client()
+            .post("/api/auth/login")
+            .json(&json!({"username": username, "password": "wrong-password-1"}))
+            .send()
+            .await;
+        let burns = app.state.login_timing.burns() - before;
+        assert_eq!(burns, usize::from(!compared), "{username}");
+        answers.push((answer.status, answer.text()));
+    }
+
+    assert_eq!(answers[0].0, StatusCode::FORBIDDEN);
+    assert!(answers[0].1.contains("recovery"), "{}", answers[0].1);
+    for answer in &answers {
+        assert_eq!(answer, &answers[0]);
+    }
+    app.login("member", "member-password-1").await;
+}
+
 #[tokio::test]
 async fn admin_recovery_never_exposes_unactivated_peer_admins_to_impersonation() {
     let app = TestApp::builder()

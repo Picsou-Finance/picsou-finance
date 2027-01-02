@@ -272,6 +272,17 @@ struct MfaRequired {
     username: String,
 }
 
+const RECOVERY_ACTIVE: &str = "Admin recovery mode is active: the password reset link was printed to the server console/logs \u{2014} open it to set a new password. Remember to set ADMIN_RECOVERY_ENABLED=false before the next restart.";
+
+/// What a failed login answers. In recovery mode every failure points to the reset link: given to
+/// the deactivated admins alone, the hint would tell their usernames from all the others.
+fn login_failed(state: &AppState) -> AppResult<Response> {
+    if state.config.admin_recovery_enabled {
+        return Ok(Problem::with_detail(StatusCode::FORBIDDEN, RECOVERY_ACTIVE).into_response());
+    }
+    Err(AppError::BadCredentials)
+}
+
 pub async fn login(
     State(state): State<AppState>,
     ip: ClientIp,
@@ -295,22 +306,17 @@ pub async fn login(
     );
     let Some(user) = users::find_by_username(&state.db, &username).await? else {
         state.login_timing.burn(&password_plain).await;
-        return Err(AppError::BadCredentials);
+        return login_failed(&state);
     };
-    if state.config.admin_recovery_enabled && user.role == Role::Admin && !user.activated {
-        return Ok(Problem::with_detail(
-            StatusCode::FORBIDDEN,
-            "Admin recovery mode is active: the password reset link was printed to the server console/logs — open it to set a new password. Remember to set ADMIN_RECOVERY_ENABLED=false before the next restart.",
-        )
-        .into_response());
-    }
-    if user.password_hash.trim().is_empty() {
-        // matches() against an empty hash returns at once: equalize with the other failures.
+    let recovering =
+        state.config.admin_recovery_enabled && user.role == Role::Admin && !user.activated;
+    // Neither is checked against a stored hash: pay for one comparison like the other failures.
+    if recovering || user.password_hash.trim().is_empty() {
         state.login_timing.burn(&password_plain).await;
-        return Err(AppError::BadCredentials);
+        return login_failed(&state);
     }
     if !password::matches(&password_plain, &user.password_hash).await {
-        return Err(AppError::BadCredentials);
+        return login_failed(&state);
     }
     if !user.activated {
         return Ok(Problem::with_detail(
