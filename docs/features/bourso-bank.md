@@ -196,6 +196,15 @@ wrong-password accusation. Only the app path is proven upstream, and a
 half-working OTP path that silently burns login attempts is worse than a clear
 refusal.
 
+**A lost `/auth/complete` is not a failed login.** iOS drops the pending request
+while the member approves in the BoursoBank app on the same phone, and the backend
+finishes the login regardless. With no answer from Picsou (a network error, or a
+proxy's 502, 504 or 524 without a `detail`), `BoursoPanel` keeps the waiting card and
+reads the session status through `use-lost-confirmation.ts`, until a new session is
+active or the backend's 150 s are over. A session that was already active counts only
+once its import state changes (`isNewSession`). The attempt is never sent again, and a
+status read that fails meanwhile shows no error.
+
 ### The virtual keyboard
 
 This is the part a wrong guess makes expensive: BoursoBank counts failed logins
@@ -656,7 +665,8 @@ plus the BoursoBank cases added to `AccountServiceTest`,
 
 Frontend — `BoursoTab.test.tsx` (6): the app-push wait, the direct sign-in,
 numeric-only credentials, error-code translation, a failed background sync read
-from the polled status, and disconnect.
+from the polled status, and disconnect. `BoursoPanel.test.tsx`: a lost validation
+request, followed until the new session, the end of the wait, or an error Picsou did answer.
 
 **Validated against a live account (2026-08-11).** End to end: the `__brs_mit`
 bootstrap, the virtual keyboard (decoded correctly on the first attempt — the
