@@ -14,6 +14,7 @@ import { DegiroPanel } from './DegiroPanel'
 import { FortuneoPanel } from './FortuneoPanel'
 import { IbkrPanel } from './IbkrPanel'
 import { LbpPanel } from './LbpPanel'
+import { LinxeaPanel } from './LinxeaPanel'
 import { LouvePanel } from './LouvePanel'
 import { NatixisPanel } from './NatixisPanel'
 import { PremiereBriquePanel } from './PremiereBriquePanel'
@@ -43,6 +44,7 @@ export const CONNECTOR_PANELS = {
   fortuneo: FortuneoPanel,
   ibkr: IbkrPanel,
   lbp: LbpPanel,
+  linxea: LinxeaPanel,
   louve: LouvePanel,
   natixis: NatixisPanel,
   'premiere-brique': PremiereBriquePanel,

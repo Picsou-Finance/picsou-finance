@@ -61,6 +61,11 @@ describe('bundledHoldingLogoUrl', () => {
     expect(bundledHoldingLogoUrl('LPB-RENTAL-77aa01')).toBe('/providers/la-premiere-brique.svg')
   })
 
+  it('resolves a Linxea euro fund line by its ticker prefix', () => {
+    expect(bundledHoldingLogoUrl('LINXEA-FONDS_EURO1')).toBe('/providers/linxea.svg')
+    expect(bundledHoldingLogoUrl('linxea-fonds_euro1')).toBe('/providers/linxea.svg')
+  })
+
   it('resolves known crypto, currencies, and major European ETF tickers', () => {
     expect(bundledHoldingLogoUrl('BTC')).toBe('/holdings/btc.svg')
     expect(bundledHoldingLogoUrl('EUR')).toBe('/holdings/eur.svg')
@@ -116,6 +121,10 @@ describe('logoKeyUrl', () => {
 })
 
 describe('providerLogoUrl', () => {
+  it('resolves the Linxea provider label', () => {
+    expect(providerLogoUrl('Linxea')).toBe('/providers/linxea.svg')
+  })
+
   it('resolves the exchange name the backend writes as provider', () => {
     expect(providerLogoUrl('MERIA')).toBe('/exchanges/meria.svg')
   })

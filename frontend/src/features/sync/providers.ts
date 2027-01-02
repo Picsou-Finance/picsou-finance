@@ -11,6 +11,7 @@ import {
   natixisApi,
   premiereBriqueApi,
   sgApi,
+  linxeaApi,
   corumApi,
   fortuneoApi,
   lbpApi,
@@ -216,6 +217,15 @@ export const sidecarProviders = {
     },
   },
 
+  /** An e-mail code only on a device Linxea no longer remembers; otherwise `initiate` connects at once. */
+  linxea: {
+    queryKey: syncKeys.linxea(),
+    refreshOnSuccess: PORTFOLIO_VIEWS,
+    ...loginFlow(linxeaApi),
+    initiate: ({ login, password, remember }: LoginCredentials & { remember?: boolean }) =>
+      linxeaApi.initiateAuth(login, password, remember === true),
+  },
+
   cic: {
     queryKey: syncKeys.cic(),
     refreshOnSuccess: PORTFOLIO_VIEWS,
@@ -345,6 +355,7 @@ export const panelFields = {
   cic: { otp: [4, 8] },
   cmes: { otp: [4, 8] },
   fortuneo: { otp: [6, 6] },
+  linxea: { otp: [4, 10] },
   natixis: { otp: [4, 12] },
   sofidy: { otp: [6, 6], loginDigits: 6 },
   amex: {},

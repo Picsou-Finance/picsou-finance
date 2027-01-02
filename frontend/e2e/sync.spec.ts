@@ -31,6 +31,7 @@ test.describe('Connections page', () => {
       'Amundi',
       'Crédit Mutuel / CIC Épargne Salariale',
       'Natixis Interépargne',
+      'Linxea',
       'CIC / Crédit Mutuel (livrets)',
       'Fortuneo',
       'American Express',
