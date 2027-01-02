@@ -1,9 +1,10 @@
 //! GoalRequest, GoalAllocationRequest, the month amount requests and the goal responses.
 
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, Months, NaiveDate, Utc};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
+use super::months::MAX_MONTHS_AHEAD;
 use crate::http::json::{Errors, Validate};
 use crate::wealth::validation::{decimal_max_msg, decimal_min};
 
@@ -84,6 +85,17 @@ impl GoalRequest {
         if self.deadline.is_some_and(|d| d <= today) {
             let message =
                 errors.default_message("must be a future date", "doit être dans le futur");
+            errors.add("deadline", message);
+        }
+        let latest = today.checked_add_months(Months::new(MAX_MONTHS_AHEAD));
+        if self
+            .deadline
+            .is_some_and(|d| latest.is_none_or(|latest| d > latest))
+        {
+            let message = errors.default_message(
+                "must be at most 100 years from now",
+                "doit être dans 100 ans au plus",
+            );
             errors.add("deadline", message);
         }
         decimal_min(errors, "monthlyAmount", self.monthly_amount, "0.01");

@@ -124,6 +124,67 @@ async fn extending_the_history_moves_its_start_back_a_year_then_a_month() {
 }
 
 #[tokio::test]
+async fn a_deadline_is_at_most_a_hundred_years_away() {
+    let f = Fixture::new().await;
+    let livret = f.account(f.member, AccountType::Savings, "100").await;
+    let today = f.app.state.clock.today();
+    let latest = today + chrono::Months::new(1200);
+
+    let refused = [
+        latest.succ_opt().unwrap().to_string(),
+        "+262142-12-31".into(),
+    ];
+    for deadline in refused {
+        let response = f.goal(target(&[livret], 1000, &deadline)).await;
+        assert_eq!(response.status, 422, "{}", response.text());
+        assert_eq!(
+            response.json()["errors"]["deadline"],
+            "must be at most 100 years from now"
+        );
+    }
+    let created = f.goal(target(&[livret], 1000, &latest.to_string())).await;
+    assert_eq!(created.status, 201, "{}", created.text());
+
+    // Stored before the check: its calendar stops a hundred years from now all the same.
+    let id = created.json()["id"].as_i64().unwrap();
+    picsou::db::query("UPDATE goal SET deadline = $1 WHERE id = $2")
+        .bind(today + chrono::Months::new(12 * 5000))
+        .bind(id)
+        .execute(&f.app.state.db)
+        .await
+        .unwrap();
+    let months = f
+        .admin
+        .get(&format!("/api/goals/{id}/months"))
+        .send()
+        .await
+        .json();
+    assert_eq!(months.as_array().unwrap().len(), 1201);
+}
+
+#[tokio::test]
+async fn the_calendar_starts_at_most_fifty_years_before_the_goal() {
+    let f = Fixture::new().await;
+    let livret = f.account(f.member, AccountType::Savings, "100").await;
+    let id = f.goal(target(&[livret], 1000, "2027-01-31")).await.json()["id"]
+        .as_i64()
+        .unwrap();
+    let extend = |by: &'static str| {
+        f.admin
+            .post(&format!("/api/goals/{id}/history/extend{by}"))
+            .send()
+    };
+    for _ in 0..50 {
+        assert_eq!(extend("").await.status, 200);
+    }
+
+    for by in ["", "/month"] {
+        let refused = extend(by).await;
+        assert_eq!(refused.status, 400, "{}", refused.text());
+    }
+}
+
+#[tokio::test]
 async fn an_objective_override_changes_the_objective_not_the_amount_saved() {
     let f = Fixture::new().await;
     let id = f
