@@ -10,13 +10,13 @@ use std::path::Path;
 use sqlx::{Connection, PgConnection};
 
 use crate::config::{DatabaseConfig, Datasource, Env, SqliteTarget};
+use crate::crypto::secrets::DEFAULT_DATASOURCE_PASSWORD;
 use crate::db::archive::{self, ArchiveError, ExportSource, ImportTarget};
 use crate::db::sqlite::SqliteDb;
 use crate::db::sqlite::export_pg::{self, ExportError};
 use crate::db::{connect, connect_options, flyway, schema};
 
 const DEFAULT_DATASOURCE_USERNAME: &str = "picsou";
-const DEFAULT_DATASOURCE_PASSWORD: &str = "picsou";
 
 /// Runs `migrate` or `verify` against the configured database; returns the exit code.
 pub async fn run(command: &str, env: &Env) -> i32 {
