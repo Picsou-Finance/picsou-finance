@@ -62,7 +62,10 @@ export function DegiroPanel({ onConnected }: DegiroPanelProps = {}) {
   if (confirmingDisconnect && (!connected || needsReauth) && !logout.isPending) {
     setConfirmingDisconnect(false)
   }
-  const statusError = status.isError ? formatError(status.error) : null
+  // While DEGIRO waits for the member, a failed status read says nothing of that login, and the retry of
+  // its card would give it up.
+  const waiting = authState !== "IDLE" && authState !== "ERROR"
+  const statusError = status.isError && !waiting ? formatError(status.error) : null
   const visibleError = error ?? statusError
   const visibleErrorCode = error
     ? errorCode
