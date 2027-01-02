@@ -368,7 +368,7 @@ pub async fn complete_auth(
 ) -> AppResult<SessionStatusResponse> {
     let runtime = &state.connectors.trade_republic;
     let template = template();
-    let sign_in = template.resume_sign_in(state, member_id, process_id);
+    let sign_in = template.resume_sign_in(state, member_id, process_id)?;
     let plain_state = adapter::complete_auth(state, process_id, tan).await?;
     let job = {
         let _guard = runtime.session_write.lock().await;

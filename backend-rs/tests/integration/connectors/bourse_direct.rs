@@ -8,7 +8,7 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::support::{
     admin, answer, app_with_sidecar, check_kept_by_hand, d, member, session_of, settle,
-    store_session,
+    store_session, waiting_for_code,
 };
 use rust_decimal::Decimal;
 
@@ -154,6 +154,7 @@ async fn complete_writes_the_portfolio_holdings_and_snapshot() {
     .await;
     let app = app_with_sidecar(URL, &sidecar).await;
     let (client, member_id) = admin(&app).await;
+    waiting_for_code(&app, BANK.as_str(), member_id, "p-1");
 
     let response = client
         .post("/api/bourse-direct/auth/complete")
@@ -241,6 +242,7 @@ async fn a_rejected_code_maps_to_invalid_otp_with_the_banks_wording() {
         .await;
     let app = app_with_sidecar(URL, &sidecar).await;
     let (client, member_id) = admin(&app).await;
+    waiting_for_code(&app, BANK.as_str(), member_id, "p-1");
 
     let response = client
         .post("/api/bourse-direct/auth/complete")
@@ -637,6 +639,7 @@ async fn a_replaced_session_keeps_an_old_job_from_committing() {
         .await;
     let app = app_with_sidecar(URL, &sidecar).await;
     let (client, member_id) = admin(&app).await;
+    waiting_for_code(&app, BANK.as_str(), member_id, "p-1");
     store_session(&app, BANK, member_id, "old-state").await;
 
     client.post("/api/bourse-direct/sync").send().await;

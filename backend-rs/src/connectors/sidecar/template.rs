@@ -437,10 +437,21 @@ impl<S: SyncStrategy> SyncTemplate<S> {
         }
     }
 
-    /// `sign_in` for the request that brings the code.
-    pub fn resume_sign_in(&self, state: &AppState, member_id: i64, process_id: &str) -> SignIn {
+    /// `sign_in` for the request that brings the code. Call it before the sidecar: an id this member
+    /// did not start answers like one the sidecar forgot, and another member's login stays intact.
+    pub fn resume_sign_in(
+        &self,
+        state: &AppState,
+        member_id: i64,
+        process_id: &str,
+    ) -> AppResult<SignIn> {
         let removals = &state.connectors.removals;
-        removals.resume(self.bank.as_str(), member_id, process_id)
+        let resumed = removals.resume(self.bank.as_str(), member_id, process_id);
+        Ok(resumed.ok_or_else(|| {
+            let code = SidecarErrorCode::AuthAttemptExpired;
+            let message = self.bank.message(code);
+            error(code, message.unwrap_or("The login attempt expired"))
+        })?)
     }
 
     /// Replaces the member's session with a freshly authenticated one and queues its first import;

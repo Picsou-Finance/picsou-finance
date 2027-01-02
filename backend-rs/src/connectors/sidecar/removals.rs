@@ -15,8 +15,8 @@ const MAX_WAITING: usize = 20;
 #[derive(Default)]
 struct Connection {
     removals: u64,
-    /// The sign-ins that wait for a code since the last removal, by the sidecar's process id.
-    waiting: VecDeque<String>,
+    /// The sign-ins that wait for a code, by the sidecar's process id.
+    waiting: VecDeque<(String, SignIn)>,
 }
 
 /// How many times each member's connection to a bank was removed since the server started. In
@@ -47,8 +47,7 @@ impl Removals {
         }
     }
 
-    /// Keeps a sign-in whose code comes with another request, for `resume`. One the connection was
-    /// removed under is not worth keeping.
+    /// Keeps a sign-in whose code comes with another request, for `resume`.
     pub fn wait_for_code(
         &self,
         bank: &'static str,
@@ -58,23 +57,21 @@ impl Removals {
     ) {
         let mut connections = self.connections();
         let connection = connections.entry((bank, member_id)).or_default();
-        if connection.removals == sign_in.removals {
-            connection.waiting.push_back(process_id.to_owned());
-            if connection.waiting.len() > MAX_WAITING {
-                connection.waiting.pop_front();
-            }
+        let waiting = &mut connection.waiting;
+        waiting.push_back((process_id.to_owned(), sign_in));
+        if waiting.len() > MAX_WAITING {
+            waiting.pop_front();
         }
     }
 
-    /// The sign-in `process_id` started, so a removal since that first request counts too. One it
-    /// does not know was started before any removal counted here, or before a restart.
-    pub fn resume(&self, bank: &'static str, member_id: i64, process_id: &str) -> SignIn {
+    /// The sign-in this member started under `process_id`, so a removal since that first request
+    /// counts too. None for an id this member did not start here: it belongs to another member, or
+    /// dates from before a restart. The sidecar only knows the id, so it must not be asked then.
+    pub fn resume(&self, bank: &'static str, member_id: i64, process_id: &str) -> Option<SignIn> {
         let connections = self.connections();
-        let connection = connections.get(&(bank, member_id));
-        let waiting = connection.filter(|c| c.waiting.iter().any(|id| id == process_id));
-        SignIn {
-            removals: waiting.map_or(0, |c| c.removals),
-        }
+        let waiting = &connections.get(&(bank, member_id))?.waiting;
+        let started = waiting.iter().rev().find(|(id, _)| id == process_id);
+        started.map(|(_, sign_in)| *sign_in)
     }
 
     /// Records a removal. Call it inside the removal's transaction, before the statement that
@@ -85,7 +82,6 @@ impl Removals {
         let mut connections = self.connections();
         let connection = connections.entry((bank, member_id)).or_default();
         connection.removals += 1;
-        connection.waiting.clear();
     }
 
     /// Hold it from `removed_since` to the commit that stores the session, with nothing but that
@@ -144,13 +140,12 @@ mod tests {
         let removals = Removals::default();
         let removed = |process_id: &str| {
             let sign_in = removals.resume("BOURSO", 1, process_id);
-            removals.removed_since(sign_in, "BOURSO", 1)
+            removals.removed_since(sign_in.expect("a known sign-in"), "BOURSO", 1)
         };
         let password = removals.sign_in("BOURSO", 1);
         removals.wait_for_code("BOURSO", 1, "p-1", password);
         removals.wait_for_code("BOURSO", 1, "p-2", password);
         assert!(!removed("p-1") && !removed("p-2"));
-        assert!(!removed("from-before-a-restart"));
         removals.record("BOURSO", 1).await;
         assert!(removed("p-1") && removed("p-2"));
         removals.wait_for_code("BOURSO", 1, "p-3", password);
@@ -160,5 +155,18 @@ mod tests {
         let again = removals.sign_in("BOURSO", 1);
         removals.wait_for_code("BOURSO", 1, "p-4", again);
         assert!(!removed("p-4") && removed("p-1"));
+    }
+
+    #[test]
+    fn only_the_member_who_started_a_sign_in_resumes_it() {
+        let removals = Removals::default();
+        let sign_in = removals.sign_in("BOURSO", 1);
+        removals.wait_for_code("BOURSO", 1, "p-1", sign_in);
+
+        assert!(removals.resume("BOURSO", 1, "p-1").is_some());
+        assert!(removals.resume("BOURSO", 2, "p-1").is_none());
+        assert!(removals.resume("AMUNDI", 1, "p-1").is_none());
+        assert!(removals.resume("BOURSO", 1, "before-a-restart").is_none());
+        assert!(removals.resume("BOURSO", 1, "").is_none());
     }
 }

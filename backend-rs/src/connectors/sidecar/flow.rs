@@ -70,7 +70,7 @@ pub async fn complete<S: SyncStrategy>(
     member_id: i64,
 ) -> AppResult<super::session::SidecarSession> {
     let process_id = body["processId"].as_str().unwrap_or_default();
-    let sign_in = template.resume_sign_in(state, member_id, process_id);
+    let sign_in = template.resume_sign_in(state, member_id, process_id)?;
     let response: SidecarSessionState = client
         .post(
             "/complete",

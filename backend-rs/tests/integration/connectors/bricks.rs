@@ -8,7 +8,7 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::support::{
     admin, answer, app_with_sidecar, check_kept_by_hand, count, d, fail, session_of, settle,
-    sync_stored,
+    sync_stored, waiting_for_code,
 };
 
 const URL: &str = "BRICKS_AUTH_URL";
@@ -365,7 +365,8 @@ async fn codes_have_their_own_rate_limit_apart_from_sign_ins() {
     )
     .await;
     let app = app_with_sidecar(URL, &sidecar).await;
-    let (client, _) = admin(&app).await;
+    let (client, member_id) = admin(&app).await;
+    waiting_for_code(&app, BANK.as_str(), member_id, "p-1");
     let sign_in = json!({ "email": "member@example.test", "password": "secret" });
     for _ in 0..5 {
         client
