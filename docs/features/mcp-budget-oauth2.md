@@ -54,7 +54,7 @@ Together they bring the MCP surface to feature parity with the Budget page's rea
 
 - **Member isolation** — all tools read/write only the calling access-key's member-scoped data (via `UserContext.currentMemberId()`), same as Account/Transaction/Goal tools.
 - **No merchant KB mutation** — the offline brand knowledge base is read-only. The categorization pipeline consults it as a fallback after user rules + learned rules; external apps cannot write to it.
-- **`apply_rule_to_transactions` re-runs the pipeline** — it does not selectively apply one rule to one date range. The service method `CategorizationService.recategorizeUncategorized(member)` re-categorizes everything still uncategorized, respecting the full precedence (USER > AUTO > brand KB). This is the same re-run logic used internally when a new rule is created.
+- **`apply_rule_to_transactions` re-runs the pipeline** — it does not selectively apply one rule to one date range. The service method `CategorizationService.recategorizeUncategorized(member)` re-categorizes everything still uncategorized, respecting the full precedence (USER > AUTO > brand KB > category of the recurring series). This is the same re-run logic used internally when a new rule is created.
 - **Envelopes are trees** — a parent envelope's balance is a subtree rollup; deleting a parent reparents its children. Queries return full parent + child hierarchy on demand.
 - **Recurring triage keeps the REST semantics** — every tool delegates to the service behind `/api/recurring`:
   - `confirm` and `ignore` are idempotent status sets. `ignore` keeps the row as `IGNORED`, so detection never resurrects it; `delete` removes it, so detection may suggest it again.

@@ -5340,3 +5340,152 @@ async fn a_suggestion_of_untyped_dividends_does_not_confirm_itself() {
         .unwrap();
     assert_eq!(c.statuses().await, [due("EXAMPLE SHARE", "SUGGESTED")]);
 }
+
+impl Ctx {
+    async fn recategorize(&self) -> Value {
+        let path = "/api/categorization-rules/recategorize";
+        let r = self.client.post(path).send().await;
+        assert_eq!(r.status, 200, "{}", r.text());
+        r.json()["categorized"].clone()
+    }
+
+    /// Sets the category of a series, as its form does.
+    async fn file_series(&self, series: i64, category: i64) {
+        let found = self.get("/api/recurring").await;
+        let found = found.as_array().unwrap().iter();
+        let one = found.clone().find(|s| s["id"] == series).unwrap();
+        let typed = json!({
+            "label": one["label"], "expectedAmount": one["expectedAmount"], "cadence": one["cadence"],
+            "nextDueDate": one["nextDueDate"], "categoryId": category,
+        });
+        let path = format!("/api/recurring/{series}");
+        let r = self.client.put(&path).json(&typed).send().await;
+        assert_eq!(r.status, 200, "{}", r.text());
+    }
+
+    /// The date and category of each payment to the payee, oldest first.
+    async fn filed(&self, payee: &str) -> Vec<(String, Option<String>)> {
+        let path = "/api/transactions?from=2025-01-01&to=2026-12-31";
+        let rows = self.get(path).await;
+        let rows = rows.as_array().unwrap().iter();
+        let same = rows.filter(|t| t["description"].as_str().unwrap().contains(payee));
+        let mut filed: Vec<_> = same
+            .map(|t| {
+                let category = t["categoryName"].as_str().map(str::to_owned);
+                (t["date"].as_str().unwrap().to_owned(), category)
+            })
+            .collect();
+        filed.sort();
+        filed
+    }
+}
+
+/// What only the series knows: no rule and no brand says what these payments are.
+#[tokio::test]
+async fn payments_take_the_category_of_the_series_the_member_follows() {
+    let c = ctx().await;
+    let bank = c.account("Current", AccountType::Checking).await;
+    // Amounts that vary make a suggestion, for the member to answer.
+    let lessons = [
+        ("2025-09-05", "-50"),
+        ("2025-10-05", "-65"),
+        ("2025-11-05", "-50"),
+    ];
+    c.paid(&bank, "EXAMPLE STUDIO", &lessons).await;
+    c.paid(&bank, "EXAMPLE STAND", &[("2025-10-12", "-50")])
+        .await;
+    let one = c.one_detected().await;
+    assert_eq!(one["status"], "SUGGESTED");
+    let series = one["id"].as_i64().unwrap();
+    let music = c.category("Music", "EXPENSE", None).await;
+    c.file_series(series, music).await;
+    assert_eq!(c.recategorize().await, 0, "only suggested");
+
+    let path = format!("/api/recurring/{series}/confirm");
+    assert_eq!(c.client.post(&path).send().await.status, 200);
+    let gift = c.category("Gifts", "EXPENSE", None).await;
+    let first = c
+        .get("/api/transactions?from=2025-09-05&to=2025-09-05")
+        .await;
+    let path = format!("/api/transactions/{}/category", first[0]["id"]);
+    let by_hand = json!({"categoryId": gift, "createRule": false});
+    assert_eq!(c.client.put(&path).json(&by_hand).send().await.status, 204);
+    assert_eq!(c.recategorize().await, 2);
+    // The next one needs no recategorize: the bank brings it, then the detection links it.
+    c.paid(&bank, "EXAMPLE STUDIO", &[("2025-12-05", "-65")])
+        .await;
+    c.detected().await;
+    let filed = |date: &str, name: &str| (date.to_owned(), Some(name.to_owned()));
+    let told = [
+        filed("2025-09-05", "Gifts"),
+        filed("2025-10-05", "Music"),
+        filed("2025-11-05", "Music"),
+        filed("2025-12-05", "Music"),
+    ];
+    assert_eq!(c.filed("EXAMPLE STUDIO").await, told);
+    let stand = c.filed("EXAMPLE STAND").await;
+    assert_eq!(stand, [("2025-10-12".to_owned(), None)]);
+
+    let path = format!("/api/recurring/{series}/ignore");
+    assert_eq!(c.client.post(&path).send().await.status, 200);
+    c.paid(&bank, "EXAMPLE STUDIO", &[("2026-01-05", "-50")])
+        .await;
+    c.detected().await;
+    assert_eq!(c.recategorize().await, 0, "no longer followed");
+}
+
+/// Its rule is newer than the payments, and some banks leave their rows to the next recategorize.
+#[tokio::test]
+async fn the_category_of_a_series_comes_after_the_rules() {
+    let c = ctx().await;
+    let bank = c.account("Current", AccountType::Checking).await;
+    let club = [
+        ("2025-09-05", "PRLV SEPA EXAMPLE CLUB"),
+        ("2025-10-05", "PRLV SEPA EXAMPLE CLUB"),
+        ("2025-11-05", "PRLV SEPA EXAMPLE CLUB"),
+    ];
+    c.described(&bank, "-30.00", &club).await;
+    let series = c.one_detected().await;
+    assert_eq!(series["status"], "CONFIRMED");
+    let sport = c.category("Sport", "EXPENSE", None).await;
+    let leisure = c.category("Leisure", "EXPENSE", None).await;
+    c.file_series(series["id"].as_i64().unwrap(), leisure).await;
+    let rule = json!({"matchType": "KEYWORDS_ALL", "pattern": "example club", "categoryId": sport});
+    let rule = c.client.post("/api/categorization-rules").json(&rule);
+    assert_eq!(rule.send().await.status, 201);
+    c.described(&bank, "-30.00", &[("2025-12-05", "PRLV SEPA EXAMPLE CLUB")])
+        .await;
+    c.detected().await;
+    assert_eq!(names(c.filed("EXAMPLE CLUB").await), ["Sport"; 4]);
+}
+
+fn names(filed: Vec<(String, Option<String>)>) -> Vec<String> {
+    filed.into_iter().map(|(_, name)| name.unwrap()).collect()
+}
+
+/// Each payment has a reference of its own, so only the series holds them together: filed as a
+/// transfer, they must not leave it.
+#[tokio::test]
+async fn savings_stay_a_series_once_they_are_filed_as_a_transfer() {
+    let c = ctx().await;
+    let bank = c.account("Current", AccountType::Checking).await;
+    let fund = [
+        ("2025-09-10", "PRLV SEPA EXAMPLE FUND RUM ABC001"),
+        ("2025-10-10", "PRLV SEPA EXAMPLE FUND RUM ABC002"),
+        ("2025-11-10", "PRLV SEPA EXAMPLE FUND RUM ABC003"),
+    ];
+    c.described(&bank, "-50.00", &fund).await;
+    let series = c.one_detected().await;
+    let id = series["id"].as_i64().unwrap();
+    let path = format!("/api/recurring/{id}/confirm");
+    assert_eq!(c.client.post(&path).send().await.status, 200);
+    let savings = c.category("Nest egg", "TRANSFER", None).await;
+    c.file_series(id, savings).await;
+    assert_eq!(c.recategorize().await, 3);
+
+    let next = [("2025-12-10", "PRLV SEPA EXAMPLE FUND RUM ABC004")];
+    c.described(&bank, "-50.00", &next).await;
+    let series = c.one_detected().await;
+    assert_eq!(series["lastSeenDate"], "2025-12-10");
+    assert_eq!(names(c.filed("EXAMPLE FUND").await), ["Nest egg"; 4]);
+}
