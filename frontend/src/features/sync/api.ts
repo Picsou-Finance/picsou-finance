@@ -232,10 +232,11 @@ export const boursoApi = {
       .then(r => r.data),
 
   // No code: the user approves the push in the BoursoBank app, and the request
-  // stays open until they do.
+  // stays open until they do (the backend waits up to 150 s). Bounded a little above
+  // that: one that never answers then counts as lost, and the panel follows the session.
   completeAuth: (processId: string) =>
     api
-      .post<BoursoSessionStatus>('/bourso/auth/complete', { processId })
+      .post<BoursoSessionStatus>('/bourso/auth/complete', { processId }, { timeout: 180_000 })
       .then(r => r.data),
 
   sync: () =>
@@ -244,6 +245,12 @@ export const boursoApi = {
   getStatus: () =>
     api
       .get<BoursoSessionStatus>('/bourso/status', { skipGlobalErrorRedirect: true })
+      .then(r => r.data),
+
+  /** One status read that gives up after `timeoutMs`, outside the query cache. */
+  getStatusWithin: (timeoutMs: number) =>
+    api
+      .get<BoursoSessionStatus>('/bourso/status', { skipGlobalErrorRedirect: true, timeout: timeoutMs })
       .then(r => r.data),
 
   clearSession: () =>
