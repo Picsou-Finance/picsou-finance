@@ -44,6 +44,7 @@ import { resolveLocale } from '@/i18n/locales'
 import type { Transaction } from '@/types/api'
 import { useBudgetPeriod } from './BudgetPeriodContext'
 import { CategoryPicker } from './CategoryPicker'
+import { CategorySelector } from './CategorySelector'
 import { PeriodNavigator } from './PeriodNavigator'
 import { categoryNameOf, categoryOptions, currencyTotals, matchesSearch, operationLabel, shortDay } from './operations'
 import { useFileOperations } from './useFileOperations'
@@ -290,15 +291,11 @@ export function OperationsTab({ leading }: { leading?: ReactNode }) {
     />
   )
   const categoryField = (isLabelHidden: boolean) => (
-    <Selector
+    <CategorySelector
       label={t('common.category')}
       isLabelHidden={isLabelHidden}
       placeholder={t('transactions.allCategories')}
       hasClear
-      hasSearch
-      searchPlaceholder={t('common.search')}
-      emptySearchText={t('common.noResults')}
-      presentation="adaptive"
       width="100%"
       options={options}
       value={categoryId == null ? null : String(categoryId)}
@@ -426,16 +423,12 @@ export function OperationsTab({ leading }: { leading?: ReactNode }) {
                       <Totals rows={ticked} net />
                     </div>
                     <div className="flex items-center gap-2">
-                      <Selector
+                      <CategorySelector
                         label={t('budget.operations.fileAs')}
                         isLabelHidden
                         placeholder={t('budget.operations.fileAs')}
                         variant="secondary"
                         size="sm"
-                        hasSearch
-                        searchPlaceholder={t('common.search')}
-                        emptySearchText={t('common.noResults')}
-                        presentation="adaptive"
                         options={options}
                         value={undefined}
                         onChange={(id) => fileById(ticked, id)}

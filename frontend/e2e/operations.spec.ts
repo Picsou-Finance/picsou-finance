@@ -68,6 +68,23 @@ test.describe('Operations on a phone', () => {
     await main.getByRole('button', { name: /Amazon/ }).first().click()
     await expect(page.getByRole('dialog')).toContainText('Amazon')
   })
+
+  test('cuts a long sub-category name inside its row, after its parent\'s', async ({ page }) => {
+    await openOperations(page)
+    await page.getByRole('main').getByRole('button', { name: 'Filtres', exact: true }).click()
+    await page.getByRole('dialog', { name: 'Filtres' }).getByRole('button', { name: /Toutes les catégories/ }).click()
+
+    const row = page.getByRole('option', { name: /^Pharmacie/ })
+    const name = (await row.getByText('Pharmacie', { exact: true }).elementHandle())!
+    const parent = (await row.getByText('Santé', { exact: true }).elementHandle())!
+    // Written straight on the page: no demo category has a name that long.
+    await name.evaluate((el) => { el.textContent = 'A very long sub-category name '.repeat(3) })
+
+    const box = (await page.getByRole('option', { name: /^A very long/ }).boundingBox())!
+    const cut = (await name.boundingBox())!
+    expect(cut.x + cut.width).toBeLessThanOrEqual(box.x + box.width)
+    expect(await parent.evaluate((el) => el.getBoundingClientRect().width)).toBe(0)
+  })
 })
 
 // The operations still to classify: one choice files a row, the notice undoes it or makes a rule.
