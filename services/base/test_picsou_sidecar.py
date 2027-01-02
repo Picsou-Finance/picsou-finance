@@ -8,6 +8,7 @@ import asyncio
 import io
 import logging
 import os
+import sys
 import time
 import unittest
 from unittest.mock import AsyncMock, patch
@@ -123,6 +124,52 @@ class LogSafetyTest(unittest.TestCase):
     def test_the_formatter_escapes_the_whole_record(self):
         record = logging.LogRecord("t", logging.INFO, __file__, 1, "path=%s", ("/a\nINFO:t:forged",), None)
         self.assertEqual(SafeFormatter("%(message)s").format(record), "path=/a\\nINFO:t:forged")
+
+    def test_a_traceback_leaves_out_what_the_exception_quotes(self):
+        # The messages of Playwright and httpx, with what they quote.
+        typed = (
+            "Locator.fill: Timeout 30000ms exceeded.\nCall log:\n"
+            '  - waiting for locator("#password")\n  -   fill("synthetic-password")\n'
+        )
+        refused = "Client error '403 Forbidden' for url 'https://bank.example/v5/1;jsessionid=synthetic-session'"
+        try:
+            try:
+                raise RuntimeError(refused)
+            except RuntimeError as cause:
+                raise TimeoutError(typed) from cause
+        except TimeoutError:
+            info = sys.exc_info()
+        record = logging.LogRecord("t", logging.ERROR, __file__, 1, "sign-in failed", (), info)
+
+        own = SafeFormatter("%(message)s").format(record)
+
+        self.assertIn("RuntimeError: Client error '403 Forbidden' for url '<url>'", own)
+        self.assertIn("TimeoutError: Locator.fill: Timeout 30000ms exceeded.", own)
+        self.assertIn(os.path.basename(__file__), own, "the stack is kept")
+        for quoted in ("synthetic-password", "synthetic-session"):
+            self.assertNotIn(quoted, own)
+
+    def test_what_uvicorn_logs_leaves_out_the_same(self):
+        root = logging.getLogger()
+        server = logging.getLogger("uvicorn")
+        handler = logging.StreamHandler(io.StringIO())
+        handler.setFormatter(logging.Formatter("%(message)s"))
+        before = (root.level, list(root.handlers), list(server.handlers))
+        root.handlers = []
+        server.handlers = [handler]
+        # Not in the raise: a traceback shows that line of source.
+        typed = 'Timeout\n  - fill("synthetic-password")'
+        try:
+            configure_logging("sidecar")
+            try:
+                raise TimeoutError(typed)
+            except TimeoutError:
+                logging.getLogger("uvicorn.error").exception("Exception in ASGI application")
+        finally:
+            root.setLevel(before[0])
+            root.handlers, server.handlers = before[1], before[2]
+        self.assertIn("TimeoutError: Timeout", handler.stream.getvalue())
+        self.assertNotIn("synthetic-password", handler.stream.getvalue())
 
     def test_a_request_url_never_reaches_the_log(self):
         root = logging.getLogger()

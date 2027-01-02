@@ -86,36 +86,6 @@ _USER_AGENT = (
 )
 
 
-_REDACTED_KEYS = {
-    "sessionid", "password", "onetimepassword", "token", "accesstoken", "refreshtoken", "inapptoken",
-    "email", "emailaddress", "username", "firstcontact", "address", "phonenumber",
-    "mobilephonenumber", "cellphonenumber", "bankaccount", "iban",
-}
-
-
-def _redact(value):
-    """Strips credentials and PII out of a DEGIRO response before it is logged.
-
-    These bodies are logged to make the unofficial API's real shapes debuggable, but a
-    login response carries a live `sessionId` (a usable bearer of the whole session)
-    and the client/profile response carries the account holder's name, email, address
-    and bank details. Keys are matched case-insensitively and the walk is recursive,
-    since DEGIRO nests everything under `data`.
-    """
-    if isinstance(value, dict):
-        return {
-            k: "***" if k.lower() in _REDACTED_KEYS else _redact(v)
-            for k, v in value.items()
-        }
-    if isinstance(value, list):
-        return [_redact(v) for v in value]
-    return value
-
-
-def _safe_body(payload) -> str:
-    return json.dumps(_redact(payload))[:500]
-
-
 def _client() -> httpx.AsyncClient:
     return httpx.AsyncClient(
         base_url=DEGIRO_BASE,
@@ -158,9 +128,9 @@ async def _login(client: httpx.AsyncClient, username: str, password: str, totp: 
     logins returned shapes this function did not originally anticipate (an HTTP 200 +
     session cookie with no usable account behind it, and a plain HTTP 202 on the
     initial POST), so the branches below stay explicit rather than assuming one
-    canonical success shape. Every response is logged — status, whether a cookie came
-    back, and the body via `_safe_body`, which redacts the session id and any PII, and
-    never includes the submitted credentials.
+    canonical success shape. Every response is logged by its status, its `statusText`
+    and whether a cookie came back, never by its body: it holds the session or the
+    account holder's details, under field names nobody has listed.
     """
     path = "/login/secure/login/totp" if totp else "/login/secure/login"
     body = _login_body(username, password)
@@ -176,8 +146,8 @@ async def _login(client: httpx.AsyncClient, username: str, password: str, totp: 
         payload = {}
 
     log.info(
-        "DEGIRO login response: HTTP %s, session_cookie=%s, body=%s",
-        resp.status_code, bool(session_id), _safe_body(payload),
+        "DEGIRO login response: HTTP %s, session_cookie=%s, status=%s",
+        resp.status_code, bool(session_id), safe(str(payload.get("statusText"))[:40]),
     )
 
     needs_totp = (
@@ -202,7 +172,7 @@ async def _login(client: httpx.AsyncClient, username: str, password: str, totp: 
 
     raise HTTPException(
         status_code=502,
-        detail=f"Unexpected response from DEGIRO login (HTTP {resp.status_code}) — see degiro-auth logs for the response body",
+        detail=f"Unexpected response from DEGIRO login (HTTP {resp.status_code}) — see degiro-auth logs for its status",
     )
 
 
@@ -245,7 +215,7 @@ async def _fetch_int_account(client: httpx.AsyncClient, session_id: str) -> int:
         payload = resp.json()
     except ValueError:
         payload = {}
-    log.info("DEGIRO /pa/secure/client response: HTTP %s, body=%s", resp.status_code, _safe_body(payload))
+    log.info("DEGIRO /pa/secure/client response: HTTP %s", resp.status_code)
 
     if resp.status_code != 200:
         raise HTTPException(status_code=502, detail="Could not resolve DEGIRO account after login")
@@ -305,11 +275,9 @@ async def _fetch_product_info(client: httpx.AsyncClient, session_id: str, int_ac
         if resp.status_code != 200:
             return {}
         data = resp.json().get("data", {})
-        # No truncation here (unlike the login/account logs above): this is DEGIRO's
-        # own market/product data, not a credential, and the previous 1000-char cap
-        # cut the dump off before reaching later product ids in the batch.
-        log.info("DEGIRO product info response for %s: %s", product_ids, json.dumps(data))
         products = build_product_info_map(data)
+        # Counts only: the products of the batch are what the member holds.
+        log.info("DEGIRO product info: %d of %d products named", len(products), len(product_ids))
         return products
     except Exception as ex:
         log.warning("DEGIRO product info lookup failed, falling back to raw productId labels (%s)", type(ex).__name__)
@@ -338,7 +306,7 @@ class PortfolioRequest(BaseModel):
 @app.post("/initiate")
 async def initiate(req: InitiateRequest):
     await _pending.expire()
-    log.info("DEGIRO auth initiate for user %s***", safe(req.username[:2]))
+    log.info("DEGIRO auth initiate")
 
     client = _client()
     try:
@@ -385,11 +353,11 @@ async def complete(req: CompleteRequest):
     client = _client()
     try:
         if "in_app_token" in state:
-            log.info("DEGIRO waits for an approval in the app for processId %s", safe(req.processId))
+            log.info("DEGIRO waits for an approval in the app")
             client.cookies = state["cookies"]
             session_id = await _wait_for_approval(client, state)
         else:
-            log.info("DEGIRO TOTP complete for processId %s", safe(req.processId))
+            log.info("DEGIRO TOTP complete")
             result = {}
             if req.code:
                 result = await _login(client, state["username"], state["password"], totp=req.code)

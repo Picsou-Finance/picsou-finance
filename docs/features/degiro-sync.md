@@ -73,6 +73,9 @@ DEGIRO takes the session id in the address itself: `?sessionId=` for the account
 `configure_logging` keeps the HTTP client loggers at WARNING for every sidecar, and a failed product
 lookup logs the exception type only.
 
+No response body is logged either. The account response names the holder, and the products asked for are the
+ones held, so the logs carry an HTTP status and counts.
+
 ### Scheduled portfolio reads
 
 The [daily job](scheduler-catch-up.md), optional startup sync and full member
@@ -225,7 +228,7 @@ public-reference-based guesses got wrong or missed entirely:
   be fully authenticated yet (no account behind it), and a plain **HTTP 202**.
   The 202 is the approval in the DEGIRO app described above; that flow is read from
   DEGIRO's login page and has not been run against a live account yet. `_login()` logs
-  the response (status, cookie presence, redacted JSON body) on every call.
+  the response (HTTP status, `statusText`, cookie presence) on every call, never its body.
 - The exact request/response envelope of `/product_search/secure/v5/products/info`
   beyond the `isin`/`symbol`/`name`/`closePrice` fields read so far (confirmed
   live — see the `closePrice`/`breakEvenPrice` entry above).

@@ -1,5 +1,6 @@
 """A login approved in the DEGIRO app: the sidecar waits for it instead of failing on the HTTP 202 (#1042)."""
 
+import asyncio
 import json
 import os
 import unittest
@@ -86,6 +87,27 @@ class ApprovalTest(unittest.TestCase):
         with self.assertLogs("degiro-auth", level="INFO") as logs:
             self.log_in()
         self.assertNotIn(TOKEN, "\n".join(logs.output))
+
+    def test_no_response_body_is_logged(self):
+        account = {"data": {"intAccount": 31415926, "displayName": "Jane Synthetic", "flatexBankAccount": "SYNTHETIC-IBAN"}}
+        products = {"data": {"1111111": {"name": "Synthetic Holding", "isin": "XX0000000000", "symbol": "SYN"}}}
+
+        def degiro(request):
+            return httpx.Response(200, json=account if request.url.path == "/pa/secure/client" else products)
+
+        async def read():
+            transport = httpx.MockTransport(degiro)
+            async with httpx.AsyncClient(base_url=main.DEGIRO_BASE, transport=transport) as client:
+                self.assertEqual(await main._fetch_int_account(client, "synthetic-session"), 31415926)
+                named = await main._fetch_product_info(client, "synthetic-session", 31415926, ["1111111"])
+                self.assertIn("1111111", named)
+
+        with self.assertLogs("degiro-auth", level="INFO") as logs:
+            asyncio.run(read())
+        written = "\n".join(logs.output)
+        self.assertIn("1 of 1 products named", written)
+        for private in ("31415926", "Jane", "SYNTHETIC-IBAN", "Synthetic Holding", "1111111", "synthetic-session"):
+            self.assertNotIn(private, written)
 
 
 if __name__ == "__main__":

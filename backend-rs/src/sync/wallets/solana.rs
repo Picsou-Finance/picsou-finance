@@ -99,7 +99,7 @@ async fn fetch_spl_tokens(
             "0",
         );
         let Some(amount) = parse_decimal(&ui_amount) else {
-            tracing::error!("Failed to parse SPL token balance for mint {mint}: '{ui_amount}'");
+            tracing::error!("Failed to parse SPL token balance for mint {mint}");
             continue;
         };
         if amount <= Decimal::ZERO {
