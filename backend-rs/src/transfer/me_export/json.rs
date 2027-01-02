@@ -20,11 +20,12 @@ pub enum Cell {
 }
 
 impl Cell {
-    /// The CSV field: empty for null, BigDecimal.toPlainString for numbers.
+    /// The CSV field: empty for null, BigDecimal.toPlainString for numbers. A bank, or whoever
+    /// names a transfer, writes the text, so a spreadsheet must not run it as a formula.
     pub fn csv(&self) -> String {
         match self {
             Self::Null => String::new(),
-            Self::Text(s) => s.clone(),
+            Self::Text(s) => without_formulas(s),
             Self::Int(n) => n.to_string(),
             Self::Bool(b) => b.to_string(),
             Self::Dec(d) => d.to_string(),
@@ -32,6 +33,24 @@ impl Cell {
             Self::Instant(t) => java_instant(*t),
         }
     }
+}
+
+/// Puts an apostrophe before each character that would start a formula. A cell starts with the
+/// text, and after a semicolon, a tab or a line break too: a spreadsheet in a locale that
+/// separates fields with semicolons splits there, whatever the quotes say. It then drops the
+/// quotes in front of a formula, and some also drop the spaces.
+fn without_formulas(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 1);
+    let mut starts_cell = true;
+    for c in text.chars() {
+        if starts_cell && matches!(c, '=' | '+' | '-' | '@' | '\t' | '\r') {
+            out.push('\'');
+        }
+        out.push(c);
+        starts_cell =
+            matches!(c, ';' | '\t' | '\r' | '\n') || starts_cell && matches!(c, '"' | ' ');
+    }
+    out
 }
 
 /// Instant.toString: ISO-8601 in UTC, seconds always, the fraction in groups of three digits.
@@ -273,5 +292,30 @@ mod tests {
             String::from_utf8(out).unwrap(),
             "{\n  \"a\" : \"x\\\"\\n\\u0001\",\n  \"list\" : [ {\n    \"id\" : 1\n  }, {\n    \"id\" : 2\n  } ],\n  \"empty\" : [ ],\n  \"ids\" : [ 3, 4 ],\n  \"obj\" : { }\n}"
         );
+    }
+
+    #[test]
+    fn a_text_never_reaches_a_spreadsheet_as_a_formula() {
+        for (text, field) in [
+            (
+                "=HYPERLINK(\"http://example.com\")",
+                "'=HYPERLINK(\"http://example.com\")",
+            ),
+            ("+33 label", "'+33 label"),
+            ("-10 % off", "'-10 % off"),
+            ("@SUM(A1)", "'@SUM(A1)"),
+            ("\t=1+1", "'\t'=1+1"),
+            ("Rent;=1+1", "Rent;'=1+1"),
+            ("Rent\n=1+1", "Rent\n'=1+1"),
+            ("Rent;\"=1+1\"", "Rent;\"'=1+1\""),
+            (" =1+1", " '=1+1"),
+            ("A-B = C", "A-B = C"),
+            ("1;2", "1;2"),
+            ("", ""),
+        ] {
+            assert_eq!(Cell::Text(text.into()).csv(), field);
+        }
+        assert_eq!(Cell::Dec("-12.50".parse().unwrap()).csv(), "-12.50");
+        assert_eq!(Cell::Int(-3).csv(), "-3");
     }
 }
