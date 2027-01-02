@@ -10,6 +10,7 @@ import { Text } from '@astryxdesign/core/Text'
 import { PencilSimple, Tag, Trash } from '@phosphor-icons/react'
 import { useMoney } from '@/hooks/use-money'
 import { useWidthTier } from '@/hooks/use-width-tier'
+import { hasUnknownUnits } from '@/features/accounts/cost-basis'
 import type { HoldingResponse } from '@/types/api'
 import { CurrencyDisplay } from '@/components/shared/CurrencyDisplay'
 import { HoldingLogo } from '@/components/shared/HoldingLogo'
@@ -130,11 +131,13 @@ export function HoldingsTable({
 
   // `money.quantity` masks; the number itself is formatted first, or a French reader gets "0.5".
   const quantity = (value: number) => money.quantity(formatQuantity(value))
-  const quantityOf = (h: HoldingResponse) =>
-    countsInCoins ? `${quantity(h.quantity)} ${h.ticker}` : `${quantity(h.quantity)} ${t('dashboard.shares')}`
+  const unitsUnknown = (h: HoldingResponse) => hasUnknownUnits(h.quantity, h.currentValueEur)
+  const quantityOf = (h: HoldingResponse) => unitsUnknown(h) ? null
+    : countsInCoins ? `${quantity(h.quantity)} ${h.ticker}` : `${quantity(h.quantity)} ${t('dashboard.shares')}`
 
   const actionsFor = (h: HoldingResponse): DropdownMenuOption[] => [
-    ...(onEdit ? [{ label: t('common.edit'), icon: <Icon icon={PencilSimple} />, onClick: () => onEdit(h) }] : []),
+    // The editor corrects a quantity and a price per unit, which such a line does not have.
+    ...(onEdit && !unitsUnknown(h) ? [{ label: t('common.edit'), icon: <Icon icon={PencilSimple} />, onClick: () => onEdit(h) }] : []),
     ...(onClassify
       ? [{ label: t('analysis.classification.action'), icon: <Icon icon={Tag} />, onClick: () => onClassify(h) }]
       : []),
@@ -187,7 +190,7 @@ export function HoldingsTable({
       key: 'quantity',
       header: <SortHeader sortKey="quantity" sort={sort} onSort={toggle}>{t('holdings.quantity')}</SortHeader>,
       align: 'end' as const,
-      renderCell: ({ h }: Row) => <Text hasTabularNumbers>{quantity(h.quantity)}</Text>,
+      renderCell: ({ h }: Row) => <Text hasTabularNumbers>{unitsUnknown(h) ? '–' : quantity(h.quantity)}</Text>,
     }, {
       key: 'avgBuyIn',
       header: <SortHeader sortKey="avgBuyIn" sort={sort} onSort={toggle}>{t('holdings.avgBuyIn')}</SortHeader>,

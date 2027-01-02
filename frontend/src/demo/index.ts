@@ -1677,11 +1677,11 @@ handlers.set(key('POST', '/yomoni/connect'), () => {
   demoYomoni.connected = true
   demoYomoni.status = 'CONNECTED'
   demoYomoni.lastSyncedAt = new Date().toISOString()
-  return { contracts: 0 }
+  return { contracts: 0, skippedContracts: 0, unlistedLines: 0 }
 })
 handlers.set(key('POST', '/yomoni/sync'), () => {
   demoYomoni.lastSyncedAt = new Date().toISOString()
-  return { contracts: 0 }
+  return { contracts: 0, skippedContracts: 0, unlistedLines: 0 }
 })
 handlers.set(key('DELETE', '/yomoni/connection'), () => {
   demoYomoni.connected = false

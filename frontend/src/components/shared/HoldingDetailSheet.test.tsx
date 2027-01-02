@@ -142,6 +142,17 @@ describe('HoldingDetailSheet', () => {
     securityInsight.mockResolvedValue({})
   })
 
+  it('shows the value, not a price of 0, for a line whose units the bank does not state', async () => {
+    renderSheet(makeLine({ quantity: 0, valueEur: 700, costBasisEur: null, averageBuyIn: null }))
+
+    expect(await screen.findByText('700 EUR')).toBeInTheDocument()
+    expect(screen.getByText('holdings.totalValue')).toBeInTheDocument()
+    expect(screen.queryByText('holdings.myPosition')).not.toBeInTheDocument()
+    expect(screen.queryByText('0 EUR')).not.toBeInTheDocument()
+    // The curve is the security's own price.
+    await waitFor(() => expect(chartPoints().map((p) => p.total)).toEqual([4.3, 4.41]))
+  })
+
   it('opens at the side from 768 px and from the bottom on a phone, named after the line', async () => {
     const first = renderSheet(makeLine())
     const drawer = await screen.findByRole('dialog', { name: 'Amundi Euro Stoxx Banks' })
@@ -388,7 +399,7 @@ describe('HoldingDetailSheet', () => {
   })
 
   it('guards against zero quantity when computing unit price', async () => {
-    renderSheet(makeLine({ quantity: 0, valueEur: 100 }))
+    renderSheet(makeLine({ quantity: 0, valueEur: 0 }))
     expect(await screen.findByText('0 EUR')).toBeInTheDocument()
   })
 

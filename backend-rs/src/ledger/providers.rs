@@ -180,7 +180,7 @@ pub fn is_built_in_name(name: &str) -> bool {
 /// provider-valued provider.
 pub fn is_provider_valued(account: &Account) -> bool {
     account.is_synced_corum_life()
-        || account.is_synced_yomoni_life()
+        || account.is_synced_yomoni()
         || account.is_synced_linxea()
         || account
             .provider

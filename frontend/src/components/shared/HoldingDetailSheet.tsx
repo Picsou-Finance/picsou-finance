@@ -11,6 +11,7 @@ import { Text } from '@astryxdesign/core/Text'
 import { Tag } from '@phosphor-icons/react'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { useMoney } from '@/hooks/use-money'
+import { hasUnknownUnits } from '@/features/accounts/cost-basis'
 import { usePriceHistory, useSecurityInsight, type PortfolioLine } from '@/features/accounts/hooks'
 import { DetailPanel } from '@/components/shared/DetailPanel'
 import { HoldingInsightSection } from '@/components/shared/HoldingInsightSection'
@@ -117,8 +118,11 @@ export function HoldingDetailSheet({ line, onClose, now: nowProp }: HoldingDetai
   )
 
   const quantity = shown?.quantity ?? 0
+  // A line its bank values without saying how many units it holds: no price of one to show, nor a
+  // position to draw. The curve stays the security's own price.
+  const unitsUnknown = shown != null && hasUnknownUnits(shown.quantity, shown.valueEur)
   const unitPrice = shown && shown.quantity > 0 ? shown.valueEur / shown.quantity : 0
-  const headline = mode === 'holding' ? (shown?.valueEur ?? 0) : unitPrice
+  const headline = mode === 'holding' || unitsUnknown ? (shown?.valueEur ?? 0) : unitPrice
   // What went in, drawn dashed beside the position's value: one figure, so a level line, since
   // the dated purchases are not known here.
   const invested = mode === 'holding' ? (shown?.costBasisEur ?? null) : null
@@ -176,15 +180,17 @@ export function HoldingDetailSheet({ line, onClose, now: nowProp }: HoldingDetai
       >
         {shown && (
           <div className="flex min-w-0 flex-col gap-6">
-            <SegmentedControl
-              label={t('holdings.chartShows')}
-              value={mode}
-              onChange={(v) => setMode(v as ChartMode)}
-              layout="fill"
-            >
-              <SegmentedControlItem value="price" label={t('holdings.assetPrice')} />
-              <SegmentedControlItem value="holding" label={t('holdings.myPosition')} />
-            </SegmentedControl>
+            {!unitsUnknown && (
+              <SegmentedControl
+                label={t('holdings.chartShows')}
+                value={mode}
+                onChange={(v) => setMode(v as ChartMode)}
+                layout="fill"
+              >
+                <SegmentedControlItem value="price" label={t('holdings.assetPrice')} />
+                <SegmentedControlItem value="holding" label={t('holdings.myPosition')} />
+              </SegmentedControl>
+            )}
 
             <div className="flex flex-col gap-4">
               <div className="flex items-center gap-3">
@@ -198,10 +204,11 @@ export function HoldingDetailSheet({ line, onClose, now: nowProp }: HoldingDetai
                   />
                 )}
                 <div className="flex min-w-0 flex-col gap-1">
-                  <Text type="label" color="secondary">{valueLabel}</Text>
+                  <Text type="label" color="secondary">{unitsUnknown ? t('holdings.totalValue') : valueLabel}</Text>
                   <Text type="display-3" weight="semibold" hasTabularNumbers>{money.amount(headline)}</Text>
                 </div>
               </div>
+              {unitsUnknown && <Text type="label" color="secondary">{t('holdings.assetPrice')}</Text>}
               {delta != null && (
                 <PeriodChange delta={delta} share={share} period={t(`holdings.periodChange.${range}`)} />
               )}
@@ -235,7 +242,7 @@ export function HoldingDetailSheet({ line, onClose, now: nowProp }: HoldingDetai
             </div>
 
             <FactTable>
-              <FactRow label={t('holdings.quantity')} value={<><span className="tabular-nums">{money.quantity(formatQuantity(shown.quantity))}</span></>} />
+              <FactRow label={t('holdings.quantity')} value={unitsUnknown ? '–' : <span className="tabular-nums">{money.quantity(formatQuantity(shown.quantity))}</span>} />
               <FactRow label={t('holdings.capitalInvested')} value={shown.costBasisEur != null ? (
                   <span className="flex flex-col">
                     <span className="tabular-nums">{money.amount(shown.costBasisEur)}</span>

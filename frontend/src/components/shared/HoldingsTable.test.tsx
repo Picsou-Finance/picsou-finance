@@ -88,6 +88,21 @@ describe('HoldingsTable unlisted line', () => {
   })
 })
 
+describe('HoldingsTable line without units', () => {
+  it('shows its value, no share count, and does not offer to edit a quantity it does not have', async () => {
+    const line = holding({ ticker: 'FR0000120271', name: 'Synthetic ETF', quantity: 0, currentValueEur: 700 })
+    const { container } = render(<HoldingsTable holdings={[line]} onEdit={vi.fn()} onClassify={vi.fn()} />)
+
+    expect(container.textContent).toContain('700')
+    expect(container.textContent).not.toContain('dashboard.shares')
+    const actions = screen.getByRole('button', { name: 'common.actions' })
+    fireEvent.pointerDown(actions, { button: 0, ctrlKey: false })
+    fireEvent.click(actions)
+    expect(await screen.findByRole('menuitem', { name: 'analysis.classification.action' })).toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: 'common.edit' })).not.toBeInTheDocument()
+  })
+})
+
 describe('HoldingsTable sorting', () => {
   it('opens on the largest position, without being asked', () => {
     render(<HoldingsTable holdings={HOLDINGS} />)

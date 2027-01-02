@@ -4,11 +4,13 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
 
-const { apiGet, apiPost, apiDelete, toastSuccess } = vi.hoisted(() => ({
+const { apiGet, apiPost, apiDelete, toastSuccess, toastWarning, toastInfo } = vi.hoisted(() => ({
   apiGet: vi.fn(),
   apiPost: vi.fn(),
   apiDelete: vi.fn(),
   toastSuccess: vi.fn(),
+  toastWarning: vi.fn(),
+  toastInfo: vi.fn(),
 }))
 
 vi.mock('@/lib/api-client', () => ({
@@ -23,7 +25,7 @@ vi.mock('react-i18next', () => ({
 }))
 
 vi.mock('sonner', () => ({
-  toast: { success: toastSuccess, error: vi.fn() },
+  toast: { success: toastSuccess, warning: toastWarning, info: toastInfo, error: vi.fn() },
 }))
 
 const { YomoniPanel } = await import('./YomoniPanel')
@@ -68,6 +70,8 @@ describe('YomoniPanel', () => {
     apiPost.mockReset()
     apiDelete.mockReset()
     toastSuccess.mockReset()
+    toastWarning.mockReset()
+    toastInfo.mockReset()
   })
 
   it('retries an unavailable status before offering sign-in', async () => {
@@ -84,7 +88,7 @@ describe('YomoniPanel', () => {
     let finish!: () => void
     const pending = new Promise<void>(resolve => { finish = resolve })
     apiGet.mockResolvedValue(DISCONNECTED)
-    apiPost.mockReturnValue(pending.then(() => ({ data: { contracts: 1 } })))
+    apiPost.mockReturnValue(pending.then(() => ({ data: { contracts: 1, skippedContracts: 0, unlistedLines: 0 } })))
     const panel = renderPanel({ onConnected })
     await fillAndSubmit('alice@example.com', 'pw')
     await waitFor(() => expect(apiPost).toHaveBeenCalled())
@@ -125,7 +129,7 @@ describe('YomoniPanel', () => {
       apiGet.mockResolvedValue(DISCONNECTED)
       apiPost.mockImplementation(() => {
         apiGet.mockResolvedValue(connected())
-        return Promise.resolve({ data: { contracts: 1 } })
+        return Promise.resolve({ data: { contracts: 1, skippedContracts: 0, unlistedLines: 0 } })
       })
 
       renderPanel({ onConnected })
@@ -174,7 +178,7 @@ describe('YomoniPanel', () => {
   describe('connected', () => {
     it('shows connected badge, triggers manual sync and disconnects after confirmation', async () => {
       apiGet.mockResolvedValue(connected())
-      apiPost.mockResolvedValue({ data: { contracts: 2 } })
+      apiPost.mockResolvedValue({ data: { contracts: 2, skippedContracts: 0, unlistedLines: 0 } })
       apiDelete.mockImplementation(() => {
         apiGet.mockResolvedValue(DISCONNECTED)
         return Promise.resolve({ data: null })
@@ -186,6 +190,8 @@ describe('YomoniPanel', () => {
       fireEvent.click(screen.getByRole('button', { name: 'sync.yomoni.sync' }))
       await waitFor(() => expect(apiPost).toHaveBeenCalledWith('/yomoni/sync'))
       expect(toastSuccess).toHaveBeenCalledWith('sync.yomoni.syncedToast:2')
+      expect(toastWarning).not.toHaveBeenCalled()
+      expect(toastInfo).not.toHaveBeenCalled()
 
       fireEvent.click(screen.getByRole('button', { name: 'sync.yomoni.disconnect' }))
       const dialog = await screen.findByRole('alertdialog')
@@ -193,6 +199,17 @@ describe('YomoniPanel', () => {
       fireEvent.click(within(dialog).getByRole('button', { name: 'common.delete' }))
       await waitFor(() => expect(apiDelete).toHaveBeenCalledWith('/yomoni/connection'))
       expect(await screen.findByLabelText('sync.yomoni.email')).toHaveValue('')
+    })
+
+    it('says what a sync left out', async () => {
+      apiGet.mockResolvedValue(connected())
+      apiPost.mockResolvedValue({ data: { contracts: 2, skippedContracts: 1, unlistedLines: 3 } })
+
+      renderPanel()
+      fireEvent.click(await screen.findByRole('button', { name: 'sync.yomoni.sync' }))
+
+      await waitFor(() => expect(toastWarning).toHaveBeenCalledWith('sync.yomoni.skippedToast:1'))
+      expect(toastInfo).toHaveBeenCalledWith('sync.yomoni.unlistedToast:3')
     })
 
     it('turns a sync that Yomoni refuses into the reconnect form with a translated message', async () => {

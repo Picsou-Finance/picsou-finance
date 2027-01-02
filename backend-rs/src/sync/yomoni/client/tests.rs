@@ -211,7 +211,10 @@ async fn reads_contract_metadata_and_rejects_incomplete_or_unsupported_portfolio
     )
     .await;
 
-    let snapshots = fetch(&client, &mock.uri(), "fixture").await.unwrap();
+    let snapshots = fetch(&client, &mock.uri(), "fixture")
+        .await
+        .unwrap()
+        .contracts;
     assert_eq!(snapshots.len(), 1);
     let snap = &snapshots[0];
     assert_eq!(snap.label.as_deref(), Some("Epargne long terme"));
@@ -252,12 +255,12 @@ async fn reads_contract_metadata_and_rejects_incomplete_or_unsupported_portfolio
         Err(AppError::Coded { code, .. }) if code == CODE_PORTFOLIO_INCOMPLETE
     ));
 
-    // Unsupported envelope (PEA) -> UNSUPPORTED_CONTRACT (422).
+    // Nothing but an unsupported contract -> UNSUPPORTED_CONTRACT (422).
     let unsupported_mock = MockServer::start().await;
     stub_get(
         &unsupported_mock,
         "/v2/contracts",
-        json!([{"id": contract, "partner": "CREDIT_AGRICOLE", "fiscalEnvelope": "PEA", "amountEuros": 12.5}]),
+        json!([{"id": contract, "partner": "OTHER_BANK", "fiscalEnvelope": "PEA", "amountEuros": 12.5}]),
     )
     .await;
     assert!(matches!(
@@ -310,6 +313,131 @@ async fn reads_contract_metadata_and_rejects_incomplete_or_unsupported_portfolio
     .await;
     let sentinel = fetch(&client, &sentinel_mock.uri(), "fixture")
         .await
-        .unwrap();
+        .unwrap()
+        .contracts;
     assert_eq!(sentinel[0].opened_at, None);
+}
+
+/// A listed line as Yomoni gives it in a managed PEA: a value, neither units nor price.
+fn pea_line(isin: &str, value: i64) -> Value {
+    json!({ "isin": isin, "label": "Synthetic ETF", "numberOfShares": null, "sharePrice": null,
+            "outstanding": value, "date": "2026-01-01" })
+}
+
+fn unlisted_line(value: i64) -> Value {
+    json!({ "isin": "QS0000000018", "label": "Synthetic company", "numberOfShares": 10,
+            "sharePrice": value / 10, "outstanding": value, "date": "2026-01-01" })
+}
+
+async fn read_pea(lines: Value) -> AppResult<Portfolio> {
+    let used = json!([{ "id": Uuid::from_u128(2), "type": "DISCRETIONARY", "status": "USED",
+                        "outstanding": 1000, "contributionWithdrawal": 800 }]);
+    read_pea_of(used, lines).await
+}
+
+/// The PEA next to a contract of an unknown kind, which leaves out everything but its id.
+async fn read_pea_of(compartments: Value, lines: Value) -> AppResult<Portfolio> {
+    let (contract, pocket) = (Uuid::from_u128(1), Uuid::from_u128(2));
+    let mock = MockServer::start().await;
+    stub_get(
+        &mock,
+        "/v2/contracts",
+        json!([{
+            "id": contract, "partner": "CA_TITRES", "fiscalEnvelope": "PEA",
+            "amountEuros": 1000, "deposits": 0, "openingDate": "2024-05-01",
+            "peaTransfer": { "dateAnterioriteFiscale": "2015-02-01", "montantInitial": 1 }
+        }, {
+            "id": Uuid::from_u128(3), "partner": null, "fiscalEnvelope": "OTHER",
+            "amountEuros": null, "openingDate": "soon"
+        }]),
+    )
+    .await;
+    stub_get(
+        &mock,
+        &format!("/v2/contracts/{contract}/compartments"),
+        compartments,
+    )
+    .await;
+    stub_get(
+        &mock,
+        &format!("/contracts/{contract}/compartments/{pocket}/supports"),
+        lines,
+    )
+    .await;
+    fetch(&http_client(), &mock.uri(), "fixture").await
+}
+
+#[tokio::test]
+async fn a_managed_pea_is_read_without_units_nor_its_unlisted_securities() {
+    let portfolio = read_pea(json!([
+        pea_line("FR0000120271", 700),
+        pea_line("LU1681043599", 290),
+        unlisted_line(5000)
+    ]))
+    .await
+    .unwrap();
+
+    assert_eq!(portfolio.skipped, [Uuid::from_u128(3)]);
+    let pea = &portfolio.contracts[0];
+    assert_eq!(pea.envelope, Envelope::Pea);
+    assert_eq!(pea.total, Decimal::from(1000));
+    assert_eq!(pea.invested, Decimal::from(800));
+    assert_eq!(pea.supports.len(), 2);
+    assert_eq!(pea.supports[0].number_of_shares, None);
+    assert_eq!(pea.unlisted, 1);
+    assert_eq!(pea.cash, Decimal::TEN);
+    // A total paid in below the net invested amount is not one.
+    assert_eq!(pea.paid_in, None);
+    // The tax age of a transferred PEA goes back to its first bank.
+    assert_eq!(pea.opened_at, NaiveDate::from_ymd_opt(2015, 2, 1));
+}
+
+#[tokio::test]
+async fn a_contract_without_a_single_active_discretionary_compartment_is_not_supported() {
+    let pocket = |kind: &str, status: &str| {
+        json!({ "id": Uuid::from_u128(2), "type": kind, "status": status, "outstanding": 1000,
+                "contributionWithdrawal": 800 })
+    };
+    for compartments in [
+        json!([]),
+        json!([pocket("FREE", "USED")]),
+        json!([pocket("DISCRETIONARY", "CLOSED")]),
+        json!([{ "id": null, "type": "FREE", "status": null, "outstanding": null }]),
+        json!([
+            pocket("DISCRETIONARY", "USED"),
+            pocket("DISCRETIONARY", "USED")
+        ]),
+    ] {
+        let read = read_pea_of(
+            compartments.clone(),
+            json!([pea_line("FR0000120271", 1000)]),
+        )
+        .await;
+        assert!(
+            matches!(read, Err(AppError::Coded { code, .. }) if code == CODE_UNSUPPORTED_CONTRACT),
+            "{compartments}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_pea_whose_lines_leave_more_than_idle_cash_is_incomplete() {
+    for (case, lines) in [
+        ("missing line", json!([pea_line("FR0000120271", 700)])),
+        (
+            "listed lines above the total",
+            json!([pea_line("FR0000120271", 700), pea_line("LU1681043599", 400)]),
+        ),
+        ("unlisted lines only", json!([unlisted_line(1000)])),
+        (
+            "units without a price",
+            json!([{ "isin": "FR0000120271", "label": "Synthetic ETF", "numberOfShares": 1,
+                     "sharePrice": null, "outstanding": 1000, "date": "2026-01-01" }]),
+        ),
+    ] {
+        assert!(
+            matches!(read_pea(lines).await, Err(AppError::Coded { code, .. }) if code == CODE_PORTFOLIO_INCOMPLETE),
+            "{case}"
+        );
+    }
 }
