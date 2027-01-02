@@ -1057,6 +1057,48 @@
       "ofBorrowed": "{{pct}} de l'emprunt",
       "coOwnedNote": "Vous détenez {{percent}} de ce prêt. Les montants ne comptent que votre part."
     },
+    "scheduleEstimate": "Estimation de Picsou à partir des conditions du prêt. Votre banque n'a pas fourni cet échéancier.",
+    "insuranceMode": {
+      "label": "Paiement de l'assurance",
+      "unset": "Non précisé",
+      "included": "Incluse dans la mensualité",
+      "external": "Payée à part",
+      "syncHint": "Une fois ce choix fait, les synchronisations conservent le montant d'assurance saisi.",
+      "required": "Indiquez comment l'assurance est payée : sans ce choix, la prochaine synchronisation effacerait le montant saisi."
+    },
+    "plan": {
+      "title": "Différé et paliers",
+      "hint": "Pour un prêt dont la mensualité change : une ligne par palier, comme dans votre offre de prêt. Laissez vide si la mensualité est constante. Les synchronisations conservent ce plan et les conditions saisies avec lui.",
+      "step": "Palier {{number}}",
+      "kind": "Type",
+      "kinds": {
+        "DEFERRED": "Différé : rien à payer, intérêts ajoutés au capital",
+        "INTEREST_ONLY": "Intérêts seuls",
+        "PAYMENT": "Mensualité fixe"
+      },
+      "installments": "Nombre d'échéances",
+      "payment": "Mensualité du palier",
+      "removeStep": "Supprimer le palier {{number}}",
+      "addStep": "Ajouter un palier",
+      "total_one": "{{count}} échéance dans le plan",
+      "total_other": "{{count}} échéances dans le plan",
+      "startHint": "La première échéance tombe un mois après cette date.",
+      "installmentsInvalid": "Saisissez un nombre entier de 1 à 1 200.",
+      "paymentInvalid": "Saisissez un montant supérieur à zéro qui couvre l'assurance incluse.",
+      "borrowedMissing": "Saisissez le montant emprunté pour enregistrer le plan.",
+      "startMissing": "Saisissez la date de début pour utiliser le plan.",
+      "lengthMismatch": "Les paliers et les dates ne couvrent pas le même nombre de mois."
+    },
+    "bank": {
+      "title": "Communiqué par votre banque",
+      "observedOn": "Au {{date}}, pour l'ensemble du prêt",
+      "nextPayment": "Prochaine échéance",
+      "nextDueDate": "Date de la prochaine échéance",
+      "remainingInstallments": "Échéances restantes",
+      "periodicity": "Périodicité",
+      "loanType": "Type de prêt",
+      "firstPayoutDate": "Premier versement des fonds"
+    },
     "paidFrom": "Compte de prélèvement"
   },
   "portfolio": {

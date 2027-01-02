@@ -12,11 +12,12 @@ use std::time::Duration;
 
 use super::support::{account, admin_member, now};
 
-const ENTRIES: [&str; 16] = [
+const ENTRIES: [&str; 17] = [
     "account_ownership",
     "accounts",
     "balance_snapshots",
     "bank_connections",
+    "debt_steps",
     "debts",
     "goals",
     "holdings",
@@ -42,8 +43,9 @@ fn java_header(name: &str) -> &'static str {
         "bank_connections" => {
             "id,requisition_id,institution_id,institution_name,status,last_synced_at,created_at,updated_at"
         }
+        "debt_steps" => "id,debt_id,position,kind,installments,monthly_payment",
         "debts" => {
-            "id,account_id,linked_account_id,borrowed_amount,interest_rate,monthly_payment,lender_name,start_date,end_date,insurance_monthly,file_fees,created_at,updated_at"
+            "id,account_id,linked_account_id,borrowed_amount,interest_rate,monthly_payment,lender_name,start_date,end_date,insurance_monthly,file_fees,insurance_mode,schedule_unavailable,bank_observed_on,bank_next_due_date,bank_next_payment,bank_remaining_installments,bank_periodicity,bank_outstanding_capital,bank_loan_type,bank_first_payout_date,created_at,updated_at"
         }
         "goals" => {
             "id,name,type,target_amount,deadline,monthly_amount,expected_return,start_date,end_date,account_ids,created_at,updated_at"

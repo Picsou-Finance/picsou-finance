@@ -250,10 +250,11 @@ def _iso(value: Optional[date]) -> Optional[str]:
     return None if value is None else value.isoformat()
 
 
-def _serialise_loan(loan: Optional[dict]) -> Optional[dict]:
+def _serialise_loan(loan: Optional[dict], *, home: bool = False) -> Optional[dict]:
     if loan is None:
         return None
     return {
+        **({"scheduleUnavailable": True} if home and loan["insuranceMonthly"] is None else {}),
         "borrowedAmount": _dec(loan["borrowedAmount"]),
         "interestRate": _dec(loan["interestRate"]),
         "monthlyPayment": _dec(loan["monthlyPayment"]),
@@ -265,6 +266,17 @@ def _serialise_loan(loan: Optional[dict]) -> Optional[dict]:
         "lastDueDate": _iso(loan["lastDueDate"]),
         "durationMonths": loan["durationMonths"],
         "linkedIban": loan["linkedIban"],
+        **({"bank": _serialise_bank_terms(loan["bank"])} if home else {}),
+    }
+
+
+def _serialise_bank_terms(bank: dict) -> dict:
+    outstanding = bank["outstandingCapital"]
+    return {
+        **bank,
+        "nextDueDate": _iso(bank["nextDueDate"]),
+        "outstandingCapital": None if outstanding is None else _dec(outstanding),
+        "firstPayoutDate": _iso(bank["firstPayoutDate"]),
     }
 
 
@@ -335,7 +347,7 @@ def _serialise_account(
             for t in transactions
         ],
         "snapshotComplete": True,
-        "loan": _serialise_loan(loan) if kind == "LOAN" else None,
+        "loan": _serialise_loan(loan, home=account.get("loanProduct") == "HOME") if kind == "LOAN" else None,
     }
     if per is not None and kind in accounts_parser.INSURER_KINDS:
         # The insurer valuation can be newer than the bank's synthesis total.

@@ -130,7 +130,8 @@ impl ValuationBatch {
 
 /// Values a `Loan` account in its native currency first, then converts once to EUR.
 /// A `Debt` without dates has no schedule, and its remaining balance is the whole borrowed
-/// amount; the balance the user typed is the better figure.
+/// amount; the balance the user typed is the better figure. So is the bank's, for a synced loan
+/// whose schedule is a typed plan.
 async fn loan_valuation(
     prices: &dyn PriceRead,
     account: &Account,
@@ -138,7 +139,7 @@ async fn loan_valuation(
     today: NaiveDate,
 ) -> Valuation {
     let mut valuation = Valuation::of_balance(prices, account, today).await;
-    if let Some(debt) = debt.filter(|d| loans::has_schedule(d)) {
+    if let Some(debt) = debt.filter(|d| loans::follows_schedule(d, account)) {
         let remaining = loans::compute_remaining_balance(debt, today);
         valuation.live_eur = prices
             .to_eur(

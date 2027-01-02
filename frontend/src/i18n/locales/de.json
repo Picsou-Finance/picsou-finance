@@ -1047,6 +1047,48 @@
       "ofBorrowed": "{{pct}} des Kredits",
       "coOwnedNote": "Ihnen gehören {{percent}} dieses Kredits. Die Beträge zählen nur Ihren Anteil."
     },
+    "scheduleEstimate": "Schätzung von Picsou anhand der Kreditbedingungen. Ihre Bank hat diesen Tilgungsplan nicht geliefert.",
+    "insuranceMode": {
+      "label": "Zahlung der Versicherung",
+      "unset": "Nicht angegeben",
+      "included": "In der Monatsrate enthalten",
+      "external": "Separat bezahlt",
+      "syncHint": "Nach dieser Auswahl behalten Synchronisierungen den eingegebenen Versicherungsbetrag bei.",
+      "required": "Geben Sie an, wie die Versicherung bezahlt wird: Ohne diese Angabe würde die nächste Synchronisierung den eingegebenen Betrag löschen."
+    },
+    "plan": {
+      "title": "Aufschub und Stufen",
+      "hint": "Für einen Kredit mit wechselnder Rate: eine Zeile pro Stufe, wie im Kreditangebot. Bei gleichbleibender Rate leer lassen. Synchronisierungen behalten diesen Plan und die dazu eingegebenen Bedingungen bei.",
+      "step": "Stufe {{number}}",
+      "kind": "Art",
+      "kinds": {
+        "DEFERRED": "Aufschub: keine Zahlung, Zinsen erhöhen das Kapital",
+        "INTEREST_ONLY": "Nur Zinsen",
+        "PAYMENT": "Feste Rate"
+      },
+      "installments": "Anzahl der Raten",
+      "payment": "Monatsrate dieser Stufe",
+      "removeStep": "Stufe {{number}} entfernen",
+      "addStep": "Stufe hinzufügen",
+      "total_one": "{{count}} Rate im Plan",
+      "total_other": "{{count}} Raten im Plan",
+      "startHint": "Die erste Rate ist einen Monat nach diesem Datum fällig.",
+      "installmentsInvalid": "Geben Sie eine ganze Zahl von 1 bis 1.200 ein.",
+      "paymentInvalid": "Geben Sie einen Betrag über null ein, der die enthaltene Versicherung deckt.",
+      "borrowedMissing": "Geben Sie den Kreditbetrag ein, um den Plan zu speichern.",
+      "startMissing": "Geben Sie das Startdatum ein, um den Plan zu nutzen.",
+      "lengthMismatch": "Die Stufen und die Daten umfassen nicht gleich viele Monate."
+    },
+    "bank": {
+      "title": "Von Ihrer Bank gemeldet",
+      "observedOn": "Stand {{date}}, für den gesamten Kredit",
+      "nextPayment": "Nächste Rate",
+      "nextDueDate": "Nächste Fälligkeit",
+      "remainingInstallments": "Verbleibende Raten",
+      "periodicity": "Zahlungsrhythmus",
+      "loanType": "Kreditart",
+      "firstPayoutDate": "Erste Auszahlung"
+    },
     "paidFrom": "Abbuchungskonto"
   },
   "portfolio": {

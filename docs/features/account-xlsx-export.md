@@ -11,7 +11,8 @@ flattened into CSV and JSON, gated behind a re-authentication. That answers the 
 question, not "let me look at these four accounts in a spreadsheet".
 
 This feature adds a targeted export from the accounts toolbar: pick accounts, get one `.xlsx` with
-a sheet per account.
+a sheet per account. For a debt without a schedule, the loan sheet and debts sheet
+both show the account balance. Instalment counts and projected costs are omitted.
 
 ## How it works
 

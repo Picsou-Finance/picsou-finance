@@ -15,6 +15,8 @@ import type { Account, AccountType } from '@/types/api'
 import { DialogForm } from '@/components/shared/DialogForm'
 import { NumericField } from '@/components/shared/NumericInput'
 import { PrivateAmountField } from '@/components/shared/PrivateAmountField'
+import { LoanPlanFields } from '@/components/loan/LoanPlanFields'
+import { REPAYMENT_KINDS, loanPlanIssues, type LoanStepDraft } from '@/components/loan/loan-plan'
 import { LogoPicker } from '@/components/shared/LogoPicker'
 import { BankPicker } from '@/components/shared/BankPicker'
 import { ASSET_GROUP_OF, ASSET_GROUP_ORDER, assetGroupLabelKey } from '@/features/accounts/asset-groups'
@@ -34,6 +36,9 @@ const amount = (schema: z.ZodNumber) =>
 
 /** The linked-property Selector's value for no property: Astryx options need one. */
 const NO_PROPERTY = 'none'
+
+/** The insurance Selector's value until the member says where it is paid. */
+const UNSET_INSURANCE = 'unset'
 
 const MANUAL_ONLY_TYPES: readonly AccountType[] = ['REAL_ESTATE', 'LOAN', 'SCPI', 'PEER_LOAN']
 
@@ -66,11 +71,24 @@ const accountSchema = z.object({
   fileFees: amount(z.number().finite().min(0)),
   startDate: z.string().optional(),
   endDate: z.string().optional(),
+  insuranceMode: z.enum(['INCLUDED', 'EXTERNAL']).optional(),
+  // Checked with the loan's dates below, and only for a loan: a step left half typed before a
+  // change of type must not block the save from a field no longer on screen.
+  steps: z.array(z.object({
+    kind: z.enum(REPAYMENT_KINDS),
+    installments: amount(z.number()),
+    monthlyPayment: amount(z.number()),
+  })).optional(),
   // Ties a mortgage to the property it finances, which is what makes gross vs net
   // property equity computable.
   linkedAccountId: z.number().optional(),
   // ISO date. Offered only for the wrappers whose tax treatment is a function of their age.
   openedAt: z.string().optional(),
+}).superRefine((data, ctx) => {
+  if (data.type !== 'LOAN') return
+  for (const issue of loanPlanIssues({ ...data, steps: data.steps ?? [] })) {
+    ctx.addIssue({ code: 'custom', ...issue })
+  }
 })
 
 /**
@@ -91,7 +109,10 @@ const AMOUNT_FIELDS = [
   'currentBalance', 'borrowedAmount', 'interestRatePct', 'monthlyPayment', 'insuranceMonthly', 'fileFees',
 ] as const
 type AmountField = typeof AMOUNT_FIELDS[number]
-type AccountFormValues = Omit<AccountFormData, AmountField> & Partial<Record<AmountField, string>>
+type StepValues = Pick<LoanStepDraft, 'kind'> & { installments: string; monthlyPayment: string }
+export type AccountFormValues = Omit<AccountFormData, AmountField | 'steps'>
+  & Partial<Record<AmountField, string>>
+  & { steps?: StepValues[] }
 
 interface AccountFormProps {
   open: boolean
@@ -174,10 +195,17 @@ interface AccountFormBodyProps {
 
 /** The stored values as the fields show them: amounts in the member's notation. */
 function formValues(values: AccountFormData, locale: string): AccountFormValues {
-  const out = { ...values } as AccountFormValues
+  const text = (value: number | undefined) => (value == null ? '' : editableAmount(value, locale))
+  const out = {
+    ...values,
+    steps: (values.steps ?? []).map((step) => ({
+      kind: step.kind,
+      installments: step.installments == null ? '' : String(step.installments),
+      monthlyPayment: text(step.monthlyPayment),
+    })),
+  } as AccountFormValues
   for (const key of AMOUNT_FIELDS) {
-    const value = values[key]
-    out[key] = value == null ? '' : editableAmount(value, locale)
+    out[key] = text(values[key])
   }
   return out
 }
@@ -186,7 +214,7 @@ function AccountFormBody({ title, onOpenChange, onSubmit, defaultValues, fixedPr
   const { t, i18n } = useTranslation()
   const locale = localeFromLanguage(i18n.resolvedLanguage ?? i18n.language)
   const propertyAccounts = accounts.filter(a => a.type === 'REAL_ESTATE')
-  const { handleSubmit, setValue, control, formState: { errors } } = useForm<AccountFormValues, unknown, AccountFormData>({
+  const { handleSubmit, setValue, setError, control, formState: { errors } } = useForm<AccountFormValues, unknown, AccountFormData>({
     // The schema reads the typed text into numbers; the form keeps the text.
     resolver: zodResolver(accountSchema) as unknown as Resolver<AccountFormValues, unknown, AccountFormData>,
     defaultValues: formValues({ ...EMPTY_DEFAULTS, ...defaultValues }, locale),
@@ -199,6 +227,7 @@ function AccountFormBody({ title, onOpenChange, onSubmit, defaultValues, fixedPr
   const selectedType = useWatch({ control, name: 'type' })
   const selectedProvider = useWatch({ control, name: 'provider' })
   const selectedCurrency = useWatch({ control, name: 'currency' })
+  const hasPlan = (useWatch({ control, name: 'steps' }) ?? []).length > 0
 
   // The types grouped as the Accounts page groups them, so a member finds "Livret A" under
   // savings books rather than in a list of twenty-three.
@@ -267,6 +296,12 @@ function AccountFormBody({ title, onOpenChange, onSubmit, defaultValues, fixedPr
       onSubmit({ ...data, isManual: !isEditingSynced, currentBalance: undefined, currency: 'EUR' })
       return
     }
+    // A sync writes the insurance of a loan until the member says where theirs is paid.
+    const insurance = data.insuranceMonthly ?? 0
+    if (data.type === 'LOAN' && isEditingSynced && !data.insuranceMode && insurance > 0 && insurance !== (defaultValues?.insuranceMonthly ?? 0)) {
+      setError('insuranceMode', { type: 'custom', message: 'debt.insuranceMode.required' })
+      return
+    }
     if (MANUAL_ONLY_TYPES.includes(data.type)) {
       // Editing a synced account keeps it synced; only new or already-manual accounts force isManual.
       onSubmit({ ...data, isManual: !isEditingSynced })
@@ -283,10 +318,13 @@ function AccountFormBody({ title, onOpenChange, onSubmit, defaultValues, fixedPr
   }
 
   const amountStatus = (field: AmountField) => {
-    if (!errors[field]) return undefined
+    const issue = errors[field]
+    if (!issue) return undefined
+    const fallback = field === 'interestRatePct' ? t('accounts.form.rateInvalid') : t('accounts.form.amountInvalid')
     return {
       type: 'error' as const,
-      message: field === 'interestRatePct' ? t('accounts.form.rateInvalid') : t('accounts.form.amountInvalid'),
+      // The plan's own checks carry an i18n key; zod's built-in ones an English sentence.
+      message: issue.type === 'custom' && issue.message ? t(issue.message) : fallback,
     }
   }
 
@@ -315,7 +353,7 @@ function AccountFormBody({ title, onOpenChange, onSubmit, defaultValues, fixedPr
     )
   }
 
-  const dateField = (name: 'openedAt' | 'startDate' | 'endDate', label: string, extra?: { description?: string }) => (
+  const dateField = (name: 'openedAt' | 'startDate' | 'endDate', label: string, extra?: { description?: string; isRequired?: boolean }) => (
     <Controller
       name={name}
       control={control}
@@ -325,7 +363,8 @@ function AccountFormBody({ title, onOpenChange, onSubmit, defaultValues, fixedPr
           value={(field.value || undefined) as ISODateString | undefined}
           onChange={(value) => field.onChange(value ?? '')}
           description={extra?.description}
-          isOptional
+          isOptional={!extra?.isRequired}
+          status={errors[name]?.message ? { type: 'error', message: t(errors[name].message) } : undefined}
           width="100%"
         />
       )}
@@ -484,14 +523,37 @@ function AccountFormBody({ title, onOpenChange, onSubmit, defaultValues, fixedPr
           <div className="grid grid-cols-1 items-start gap-4 sm:grid-cols-2">
             {amountField('borrowedAmount', t('debt.borrowedAmount'), { isOptional: true })}
             {amountField('interestRatePct', `${t('debt.interestRate')} (%)`, { isOptional: true })}
-            {amountField('monthlyPayment', t('debt.monthlyPayment'), { isOptional: true })}
+            {/* A plan gives each payment: one more would contradict it. */}
+            {!hasPlan && amountField('monthlyPayment', t('debt.monthlyPayment'), { isOptional: true })}
             {amountField('insuranceMonthly', t('debt.insuranceMonthly'), { isOptional: true })}
             {amountField('fileFees', t('debt.fileFees'), { isOptional: true })}
           </div>
           <div className="grid grid-cols-1 items-start gap-4 sm:grid-cols-2">
-            {dateField('startDate', t('debt.startDate'))}
+            {dateField('startDate', t('debt.startDate'), hasPlan ? { description: t('debt.plan.startHint'), isRequired: true } : undefined)}
             {dateField('endDate', t('debt.endDate'))}
           </div>
+          <Controller
+            name="insuranceMode"
+            control={control}
+            render={({ field }) => (
+              <Selector
+                label={t('debt.insuranceMode.label')}
+                description={isEditingSynced ? t('debt.insuranceMode.syncHint') : undefined}
+                isOptional
+                options={[
+                  { value: UNSET_INSURANCE, label: t('debt.insuranceMode.unset') },
+                  { value: 'INCLUDED', label: t('debt.insuranceMode.included') },
+                  { value: 'EXTERNAL', label: t('debt.insuranceMode.external') },
+                ]}
+                value={field.value ?? UNSET_INSURANCE}
+                onChange={(value) => field.onChange(value === UNSET_INSURANCE ? undefined : value)}
+                status={errors.insuranceMode?.message ? { type: 'error', message: t(errors.insuranceMode.message) } : undefined}
+                presentation="adaptive"
+                width="100%"
+              />
+            )}
+          />
+          <LoanPlanFields control={control} errors={errors.steps} />
         </>
       )}
 

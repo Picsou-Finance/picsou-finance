@@ -138,6 +138,7 @@ RFC 4180: UTF-8 (no BOM), comma-separated, CRLF line endings, fields containing 
 | `goal_manual_contributions.csv`| `GoalManualContribution`               | id, **goalId**, date, amount                           |
 | `goal_month_overrides.csv`     | `GoalMonthOverride`                    | id, **goalId**, month, amount                          |
 | `debts.csv`                    | `Debt`                                 | id, lender, principal, interestRate, ...               |
+| `debt_steps.csv`               | `DebtStep` (typed repayment plan)      | id, **debtId**, position, kind, installments, monthlyPayment |
 | `peer_counterparties.csv`      | `PeerCounterparty`                     | id, memberId, name, note                               |
 | `peer_loan_terms.csv`          | `PeerLoanTerms`                        | id, **accountId**, **counterpartyId**, principal, rate, plan |
 | `peer_loan_repayments.csv`     | `PeerLoanRepayment`                    | id, **accountId**, paidOn, amount, kind, cashLegOwned  |

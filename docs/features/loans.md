@@ -21,6 +21,89 @@ and negated only at aggregation time:
   repaired the corrupted rows and snapshots (existing users saw their net worth *drop to the
   correct value*: the data was wrong before, not after).
 
+## BPCE mortgages with no reliable schedule
+
+A mortgage's next instalment can be zero during deferral or differ by more than one cent from the level
+annuity during a stepped repayment plan. The shared BPCE connector flags these
+terms with `scheduleUnavailable` and sends no inferred insurance. The import
+keeps principal, rate, next payment, maturity and the member's property link.
+It leaves the schedule start unset, so live valuation uses the bank's outstanding
+balance and history refresh removes previously carried-back projections.
+Daily points not marked as carried back stay in place, including old estimates. An insurance premium entered while the start date is blank survives further
+imports without a schedule. An older anchored estimate cannot be distinguished
+from a correction. A later level payment can restore the schedule.
+
+The account workbook uses the observed balance on both sheets and skips unknown costs.
+The loan page keeps the known terms and omits the curve, remaining instalment
+count and cost estimates without a schedule. The date when repayments begin
+and future steps cannot be recovered from a single next payment: the member types them
+(see below). Sync again after updating the application first and then the connector to
+replace old estimates.
+
+### What the bank reports
+
+The home-loan detail also gives the next due date, the number of payments left, their
+frequency, the outstanding capital, the loan type and the first payout date. The sync stores
+them with the next payment and the day it read them (`debt.bank_*`), and the loan page shows
+them in a card of their own, "Reported by your bank", for the whole loan.
+
+- A figure that is absent, null, malformed or negative is unknown and left out. Zero is a
+  figure: a payment of zero during a deferral, or no capital left.
+- They establish no schedule. The payload has no amortization table, no list of steps, no
+  deferral dates and no insurance amount, so none is inferred from it. The loan type is the
+  bank's label, shown as it is: no interest-free loan is deduced from it.
+- One exception removes a schedule: a frequency that says in words that the payments are not
+  monthly (quarterly, yearly) sets `scheduleUnavailable`. The live vocabulary of that field is
+  not known, so any other value changes nothing.
+- A sync whose loan detail cannot be read keeps the last figures with their date.
+
+## Repayment plan typed by the member
+
+Any loan can have a plan (`debt_step`, saved by `PUT /api/accounts/{id}/debt` with the other
+terms): ordered steps, each a number of monthly payments of one kind.
+
+| Kind | Payment | Capital |
+|---|---|---|
+| `DEFERRED` | nothing | grows by the month's interest |
+| `INTEREST_ONLY` | the interest | unchanged |
+| `PAYMENT` | the step's amount | the payment less interest and included insurance |
+
+- **Dates.** The first payment falls one month after `startDate`, as for a level loan. The
+  steps must cover the months up to `endDate` (`400` otherwise); without an end date, the plan
+  sets it. The last payment absorbs what is left, so a loan repaid at the end is an
+  `INTEREST_ONLY` plan.
+- **Interest paid.** A deferred month pays nothing: its interest joins the balance, not what was
+  paid. The next payments cover their own interest, then that one, then the amount borrowed, so
+  capital, interest and insurance paid always add up to the money that left the account, and the
+  interest left to pay includes what the deferral added. Against the bank's balance, the capital
+  repaid is what is missing from the amount borrowed, whether or not the bank counts that interest.
+- **Insurance** (`insuranceMode`). `INCLUDED`: the payments contain it, except a deferred one,
+  which pays nothing (unless it is the last payment, which settles the loan). `EXTERNAL`: it is
+  due on top of every payment, deferred ones included. Unset is the former behaviour, included.
+  The mode also applies without a plan.
+- **Syncs never overwrite it.** A BPCE sync leaves every term of a debt that has steps (rate,
+  amount, dates, insurance), since the bank's next rate or payment may be that of one step; only
+  the `bank_*` figures and a debit account the bank names are updated. Without steps, a stated
+  `insuranceMode` keeps the insurance amount, and the other terms follow the bank. Changing the
+  insurance of a loan a sync described to an amount above zero needs a mode (`400` otherwise): the
+  next sync would erase it, and where it is paid cannot be guessed.
+- **Removing the plan** hands the terms back to the next sync. Until then, and as long as the
+  bank's terms make no schedule (`debt.schedule_unavailable`, remembered under a plan too), the
+  loan keeps the bank's balance and draws no schedule, whatever dates it has. The first sync that
+  gives a reliable schedule restores it.
+- **Clients that do not know the plan.** In `PUT /debt`, `steps` or `insuranceMode` left out keeps
+  the stored value; `null` clears it, as `[]` does for `steps`. Dates that contradict the plan kept
+  are refused (`400`).
+- **The bank keeps the balance.** A synced loan with a plan is worth the bank's outstanding
+  balance everywhere: account, net worth, dashboard, property equity, loan page, export
+  (`loans::outstanding`). Its dated points are never replaced by the plan, which draws the
+  curve, the payment, the costs and the days before the first observed balance. A manual loan
+  has no other figure, so its balance follows the plan.
+
+Limits: one rate and one insurance amount for the whole plan, monthly payments only, deferred
+interest compounded monthly, and no check against the bank's own table. Reading the plan from a
+PDF is not supported.
+
 ## Context
 
 `LOAN` accounts represent debts (mortgage, consumer loan, etc.). Until this feature, a LOAN
@@ -125,6 +208,8 @@ account's does, so a purchase older than the window still counts in it.
   or "Paid from" by its type. The old page showed the remaining capital twice, once large and
   red, and nested three cards in a fourth
 - `frontend/src/components/shared/AccountForm.tsx` — extended form for LOAN
+- `frontend/src/components/loan/LoanPlanFields.tsx`, `loan-plan.ts` — the plan's fields and checks
+- `backend-rs/migrations/V186__loan_repayment_plan.sql` — `debt_step`, `insurance_mode`, `bank_*`
 - `frontend/src/pages/accounts/AccountDetailPage.tsx` — replaces holdings/transactions with the loan section
 
 ### Flow
@@ -229,10 +314,12 @@ BalanceSnapshot persisted  →  historical balance chart steps down monthly
 ## Tests
 
 - `backend-rs/tests/integration/ledger/loans.rs` — schedule formula, paid installments from `asOf`,
-  insurance split, file fees, month-end due dates, overflow/term caps, and `LoanScheduleResponse::weigh`
+  insurance split, file fees, month-end due dates, overflow/term caps, repayment plans, and `LoanScheduleResponse::weigh`
   (100% identity, 50%, fractional HALF_UP rounding, 0%)
 - `backend-rs/tests/integration/accounts/reads.rs` — `GET /api/accounts/{id}/loan-summary` error cases
-  and ownership-share weighting (50/50 owner & co-owner reads, stranger 404, 100% restored, 0%-share owner)
+  plan validation and removal, and ownership-share weighting (50/50 owner & co-owner reads, stranger 404, 100% restored, 0%-share owner)
+- `backend-rs/tests/integration/connectors/caisse_epargne.rs` — a plan, its insurance and the property
+  link kept from the deferral to the repayment, with the bank's balance in every total
 - `frontend/src/components/loan/LoanDetailSection.test.tsx` — the curve's points on their calendar
   days west of Greenwich, today marked only inside the schedule, the terms without the summary's
   figures, a rate to two decimals, a term in years and months, no cost in all for interest alone,

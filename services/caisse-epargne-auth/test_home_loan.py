@@ -38,6 +38,9 @@ DETAIL = {
             "nextDuedateAmount": {"currencyCode": "EUR", "value": 937.74},
             "lastDuedate": "2042-06-05",
             "outstandingCapital": {"currencyCode": "EUR", "value": 150000.0},
+            "nextDuedateDate": "2026-11-05",
+            "remainingDuedateNumber": 188,
+            "periodicityType": {"code": "X", "label": "MENSUELLE"},
         },
     }
 }
@@ -86,20 +89,91 @@ class HomeLoanDetailTest(unittest.TestCase):
                 "lastDueDate": date(2042, 6, 5),
                 "durationMonths": 240,
                 "linkedIban": None,
+                "bank": {
+                    "nextDueDate": date(2026, 11, 5),
+                    "remainingInstallments": 188,
+                    "periodicity": "MENSUELLE",
+                    "outstandingCapital": Decimal("150000.0"),
+                    "loanType": "PRET A TAUX FIXE",
+                    "firstPayoutDate": date(2022, 5, 10),
+                },
             },
         )
 
-    def test_an_installment_above_the_annuity_carries_the_insurance(self):
+    def test_zero_is_a_figure_and_an_unusable_one_is_unknown(self):
+        d = detail()
+        money = d["loan"]["financialInformation"]
+        money["outstandingCapital"]["value"] = 0
+        money["remainingDuedateNumber"] = 0
+        bank = parse_home_loan_detail(d)["bank"]
+        self.assertEqual((bank["outstandingCapital"], bank["remainingInstallments"]), (Decimal(0), 0))
+
+        for outstanding, remaining in (
+            (None, None),
+            ({"currencyCode": "EUR", "value": None}, True),
+            ({"currencyCode": "EUR", "value": -1}, -1),
+            ({"currencyCode": "USD", "value": 5}, "12"),
+        ):
+            with self.subTest(outstanding=outstanding, remaining=remaining):
+                money["outstandingCapital"], money["remainingDuedateNumber"] = outstanding, remaining
+                bank = parse_home_loan_detail(d)["bank"]
+                self.assertEqual((bank["outstandingCapital"], bank["remainingInstallments"]), (None, None))
+
+    def test_the_loan_survives_without_any_of_the_informative_fields(self):
+        d = detail()
+        for field in ("outstandingCapital", "nextDuedateDate", "remainingDuedateNumber", "periodicityType"):
+            del d["loan"]["financialInformation"][field]
+        d["loan"]["contractCharacteristic"].update(loanType="AUTRE PRET", firstPayoutDate="soon")
+
+        parsed = parse_home_loan_detail(d)
+
+        self.assertEqual(parsed["bank"].pop("loanType"), "AUTRE PRET")
+        self.assertEqual(set(parsed["bank"].values()), {None})
+        self.assertEqual(parsed["insuranceMonthly"], Decimal("0.00"))
+
+    def test_only_words_that_say_so_rule_out_monthly_payments(self):
+        for periodicity, monthly in (
+            ("TRIMESTRIELLE", False), ({"code": "9", "label": "Annuelle"}, False), ("M", True), ({"code": "9"}, True)
+        ):
+            with self.subTest(periodicity=periodicity):
+                d = detail()
+                d["loan"]["financialInformation"]["periodicityType"] = periodicity
+                self.assertEqual(parse_home_loan_detail(d)["insuranceMonthly"], Decimal(0) if monthly else None)
+
+    def test_a_loan_type_never_changes_the_terms(self):
+        d = detail()
+        d["loan"]["contractCharacteristic"]["loanType"]["label"] = "PRET A TAUX ZERO"
+        renamed, usual = parse_home_loan_detail(d), parse_home_loan_detail(detail())
+        self.assertEqual(renamed.pop("bank")["loanType"], "PRET A TAUX ZERO")
+        usual.pop("bank")
+        self.assertEqual(renamed, usual)
+
+    def assert_unverified_difference(self, payload, expected):
+        parsed = parse_home_loan_detail(payload)
+        # Keep the precision regressions without labelling the difference as insurance.
+        self.assertEqual(accounts_parser._payment_difference(
+            parsed["borrowedAmount"], parsed["interestRate"], parsed["durationMonths"], parsed["monthlyPayment"]
+        ), Decimal(expected))
+        self.assertIsNone(parsed["insuranceMonthly"])
+
+    def test_an_installment_above_the_annuity_need_not_include_insurance(self):
         d = detail()
         d["loan"]["financialInformation"]["nextDuedateAmount"]["value"] = 977.74
 
-        self.assertEqual(parse_home_loan_detail(d)["insuranceMonthly"], Decimal("40.00"))
+        self.assert_unverified_difference(d, "40.00")
 
-    def test_a_small_excess_over_the_annuity_is_kept_as_insurance(self):
+    def test_a_cent_of_rounding_either_way_keeps_the_level_schedule(self):
+        for payment, expected in ((937.72, None), (937.73, Decimal(0)), (937.75, Decimal(0)), (937.76, None)):
+            with self.subTest(payment=payment):
+                data = detail()
+                data["loan"]["financialInformation"]["nextDuedateAmount"]["value"] = payment
+                self.assertEqual(parse_home_loan_detail(data)["insuranceMonthly"], expected)
+
+    def test_even_a_small_excess_may_be_a_step(self):
         d = detail()
         d["loan"]["financialInformation"]["nextDuedateAmount"]["value"] = 942.74
 
-        self.assertEqual(parse_home_loan_detail(d)["insuranceMonthly"], Decimal("5.00"))
+        self.assert_unverified_difference(d, "5.00")
 
     def test_an_installment_below_the_annuity_gives_no_insurance(self):
         d = detail()
@@ -158,6 +232,14 @@ class HomeLoanDetailTest(unittest.TestCase):
                     parse_home_loan_detail(d)
                 self.assertEqual(caught.exception.code, accounts_parser.INVALID_LOAN_DETAIL)
 
+    def test_only_the_next_payment_can_be_zero(self):
+        for field, amount in (("amountBorrowed", 0), ("nextDuedateAmount", -1), ("nextDuedateAmount", None)):
+            with self.subTest(field=field, amount=amount):
+                d = detail()
+                d["loan"]["financialInformation"][field]["value"] = amount
+                with self.assertRaises(ParseError):
+                    parse_home_loan_detail(d)
+
     def test_an_amount_in_another_currency_is_refused(self):
         for field in ("amountBorrowed", "nextDuedateAmount"):
             with self.subTest(field=field):
@@ -194,17 +276,14 @@ class HomeLoanDetailTest(unittest.TestCase):
             parse_home_loan_detail(d)
         self.assertEqual(caught.exception.code, accounts_parser.INVALID_LOAN_DETAIL)
 
-    def test_a_tiny_rate_keeps_the_zero_rate_insurance(self):
+    def test_a_tiny_rate_keeps_the_zero_rate_difference(self):
         # 200 000 / 240 rounds to 833.33, leaving 104.41 of the 937.74 payment.
         for rate in (0, 1e-24, 1e-30, 1e-56, 1e-100, 5e-324):
             with self.subTest(rate=rate):
                 tiny = detail()
                 tiny["loan"]["financialInformation"]["nextDuedateRate"] = rate
 
-                self.assertEqual(
-                    parse_home_loan_detail(tiny)["insuranceMonthly"],
-                    Decimal("104.41"),
-                )
+                self.assert_unverified_difference(tiny, "104.41")
 
     def test_tiny_rates_round_the_annuity_at_half_cent_boundaries(self):
         for borrowed, duration, expected in (
@@ -224,7 +303,7 @@ class HomeLoanDetailTest(unittest.TestCase):
                     money["nextDuedateRate"] = rate
                     money["nextDuedateAmount"]["value"] = 280
 
-                    self.assertEqual(parse_home_loan_detail(d)["insuranceMonthly"], Decimal(expected))
+                    self.assert_unverified_difference(d, expected)
 
     def test_annuity_rounding_at_an_exact_half_cent(self):
         # At 12 % over two months, 100.50 gives an exact annuity of 10201/200 = 51.005.
@@ -241,7 +320,7 @@ class HomeLoanDetailTest(unittest.TestCase):
                 money["nextDuedateRate"] = 12
                 money["nextDuedateAmount"]["value"] = 80
 
-                self.assertEqual(parse_home_loan_detail(d)["insuranceMonthly"], Decimal(expected))
+                self.assert_unverified_difference(d, expected)
 
     def test_a_first_due_date_before_the_subscription_is_refused(self):
         d = detail()
@@ -283,6 +362,37 @@ class HomeLoanFetchTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((len(home), personal, self.ce.loan_requests()), (1, [], []))
         loan = {a["externalId"]: a for a in result["accounts"]}[LOAN_ID]["loan"]
         self.assertEqual((loan["firstDueDate"], loan["linkedIban"]), ("2022-07-05", None))
+        self.assertEqual(loan["bank"], {
+            "nextDueDate": "2026-11-05",
+            "remainingInstallments": 188,
+            "periodicity": "MENSUELLE",
+            "outstandingCapital": "150000.0",
+            "loanType": "PRET A TAUX FIXE",
+            "firstPayoutDate": "2022-05-10",
+        })
+
+    async def test_deferred_and_stepped_payments_keep_the_account_without_a_schedule(self):
+        for payment in (0, 900, 1050):
+            with self.subTest(payment=payment):
+                data = detail()
+                money = data["loan"]["financialInformation"]
+                money["nextDuedateAmount"]["value"] = payment
+                if payment == 0:
+                    money["nextDuedateRate"] = 0
+
+                def respond(request):
+                    if request.url.host == HOME_HOST:
+                        return httpx.Response(200, json=data)
+                    return self.ce.handle(request)
+
+                result = await fetcher.fetch_import(
+                    main.SITE, SECRET_TOKEN, transport=httpx.MockTransport(respond), today=TODAY,
+                    loan_token=loan_token_provider([]), home_loan_token=self.home_token([]),
+                )
+                loan = next(a["loan"] for a in result["accounts"] if a["externalId"] == LOAN_ID)
+                self.assertEqual(Decimal(loan["monthlyPayment"]), payment)
+                self.assertTrue(loan["scheduleUnavailable"])
+                self.assertIsNone(loan["insuranceMonthly"])
 
     async def test_a_refused_home_loan_token_leaves_only_the_loan_unavailable(self):
         result = await self.fetch(

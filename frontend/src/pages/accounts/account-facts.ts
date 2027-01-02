@@ -199,9 +199,12 @@ export function loanFacts(
       label: t('debt.facts.end'),
       // "août 2043": the day of the last payment says nothing a month does not.
       value: getCachedDateTimeFormat(locale, 'month-year-long', { month: 'long', year: 'numeric' }).format(toDate(summary.endDate)),
-      detail: t('debt.facts.paymentsLeft', { count: summary.remainingInstallments }),
+      detail: summary.totalInstallments ? t('debt.facts.paymentsLeft', { count: summary.remainingInstallments }) : undefined,
     })
   }
+  const coOwned = sharePercent != null && sharePercent < 100
+  const footnote = coOwned ? t('debt.facts.coOwnedNote', { percent: formatShare(sharePercent, locale) }) : undefined
+  if (!summary.totalInstallments) return { facts, footnote }
   const remainingCost = Math.max(
     0,
     summary.totalInterestCost + summary.totalInsuranceCost - summary.interestRepaid - summary.insuranceRepaid,
@@ -220,11 +223,7 @@ export function loanFacts(
       ? t('debt.facts.ofBorrowed', { pct: formatPercent((summary.capitalRepaid / summary.totalCapitalCost) * 100, { fractionDigits: 0 }, locale) })
       : undefined,
   })
-  const coOwned = sharePercent != null && sharePercent < 100
-  return {
-    facts,
-    footnote: coOwned ? t('debt.facts.coOwnedNote', { percent: formatShare(sharePercent, locale) }) : undefined,
-  }
+  return { facts, footnote }
 }
 
 /**

@@ -1,0 +1,1 @@
+- **Deferred and stepped loans (#1788, #1789).** A loan's form accepts its deferral, its steps and an insurance paid separately. They drive its schedule and costs, and bank syncs keep them. For Banque Populaire and Caisse d'Epargne mortgages, the loan page also shows what the bank reports (next payment, payments left, outstanding capital), and the balance stays the bank's.

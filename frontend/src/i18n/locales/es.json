@@ -1047,6 +1047,48 @@
       "ofBorrowed": "{{pct}} del préstamo",
       "coOwnedNote": "Usted posee el {{percent}} de este préstamo. Los importes solo cuentan su parte."
     },
+    "scheduleEstimate": "Estimación de Picsou a partir de las condiciones del préstamo. Su banco no ha facilitado este calendario.",
+    "insuranceMode": {
+      "label": "Pago del seguro",
+      "unset": "Sin especificar",
+      "included": "Incluido en la cuota mensual",
+      "external": "Pagado aparte",
+      "syncHint": "Una vez elegido, las sincronizaciones conservan el importe del seguro introducido.",
+      "required": "Indique cómo se paga el seguro: sin esta elección, la próxima sincronización borraría el importe introducido."
+    },
+    "plan": {
+      "title": "Carencia y tramos",
+      "hint": "Para un préstamo cuya cuota cambia: una línea por tramo, como en su oferta de préstamo. Déjelo vacío si la cuota es constante. Las sincronizaciones conservan este plan y las condiciones introducidas con él.",
+      "step": "Tramo {{number}}",
+      "kind": "Tipo",
+      "kinds": {
+        "DEFERRED": "Carencia: no se paga nada, los intereses se suman al capital",
+        "INTEREST_ONLY": "Solo intereses",
+        "PAYMENT": "Cuota fija"
+      },
+      "installments": "Número de cuotas",
+      "payment": "Cuota mensual del tramo",
+      "removeStep": "Eliminar el tramo {{number}}",
+      "addStep": "Añadir un tramo",
+      "total_one": "{{count}} cuota en el plan",
+      "total_other": "{{count}} cuotas en el plan",
+      "startHint": "La primera cuota vence un mes después de esta fecha.",
+      "installmentsInvalid": "Introduzca un número entero de 1 a 1.200.",
+      "paymentInvalid": "Introduzca un importe superior a cero que cubra el seguro incluido.",
+      "borrowedMissing": "Introduzca el importe prestado para guardar el plan.",
+      "startMissing": "Introduzca la fecha de inicio para usar el plan.",
+      "lengthMismatch": "Los tramos y las fechas no abarcan el mismo número de meses."
+    },
+    "bank": {
+      "title": "Comunicado por su banco",
+      "observedOn": "A {{date}}, para todo el préstamo",
+      "nextPayment": "Próxima cuota",
+      "nextDueDate": "Próximo vencimiento",
+      "remainingInstallments": "Cuotas restantes",
+      "periodicity": "Periodicidad",
+      "loanType": "Tipo de préstamo",
+      "firstPayoutDate": "Primer desembolso"
+    },
     "paidFrom": "Cuenta de cargo"
   },
   "portfolio": {

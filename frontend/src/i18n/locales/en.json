@@ -1057,6 +1057,48 @@
       "ofBorrowed": "{{pct}} of the loan",
       "coOwnedNote": "You hold {{percent}} of this loan. The amounts count only your share."
     },
+    "scheduleEstimate": "Estimated by Picsou from the loan's terms. Your bank did not provide this schedule.",
+    "insuranceMode": {
+      "label": "Insurance payment",
+      "unset": "Not specified",
+      "included": "Included in the monthly payment",
+      "external": "Paid separately",
+      "syncHint": "Once you choose, bank syncs keep the insurance amount you typed.",
+      "required": "Say how the insurance is paid: without it, the next bank sync would erase the amount you typed."
+    },
+    "plan": {
+      "title": "Deferral and steps",
+      "hint": "For a loan whose payment changes: one line per step, as in your loan offer. Leave empty for a level payment. Bank syncs keep this plan and the terms entered with it.",
+      "step": "Step {{number}}",
+      "kind": "Type",
+      "kinds": {
+        "DEFERRED": "Deferred: nothing paid, interest added to the capital",
+        "INTEREST_ONLY": "Interest only",
+        "PAYMENT": "Fixed payment"
+      },
+      "installments": "Number of payments",
+      "payment": "Monthly payment for this step",
+      "removeStep": "Remove step {{number}}",
+      "addStep": "Add a step",
+      "total_one": "{{count}} payment in the plan",
+      "total_other": "{{count}} payments in the plan",
+      "startHint": "The first payment falls one month after this date.",
+      "installmentsInvalid": "Enter a whole number from 1 to 1,200.",
+      "paymentInvalid": "Enter an amount above zero that covers the included insurance.",
+      "borrowedMissing": "Enter the borrowed amount to save the plan.",
+      "startMissing": "Enter the start date to use the plan.",
+      "lengthMismatch": "The steps and the dates do not cover the same number of months."
+    },
+    "bank": {
+      "title": "Reported by your bank",
+      "observedOn": "As of {{date}}, for the whole loan",
+      "nextPayment": "Next payment",
+      "nextDueDate": "Next due date",
+      "remainingInstallments": "Payments left",
+      "periodicity": "Frequency",
+      "loanType": "Loan type",
+      "firstPayoutDate": "First payout"
+    },
     "paidFrom": "Paid from"
   },
   "portfolio": {

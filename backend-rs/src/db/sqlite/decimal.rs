@@ -342,6 +342,8 @@ pub fn pg_numeric_column_scale(sql: &str, col_name: &str) -> Option<u32> {
         | "file_fees"
         | "insurance_monthly"
         | "monthly_payment"
+        | "bank_next_payment"
+        | "bank_outstanding_capital"
         | "amount_eur"
         | "planned_monthly_amount"
         | "price_eur"

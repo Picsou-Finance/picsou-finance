@@ -258,10 +258,33 @@ impl Write<'_> {
                 Some(iban) => Some(self.debited_account(conn, &iban).await?),
                 None => None,
             };
-            let start = schedule_anchor(loan.first_due_date, loan.last_due_date);
+            // Without a reliable first repayment date, keep the bank balance.
+            // A null anchor also retires a previously inferred fixed schedule.
+            let start = (!loan.schedule_unavailable)
+                .then(|| schedule_anchor(loan.first_due_date, loan.last_due_date));
             let lender = self.bank.provider();
             match liabilities::debt_of_account(&mut *conn, account.id).await? {
+                // A repayment plan is the member's, and holds only with the terms typed with it.
+                Some(debt) if !debt.steps.is_empty() => {
+                    if let Some(linked) = linked {
+                        crate::db::query("UPDATE debt SET linked_account_id = $2 WHERE id = $1")
+                            .bind(debt.id)
+                            .bind(linked)
+                            .execute(&mut *conn)
+                            .await?;
+                    }
+                }
                 Some(debt) => {
+                    // A member who said where the insurance is paid also gave its amount.
+                    // Otherwise, a previous fixed schedule may contain inferred insurance: once
+                    // unanchored, only a member can have filled in the missing premium.
+                    let insurance = if debt.insurance_mode.is_some()
+                        || (loan.schedule_unavailable && debt.start_date.is_none())
+                    {
+                        debt.insurance_monthly
+                    } else {
+                        loan.insurance_monthly
+                    };
                     crate::db::query(
                         "UPDATE debt SET linked_account_id = $2, borrowed_amount = $3, interest_rate = $4, \
                          monthly_payment = $5, insurance_monthly = $6, lender_name = $7, start_date = $8, \
@@ -272,7 +295,7 @@ impl Write<'_> {
                     .bind(loan.borrowed_amount)
                     .bind(loan.interest_rate)
                     .bind(loan.monthly_payment)
-                    .bind(loan.insurance_monthly)
+                    .bind(insurance)
                     .bind(lender)
                     .bind(start)
                     .bind(loan.last_due_date)
@@ -299,6 +322,30 @@ impl Write<'_> {
                     .execute(&mut *conn)
                     .await?;
                 }
+            }
+            // Remembered even under a plan: once it is removed, the dates left do not make a schedule.
+            crate::db::query("UPDATE debt SET schedule_unavailable = $2 WHERE account_id = $1")
+                .bind(account.id)
+                .bind(loan.schedule_unavailable)
+                .execute(&mut *conn)
+                .await?;
+            if let Some(bank) = &loan.bank {
+                crate::db::query(
+                    "UPDATE debt SET bank_observed_on = $2, bank_next_due_date = $3, bank_next_payment = $4, \
+                     bank_remaining_installments = $5, bank_periodicity = $6, bank_outstanding_capital = $7, \
+                     bank_loan_type = $8, bank_first_payout_date = $9 WHERE account_id = $1",
+                )
+                .bind(account.id)
+                .bind(self.state.clock.today())
+                .bind(bank.next_due_date)
+                .bind(loan.monthly_payment)
+                .bind(bank.remaining_installments)
+                .bind(&bank.periodicity)
+                .bind(bank.outstanding_capital)
+                .bind(&bank.loan_type)
+                .bind(bank.first_payout_date)
+                .execute(&mut *conn)
+                .await?;
             }
             // New terms move the days carried back before the loan's synced history (#1490).
             purchase_history::refresh(

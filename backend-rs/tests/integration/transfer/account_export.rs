@@ -128,6 +128,61 @@ async fn export(client: &Client, body: Value) -> picsou::testing::Response {
 }
 
 #[tokio::test]
+async fn a_loan_without_a_schedule_exports_the_observed_balance_and_no_projected_costs() {
+    let app = TestApp::with_admin().await;
+    let client = app.login_admin().await;
+    let member = admin_member(&app).await;
+    let loan = account(&app, member, AccountType::Loan, false).await;
+    let id = loan.id;
+    app.state.db.execute_batch(&format!(
+        "UPDATE account SET current_balance = 800 WHERE id = {id}; \
+         INSERT INTO debt (account_id, member_id, borrowed_amount, monthly_payment) VALUES ({id}, {member}, 1000, 100)"
+    )).await.unwrap();
+    let r = export(&client, json!({"accountIds": [id]})).await;
+    assert_eq!(r.status, 200);
+    let book = cells(&r.body);
+    for (_, rows) in &book[1..] {
+        assert!(
+            rows.iter().flatten().any(|c| c == "Float(800.0)"),
+            "{rows:?}"
+        );
+    }
+    let detail = &book[2].1;
+    assert!(
+        !detail
+            .iter()
+            .flatten()
+            .any(|c| c.contains("Total interest"))
+    );
+}
+
+#[tokio::test]
+async fn a_synced_loan_with_a_plan_exports_the_bank_balance_and_the_payment_of_the_plan() {
+    let app = TestApp::with_admin().await;
+    let client = app.login_admin().await;
+    let member = admin_member(&app).await;
+    let id = account(&app, member, AccountType::Loan, false).await.id;
+    app.state.db.execute_batch(&format!(
+        "UPDATE account SET current_balance = 777 WHERE id = {id}; \
+         INSERT INTO debt (account_id, member_id, borrowed_amount, monthly_payment, start_date, end_date) \
+             VALUES ({id}, {member}, 1000, 1, '2035-01-10', '2035-05-10'); \
+         INSERT INTO debt_step (debt_id, position, kind, installments, monthly_payment) \
+             SELECT id, 1, 'PAYMENT', 4, 250 FROM debt WHERE account_id = {id}"
+    )).await.unwrap();
+    let r = export(&client, json!({"accountIds": [id]})).await;
+    assert_eq!(r.status, 200);
+    let book = cells(&r.body);
+    for (sheet, rows) in &book[1..] {
+        for expected in ["Float(777.0)", "Float(250.0)"] {
+            assert!(
+                rows.iter().flatten().any(|c| c == expected),
+                "{sheet} {expected}: {rows:?}"
+            );
+        }
+    }
+}
+
+#[tokio::test]
 async fn the_workbook_matches_the_one_java_writes_for_the_same_rows() {
     let app = TestApp::with_admin().await;
     let client = app.login_admin().await;

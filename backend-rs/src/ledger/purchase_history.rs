@@ -335,6 +335,7 @@ mod tests {
             end_date: end.map(d),
             insurance_monthly: None,
             file_fees: None,
+            ..Debt::default()
         }
     }
 

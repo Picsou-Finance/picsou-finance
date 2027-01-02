@@ -80,7 +80,7 @@ const NOW = new Date(2026, 6, 15)
 // `null` for a loan without recorded terms: an explicit `undefined` would take the default.
 function renderSection(loan: Partial<LoanSummary> = {}, debtInfo: DebtInfo | null = debt) {
   vi.mocked(useLoanSummary).mockReturnValue({
-    data: { summary: { ...summary, ...loan }, schedule },
+    data: { summary: { ...summary, ...loan }, schedule: loan.totalInstallments === 0 ? [] : schedule },
     isLoading: false,
     isError: false,
   } as never)
@@ -165,6 +165,31 @@ describe('LoanDetailSection', () => {
 
     renderSection({}, { ...debt, linkedAccountId: 99, linkedAccountName: 'Supprimé' })
     expect(screen.queryByRole('link')).not.toBeInTheDocument()
+  })
+
+  it('keeps the property and principal without claiming zero interest or payments', () => {
+    renderSection({ totalInstallments: 0, totalInterestCost: 0, totalInsuranceCost: 0, totalRepaid: 0 })
+    expect(screen.getByText('debt.borrowedAmount')).toBeInTheDocument()
+    expect(screen.getByText('debt.financedProperty')).toBeInTheDocument()
+    expect(screen.queryByText('debt.interest')).not.toBeInTheDocument()
+    expect(screen.queryByText('debt.paidSoFar')).not.toBeInTheDocument()
+  })
+
+  it("shows the bank's own figures apart, zero included, and calls the schedule an estimate", () => {
+    renderSection({}, { ...debt, bank: { observedOn: '2026-07-01', nextPayment: 0, remainingInstallments: 0, loanType: 'AUTRE PRET' } })
+    expect(screen.getByText('debt.scheduleEstimate')).toBeInTheDocument()
+    expect(value('debt.bank.nextPayment')).toHaveTextContent('amount 0')
+    expect(value('debt.bank.remainingInstallments')).toHaveTextContent('0')
+    expect(value('debt.bank.loanType')).toHaveTextContent('AUTRE PRET')
+    // Not given by the bank: unknown, never zero.
+    expect(screen.queryByText('debt.remainingBalance')).not.toBeInTheDocument()
+    expect(screen.queryByText('debt.bank.periodicity')).not.toBeInTheDocument()
+  })
+
+  it('has no bank card for a loan the bank says nothing about', () => {
+    renderSection()
+    expect(screen.queryByText('debt.bank.title')).not.toBeInTheDocument()
+    expect(screen.queryByText('debt.scheduleEstimate')).not.toBeInTheDocument()
   })
 
   it('leaves out the terms the loan does not record', () => {

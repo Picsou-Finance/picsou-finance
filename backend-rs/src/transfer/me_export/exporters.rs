@@ -1,4 +1,4 @@
-//! The sixteen EntityExporters, in the order Spring injects them (class name order): each a
+//! The EntityExporters, in the order Spring injects them (class name order): each a
 //! JSON section of data.json and one CSV entry, read with the scope of the Java repository call.
 
 use rust_decimal::Decimal;
@@ -150,13 +150,40 @@ const DEBTS: Table = Table {
         ("end_date", Date),
         ("insurance_monthly", Dec),
         ("file_fees", Dec),
+        ("insurance_mode", Text),
+        ("schedule_unavailable", Bool),
+        ("bank_observed_on", Date),
+        ("bank_next_due_date", Date),
+        ("bank_next_payment", Dec),
+        ("bank_remaining_installments", Int),
+        ("bank_periodicity", Text),
+        ("bank_outstanding_capital", Dec),
+        ("bank_loan_type", Text),
+        ("bank_first_payout_date", Date),
         ("created_at", Instant),
         ("updated_at", Instant),
     ],
     scope: Scope::Member,
     sql: "SELECT id, account_id, linked_account_id, borrowed_amount::text, interest_rate::text, monthly_payment::text, \
-          lender_name, start_date, end_date, insurance_monthly::text, file_fees::text, created_at, updated_at \
+          lender_name, start_date, end_date, insurance_monthly::text, file_fees::text, \
+          insurance_mode, schedule_unavailable, bank_observed_on, bank_next_due_date, bank_next_payment::text, bank_remaining_installments, \
+          bank_periodicity, bank_outstanding_capital::text, bank_loan_type, bank_first_payout_date, created_at, updated_at \
           FROM debt WHERE member_id = $1 ORDER BY id",
+};
+
+const DEBT_STEPS: Table = Table {
+    name: "debt_steps",
+    columns: &[
+        ("id", Int),
+        ("debt_id", Int),
+        ("position", Int),
+        ("kind", Text),
+        ("installments", Int),
+        ("monthly_payment", Dec),
+    ],
+    scope: Scope::Member,
+    sql: "SELECT s.id, s.debt_id, s.position, s.kind, s.installments, s.monthly_payment::text \
+          FROM debt_step s JOIN debt d ON d.id = s.debt_id WHERE d.member_id = $1 ORDER BY s.debt_id, s.position",
 };
 
 const HOLDINGS: Table = Table {
@@ -349,11 +376,12 @@ const WALLET_ADDRESSES: Table = Table {
           FROM wallet_address WHERE member_id = $1 ORDER BY id",
 };
 
-pub const EXPORTERS: [Exporter; 16] = [
+pub const EXPORTERS: [Exporter; 17] = [
     Exporter::Table(&ACCOUNT_OWNERSHIP),
     Exporter::Table(&ACCOUNTS),
     Exporter::Table(&BALANCE_SNAPSHOTS),
     Exporter::Table(&BANK_CONNECTIONS),
+    Exporter::Table(&DEBT_STEPS),
     Exporter::Table(&DEBTS),
     Exporter::Goals,
     Exporter::Table(&HOLDINGS),

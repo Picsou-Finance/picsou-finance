@@ -51,7 +51,7 @@ import unicodedata
 from datetime import date
 from decimal import ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_UP, Decimal, localcontext
 from fractions import Fraction
-from typing import Any, Iterable, Optional, Union
+from typing import Any, Callable, Iterable, Optional, Union
 
 INVALID_SYNTHESIS = "INVALID_SYNTHESIS"
 INVALID_TRANSACTIONS = "INVALID_TRANSACTIONS"
@@ -743,14 +743,8 @@ def _annuity(borrowed: Decimal, rate: Decimal, months: int) -> Decimal:
     return (Decimal(cents) * _CENT).quantize(_CENT)
 
 
-def _insurance(borrowed: Decimal, rate: Decimal, months: int, installment: Decimal) -> Optional[Decimal]:
-    """Monthly borrower insurance, derived rather than read, or None below the annuity.
-
-    The bank's installment exceeds the annuity at the nominal rate because of the
-    borrower insurance (types D and I seen live on a personal loan). Picsou's
-    amortisation schedule takes the insurance back out of the installment, so it is
-    sent apart. A home loan's insurance is often taken elsewhere: the installment then
-    matches the annuity to the cent and 0.00 is sent. Below the annuity: no figure.
+def _payment_difference(borrowed: Decimal, rate: Decimal, months: int, installment: Decimal) -> Decimal:
+    """Signed difference between the payment and the level annuity, in euros.
     The annuity uses directed Decimal bounds and exact rational rounding when
     those bounds disagree at the cent. An amount of 10^26 or more still
     cannot be rounded to the cent in the default 28-digit context: it refuses
@@ -758,11 +752,16 @@ def _insurance(borrowed: Decimal, rate: Decimal, months: int, installment: Decim
     """
     try:
         annuity = _annuity(borrowed, rate, months)
-        insurance = (installment - annuity).quantize(_CENT, rounding=ROUND_HALF_UP)
+        return (installment - annuity).quantize(_CENT, rounding=ROUND_HALF_UP)
     except ArithmeticError:
         # Every decimal signal (InvalidOperation, DivisionByZero, ...) is an ArithmeticError.
         raise ParseError(INVALID_LOAN_DETAIL, "loan: figures outside the decimal precision") from None
-    return insurance if insurance >= 0 else None
+
+
+def _insurance(borrowed: Decimal, rate: Decimal, months: int, installment: Decimal) -> Optional[Decimal]:
+    """Personal loans include borrower insurance in the monthly payment."""
+    difference = _payment_difference(borrowed, rate, months, installment)
+    return difference if difference >= 0 else None
 
 
 def parse_loan_detail(payload: Any) -> dict:
@@ -816,18 +815,64 @@ def _add_months(day: date, months: int) -> date:
     return date(year, month + 1, min(day.day, calendar.monthrange(year, month + 1)[1]))
 
 
-def _eur_amount(value: Any, where: str) -> Decimal:
-    """A positive `{value, currencyCode}` in euros: the loan account and its Debt are in EUR."""
-    amount = _positive_amount(value, where)
+def _eur_amount(value: Any, where: str, *, allow_zero: bool = False) -> Decimal:
+    """Zero is a figure where it is allowed (a deferred payment); null, absent and negative never are."""
+    obj = _object(value, INVALID_LOAN_DETAIL, where)
+    amount = _decimal(obj.get("value"), INVALID_LOAN_DETAIL, f"{where}.value")
+    if amount < 0 or (amount == 0 and not allow_zero):
+        raise ParseError(INVALID_LOAN_DETAIL, f"{where}.value: invalid amount")
     if value.get("currencyCode") != "EUR":
         raise ParseError(INVALID_LOAN_DETAIL, f"{where}.currencyCode: expected EUR")
     return amount
 
 
-def parse_home_loan_detail(payload: Any) -> dict:
-    """`loan/v1/loans` -> the `loan` block of a LOAN account, same shape as a personal loan.
+def _optional(read: Callable[[], Any]) -> Any:
+    """A figure only shown to the member: absent or malformed, it is unknown, never zero."""
+    try:
+        return read()
+    except ParseError:
+        return None
 
-    Any missing or malformed field raises `ParseError`.
+
+def _label(value: Any) -> Optional[str]:
+    """The bank's own words, from a `{code, label}` or a bare string. The codes' meaning is not known."""
+    if isinstance(value, dict):
+        value = value.get("label") or value.get("code")
+    return value.strip() or None if isinstance(value, str) else None
+
+
+# Words that say the payments are not monthly. The live vocabulary of `periodicityType` is not
+# known, so a code or any other word proves nothing either way and changes nothing.
+_NOT_MONTHLY = ("BIMESTR", "TRIMESTR", "SEMESTR", "ANNUEL", "QUARTERLY", "HALF-YEARLY", "YEARLY")
+
+
+def _bank_terms(contract: dict, money: dict) -> dict:
+    """What the bank reports beside the terms. None of it describes steps, a deferral or insurance."""
+    where = "loan.financialInformation"
+    remaining = money.get("remainingDuedateNumber")
+    usable = isinstance(remaining, int) and not isinstance(remaining, bool) and 0 <= remaining <= MAX_LOAN_MONTHS
+    return {
+        "nextDueDate": _optional(
+            lambda: _iso_date(money.get("nextDuedateDate"), INVALID_LOAN_DETAIL, f"{where}.nextDuedateDate")
+        ),
+        "remainingInstallments": remaining if usable else None,
+        "periodicity": _label(money.get("periodicityType")),
+        "outstandingCapital": _optional(
+            lambda: _eur_amount(money.get("outstandingCapital"), f"{where}.outstandingCapital", allow_zero=True)
+        ),
+        "loanType": _label(contract.get("loanType")),
+        "firstPayoutDate": _optional(
+            lambda: _iso_date(
+                contract.get("firstPayoutDate"), INVALID_LOAN_DETAIL, "loan.contractCharacteristic.firstPayoutDate"
+            )
+        ),
+    }
+
+
+def parse_home_loan_detail(payload: Any) -> dict:
+    """`loan/v1/loans` -> the `loan` block of a LOAN account, same shape as a personal loan plus `bank`.
+
+    Any missing or malformed term raises `ParseError`; in `bank`, it is None.
     """
     root = _object(payload, INVALID_LOAN_DETAIL, "loan")
     loan = _object(root.get("loan"), INVALID_LOAN_DETAIL, "loan.loan")
@@ -842,7 +887,7 @@ def parse_home_loan_detail(payload: Any) -> dict:
     rate = percent / 100
     if not 0 <= rate <= 1:
         raise ParseError(INVALID_LOAN_DETAIL, "loan.financialInformation.nextDuedateRate: expected a rate between 0 and 100 %")
-    installment = _eur_amount(money.get("nextDuedateAmount"), "loan.financialInformation.nextDuedateAmount")
+    installment = _eur_amount(money.get("nextDuedateAmount"), "loan.financialInformation.nextDuedateAmount", allow_zero=True)
     last_due = _iso_date(money.get("lastDuedate"), INVALID_LOAN_DETAIL, "loan.financialInformation.lastDuedate")
     signature = _iso_date(
         contract.get("subscriptionDate"), INVALID_LOAN_DETAIL, "loan.contractCharacteristic.subscriptionDate"
@@ -859,16 +904,23 @@ def parse_home_loan_detail(payload: Any) -> dict:
             INVALID_LOAN_DETAIL, "loan.financialInformation: first due date before the subscription date"
         )
 
+    # A single mortgage payment may be one step of a multi-phase loan. Its
+    # difference from the level annuity is not evidence of borrower insurance.
+    difference = _payment_difference(borrowed, rate, duration, installment)
+    bank = _bank_terms(contract, money)
+    monthly = not (bank["periodicity"] or "").upper().startswith(_NOT_MONTHLY)
+    level = monthly and installment > 0 and abs(difference) <= _CENT
     return {
         "borrowedAmount": borrowed,
         "interestRate": rate,
         "monthlyPayment": installment,
-        "insuranceMonthly": _insurance(borrowed, rate, duration, installment),
+        "insuranceMonthly": Decimal("0.00") if level else None,
         "signatureDate": signature,
         "firstDueDate": first_due,
         "lastDueDate": last_due,
         "durationMonths": duration,
         "linkedIban": None,
+        "bank": bank,
     }
 
 

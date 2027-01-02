@@ -148,6 +148,13 @@ describe('loanFacts', () => {
     | { label: string; value: string; detail?: string; sign?: number }
     | undefined
 
+  it('does not present an unknown schedule as paid off', () => {
+    const { facts, footnote } = loanFacts({ ...loan, totalInstallments: 0, monthlyPayment: 0, monthlyInterest: 0 }, 50, locale, t, money)
+    expect(facts.map((f) => f.id)).toEqual(['payment', 'end'])
+    expect(fact(facts, 'end')?.detail).toBeUndefined()
+    expect(footnote).toBeTruthy()
+  })
+
   it('gives the payment, the end, what the loan still costs and the capital repaid, none of them coloured', () => {
     const { facts, footnote } = loanFacts(loan, null, locale, t, money)
 
