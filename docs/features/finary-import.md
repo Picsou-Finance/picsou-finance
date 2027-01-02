@@ -226,6 +226,10 @@ POST /api/finary/api-sync/auto
                 status = OK, accountsSynced = N
 ```
 
+### Workbook limits
+
+A workbook is read one row at a time (`transfer/finary/xlsx.rs`), one workbook at a time for the whole server. It is refused past 32 MiB inflated, 2,000,000 rows, cells and shared strings, 128 attributes on one element or 2,000 accounts. Only the rows the file holds are visited: a row can claim the index 4,294,967,295.
+
 ## Technical choices
 
 | Choice | Why | Rejected alternative |

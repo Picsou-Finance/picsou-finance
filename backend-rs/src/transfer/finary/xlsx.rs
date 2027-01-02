@@ -14,6 +14,21 @@ use super::java_double::{self, JavaDouble};
 /// megabytes; the tree built from a part weighs many times its XML.
 const MAX_INFLATED_BYTES: u64 = 32 * 1024 * 1024;
 
+/// Elements, attributes and texts held at once while a part is read. Rows and shared strings leave
+/// the tree as soon as they are read, so this bounds one row (16,384 columns in Excel) and the
+/// small parts, whatever the number of rows.
+const MAX_LIVE_NODES: usize = 256 * 1024;
+
+/// Rows, cells and shared strings kept from one package: 200,000 transactions of eight columns.
+const MAX_ENTRIES: usize = 2_000_000;
+
+/// Text copied from the shared strings to the cells of one package. Every cell may name the same
+/// long string, so the size of the file does not bound it.
+const MAX_SHARED_COPIES: usize = 64 * 1024 * 1024;
+
+/// Attributes allowed on one element: looking for a duplicate compares each with the others.
+const MAX_ATTRIBUTES: usize = 128;
+
 /// Nesting allowed in a part. SpreadsheetML stays under a dozen levels; the tree is dropped and
 /// walked recursively, so an unbounded depth overflows the stack and aborts the process.
 const MAX_DEPTH: usize = 64;
@@ -37,13 +52,10 @@ pub struct Sheet {
 }
 
 impl Sheet {
-    /// Sheet.getLastRowNum, -1 when empty.
-    pub fn last_row(&self) -> i64 {
-        self.rows.keys().next_back().map_or(-1, |r| i64::from(*r))
-    }
-
-    pub fn row(&self, index: u32) -> Option<&BTreeMap<u32, Cell>> {
-        self.rows.get(&index)
+    /// The rows the sheet has below its first line, in order. Never count up to the last index: one
+    /// row can claim to be the four billionth.
+    pub fn rows_below_header(&self) -> impl Iterator<Item = &BTreeMap<u32, Cell>> {
+        self.rows.range(1..).map(|(_, row)| row)
     }
 
     /// The rows the sheet has, in order.
@@ -141,6 +153,9 @@ fn element(e: &BytesStart<'_>) -> Result<Node, Invalid> {
     let mut attrs = Vec::new();
     for attr in e.attributes() {
         let attr = attr?;
+        if attrs.len() == MAX_ATTRIBUTES {
+            return Err(Invalid);
+        }
         attrs.push((
             attr.key.local_name().as_ref().to_owned(),
             attr.normalized_value(XmlVersion::Implicit1_0)?.into_owned(),
@@ -164,59 +179,94 @@ fn entity(name: &str) -> Option<char> {
     }
 }
 
+/// The elements still open in a part, each with what was live before it started.
+struct Tree<'t> {
+    stack: Vec<(Node, usize)>,
+    live: usize,
+    take: &'t mut Take<'t>,
+}
+
+/// Sees each element as it closes, with its depth (the document element is 1) and its parent's name.
+/// None keeps it out of the tree.
+type Take<'t> = dyn FnMut(usize, &str, Node) -> Result<Option<Node>, Invalid> + 't;
+
+impl Tree<'_> {
+    fn spend(&mut self, nodes: usize) -> Result<(), Invalid> {
+        self.live += nodes;
+        (self.live <= MAX_LIVE_NODES).then_some(()).ok_or(Invalid)
+    }
+
+    fn open(&mut self, e: &BytesStart<'_>) -> Result<(), Invalid> {
+        if self.stack.len() > MAX_DEPTH {
+            return Err(Invalid);
+        }
+        let node = element(e)?;
+        let before = self.live;
+        self.spend(1 + node.attrs.len())?;
+        self.stack.push((node, before));
+        Ok(())
+    }
+
+    fn close(&mut self) -> Result<(), Invalid> {
+        let (node, before) = self.stack.pop().ok_or(Invalid)?;
+        let depth = self.stack.len();
+        let (parent, _) = self.stack.last_mut().ok_or(Invalid)?;
+        match (self.take)(depth, &parent.name, node)? {
+            Some(node) => parent.children.push(Child::Node(node)),
+            None => self.live = before,
+        }
+        Ok(())
+    }
+
+    fn text(&mut self, text: String) -> Result<(), Invalid> {
+        let (top, _) = self.stack.last_mut().ok_or(Invalid)?;
+        if let Some(Child::Text(t)) = top.children.last_mut() {
+            t.push_str(&text);
+            return Ok(());
+        }
+        top.children.push(Child::Text(text));
+        self.spend(1)
+    }
+}
+
 /// The document element of an XML part.
 fn parse_xml(bytes: &[u8]) -> Result<Node, Invalid> {
+    parse_taking(bytes, &mut |_, _, node| Ok(Some(node)))
+}
+
+/// `parse_xml`, without the elements `take` keeps for itself.
+fn parse_taking<'t>(bytes: &[u8], take: &'t mut Take<'t>) -> Result<Node, Invalid> {
     let mut reader = Reader::from_reader(bytes);
-    let mut stack: Vec<Node> = vec![Node::default()];
-    let mut buf = Vec::new();
-    let push_text = |stack: &mut Vec<Node>, text: String| {
-        if let Some(top) = stack.last_mut() {
-            match top.children.last_mut() {
-                Some(Child::Text(t)) => t.push_str(&text),
-                _ => top.children.push(Child::Text(text)),
-            }
-        }
+    let mut tree = Tree {
+        stack: vec![(Node::default(), 0)],
+        live: 0,
+        take,
     };
+    let mut buf = Vec::new();
     loop {
         match reader.read_event_into(&mut buf)? {
-            Event::Start(e) => {
-                if stack.len() > MAX_DEPTH {
-                    return Err(Invalid);
-                }
-                stack.push(element(&e)?);
-            }
+            Event::Start(e) => tree.open(&e)?,
             Event::Empty(e) => {
-                let node = element(&e)?;
-                stack
-                    .last_mut()
-                    .ok_or(Invalid)?
-                    .children
-                    .push(Child::Node(node));
+                tree.open(&e)?;
+                tree.close()?;
             }
-            Event::End(_) => {
-                let node = stack.pop().ok_or(Invalid)?;
-                stack
-                    .last_mut()
-                    .ok_or(Invalid)?
-                    .children
-                    .push(Child::Node(node));
-            }
-            Event::Text(t) => push_text(&mut stack, t.xml10_content().into_owned()),
-            Event::CData(t) => push_text(&mut stack, t.into_inner().into_owned()),
+            Event::End(_) => tree.close()?,
+            Event::Text(t) => tree.text(t.xml10_content().into_owned())?,
+            Event::CData(t) => tree.text(t.into_inner().into_owned())?,
             Event::GeneralRef(r) => {
                 let c = match r.resolve_char_ref()? {
                     Some(c) => c,
                     None => entity(&r.into_inner()).ok_or(Invalid)?,
                 };
-                push_text(&mut stack, c.to_string());
+                tree.text(c.to_string())?;
             }
             Event::Eof => break,
             _ => {}
         }
         buf.clear();
     }
-    let root = stack.pop().ok_or(Invalid)?;
-    if !stack.is_empty() {
+    let (root, _) = tree.stack.pop().ok_or(Invalid)?;
+    if !tree.stack.is_empty() {
         return Err(Invalid);
     }
     root.children
@@ -242,7 +292,7 @@ impl Package {
         })
     }
 
-    fn part(&mut self, path: &str) -> Result<Option<Node>, Invalid> {
+    fn inflate(&mut self, path: &str) -> Result<Option<Vec<u8>>, Invalid> {
         let mut entry = match self.archive.by_name(path) {
             Ok(entry) => entry,
             Err(zip::result::ZipError::FileNotFound) => return Ok(None),
@@ -255,7 +305,12 @@ impl Package {
             return Err(Invalid);
         }
         self.room -= inflated;
-        parse_xml(&bytes).map(Some)
+        Ok(Some(bytes))
+    }
+
+    fn part(&mut self, path: &str) -> Result<Option<Node>, Invalid> {
+        let bytes = self.inflate(path)?;
+        bytes.map(|bytes| parse_xml(&bytes)).transpose()
     }
 
     /// Relationship id to (type, resolved part path) of a part.
@@ -366,35 +421,86 @@ fn column_of(reference: &str) -> Option<u32> {
     Some(col - 1)
 }
 
-fn cell(c: &Node, shared: &[String]) -> Cell {
+/// The shared strings of a package, and what its sheets may still keep.
+struct Shared {
+    strings: Vec<String>,
+    entries: usize,
+    copies: usize,
+}
+
+impl Shared {
+    fn new() -> Self {
+        Self {
+            strings: Vec::new(),
+            entries: MAX_ENTRIES,
+            copies: MAX_SHARED_COPIES,
+        }
+    }
+
+    fn entry(&mut self) -> Result<(), Invalid> {
+        self.entries = self.entries.checked_sub(1).ok_or(Invalid)?;
+        Ok(())
+    }
+
+    fn copy(&mut self, index: usize) -> Result<Option<String>, Invalid> {
+        let Some(text) = self.strings.get(index) else {
+            return Ok(None);
+        };
+        self.copies = self.copies.checked_sub(text.len()).ok_or(Invalid)?;
+        Ok(Some(text.clone()))
+    }
+
+    /// Reads the `si` of a shared string table one at a time.
+    fn read_table(&mut self, bytes: &[u8]) -> Result<(), Invalid> {
+        parse_taking(bytes, &mut |depth, _, node| {
+            if depth != 2 {
+                return Ok(Some(node));
+            }
+            if node.name == "si" {
+                self.entry()?;
+                self.strings.push(rich_text(&node));
+            }
+            Ok(None)
+        })?;
+        Ok(())
+    }
+}
+
+fn cell(c: &Node, shared: &mut Shared) -> Result<Cell, Invalid> {
     let v = c.child("v").map(Node::text);
     let kind = c.attr("t").unwrap_or("n");
     if c.child("f").is_some() {
         // An empty text is a result, an empty number is none.
-        return Cell::Formula(v.filter(|v| kind == "str" || !v.trim().is_empty()));
+        let result = v.filter(|v| kind == "str" || !v.trim().is_empty());
+        return Ok(Cell::Formula(result));
     }
-    match kind {
+    Ok(match kind {
         "n" => match v {
             Some(v) => Cell::Number(java_double::parse(&v)),
             None => Cell::Other(None),
         },
-        "s" => Cell::Text(
-            v.and_then(|v| v.trim().parse::<usize>().ok())
-                .and_then(|i| shared.get(i).cloned()),
-        ),
+        "s" => Cell::Text(match v.and_then(|v| v.trim().parse::<usize>().ok()) {
+            Some(index) => shared.copy(index)?,
+            None => None,
+        }),
         "inlineStr" => Cell::Text(Some(c.child("is").map(rich_text).unwrap_or_default())),
         "str" => Cell::Text(Some(v.unwrap_or_default())),
         _ => Cell::Other(v),
-    }
+    })
 }
 
-fn sheet(node: &Node, shared: &[String]) -> Sheet {
+/// Reads the rows of a worksheet one at a time. Nothing else in it is used (columns, links, rules).
+fn sheet(bytes: &[u8], shared: &mut Shared) -> Result<Sheet, Invalid> {
     let mut rows = BTreeMap::new();
-    let Some(data) = node.child("sheetData") else {
-        return Sheet::default();
-    };
     let mut next_row: u32 = 0;
-    for row in data.nodes().filter(|n| n.name == "row") {
+    parse_taking(bytes, &mut |depth, parent, row| {
+        if depth == 1 || depth > 3 {
+            return Ok(Some(row));
+        }
+        if depth == 2 || parent != "sheetData" || row.name != "row" {
+            return Ok(None);
+        }
+        shared.entry()?;
         let index = row
             .attr("r")
             .and_then(|r| r.trim().parse::<u32>().ok())
@@ -406,11 +512,13 @@ fn sheet(node: &Node, shared: &[String]) -> Sheet {
         for c in row.nodes().filter(|n| n.name == "c") {
             let col = c.attr("r").and_then(column_of).unwrap_or(next_col);
             next_col = col.saturating_add(1);
-            cells.insert(col, cell(c, shared));
+            shared.entry()?;
+            cells.insert(col, cell(c, shared)?);
         }
         rows.insert(index, cells);
-    }
-    Sheet { rows }
+        Ok(None)
+    })?;
+    Ok(Sheet { rows })
 }
 
 const OFFICE_DOCUMENT: &str = "/officeDocument";
@@ -429,20 +537,15 @@ pub fn read(bytes: &[u8]) -> Result<Workbook, Invalid> {
         return Err(Invalid);
     }
     let rels = package.relationships(&workbook_path)?;
-    let shared = match rels
+    let mut shared = Shared::new();
+    let table = rels
         .values()
-        .find(|(kind, _)| kind.ends_with("/sharedStrings"))
+        .find(|(kind, _)| kind.ends_with("/sharedStrings"));
+    if let Some((_, path)) = table
+        && let Some(bytes) = package.inflate(path)?
     {
-        Some((_, path)) => match package.part(&path.clone())? {
-            Some(sst) => sst
-                .nodes()
-                .filter(|n| n.name == "si")
-                .map(rich_text)
-                .collect(),
-            None => Vec::new(),
-        },
-        None => Vec::new(),
-    };
+        shared.read_table(&bytes)?;
+    }
     let mut entries = Vec::new();
     if let Some(list) = workbook.child("sheets") {
         let mut found = Vec::new();
@@ -458,14 +561,8 @@ pub fn read(bytes: &[u8]) -> Result<Workbook, Invalid> {
     }
     let mut sheets = Vec::with_capacity(entries.len());
     for (name, path) in entries {
-        let parsed = match path {
-            Some(path) => match package.part(&path)? {
-                Some(node) => sheet(&node, &shared),
-                None => return Err(Invalid),
-            },
-            None => return Err(Invalid),
-        };
-        sheets.push((name, parsed));
+        let bytes = package.inflate(&path.ok_or(Invalid)?)?.ok_or(Invalid)?;
+        sheets.push((name, sheet(&bytes, &mut shared)?));
     }
     Ok(Workbook { sheets })
 }
@@ -521,7 +618,8 @@ mod tests {
             (r#"<c s="1"/>"#, Cell::Other(None)),
         ] {
             let node = parse_xml(xml.as_bytes()).expect("a cell");
-            assert_eq!(cell(&node, &[]), read, "{xml}");
+            let read_as = cell(&node, &mut Shared::new()).expect("a readable cell");
+            assert_eq!(read_as, read, "{xml}");
         }
     }
 
@@ -546,5 +644,70 @@ mod tests {
         let mut package = Package::open(&bytes).expect("a zip archive");
         assert!(package.part("_rels/.rels").is_ok());
         assert!(package.part("xl/workbook.xml").is_err());
+    }
+
+    #[test]
+    fn a_part_that_inflates_into_a_huge_tree_is_refused() {
+        // A 1 MiB part would otherwise weigh tens of megabytes, and 32 MiB over a gigabyte.
+        for inner in ["<a/>", "<a>x</a>", r#"<a b=""/>"#] {
+            let part = format!("<r>{}</r>", inner.repeat(MAX_LIVE_NODES));
+            assert!(parse_xml(part.as_bytes()).is_err(), "{inner}");
+        }
+        let attributes: String = (0..=MAX_ATTRIBUTES).map(|i| format!(" a{i}=''")).collect();
+        assert!(parse_xml(format!("<r{attributes}/>").as_bytes()).is_err());
+    }
+
+    #[test]
+    fn a_long_sheet_is_read_row_by_row() {
+        let columns = r#"<c r="A1" t="s"><v>0</v></c><c r="B1"><v>12.5</v></c>"#;
+        let rows = 100_000;
+        let body = format!("<row>{columns}</row>").repeat(rows);
+        // More nodes than MAX_LIVE_NODES, before the rows and in them.
+        let links = "<hyperlink/>".repeat(MAX_LIVE_NODES + 1);
+        let part = format!(
+            "<worksheet><cols><col/></cols><sheetData>{body}</sheetData><hyperlinks>{links}</hyperlinks></worksheet>"
+        );
+        let mut shared = Shared::new();
+        shared
+            .read_table(
+                b"<sst><si><t>PEA</t></si><si><r><t>Liv</t></r><r><t>ret</t></r></si></sst>",
+            )
+            .expect("a string table");
+        assert_eq!(shared.strings, ["PEA", "Livret"]);
+
+        let sheet = sheet(part.as_bytes(), &mut shared).expect("a long sheet");
+
+        assert_eq!(sheet.rows().count(), rows);
+        assert_eq!(sheet.rows_below_header().count(), rows - 1);
+        let last = sheet.rows().last().expect("a row");
+        assert_eq!(last[&0], Cell::Text(Some("PEA".into())));
+        assert_eq!(last[&1], Cell::Number(java_double::parse("12.5")));
+    }
+
+    #[test]
+    fn what_a_package_may_keep_is_bounded() {
+        let row = r#"<row><c t="s"><v>0</v></c></row>"#;
+        let part = |rows: usize| {
+            let rows = row.repeat(rows);
+            format!("<worksheet><sheetData>{rows}</sheetData></worksheet>").into_bytes()
+        };
+        let long = || Shared {
+            strings: vec!["x".repeat(MAX_SHARED_COPIES / 4)],
+            ..Shared::new()
+        };
+        assert!(sheet(&part(4), &mut long()).is_ok());
+        assert!(
+            sheet(&part(5), &mut long()).is_err(),
+            "every cell copies the one long string"
+        );
+        let mut nearly_full = Shared {
+            entries: 7,
+            ..Shared::new()
+        };
+        assert!(sheet(&part(3), &mut nearly_full).is_ok());
+        assert!(
+            sheet(&part(1), &mut nearly_full).is_err(),
+            "the sheets of a package share the budget"
+        );
     }
 }
