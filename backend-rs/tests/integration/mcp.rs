@@ -2330,18 +2330,18 @@ async fn budget_tools_full_lifecycle_and_cross_scope_card_filtering() {
         "credit-card payment must be included with accounts:read"
     );
 
-    mcp.call_tool_json(
+    let updated = mcp.call_tool_json(
         26,
         "update_recurring_series",
         json!({
             "seriesId": rec_id,
             "label": "Fiber Internet Pro",
             "expectedAmount": -44.99,
-            "cadence": "MONTHLY",
+            "cadence": "BIMONTHLY",
             "nextDueDate": "2026-01-20"
         }),
-    )
-    .await;
+    );
+    assert_eq!(updated.await["cadence"], "BIMONTHLY");
     assert_eq!(
         mcp.call_tool_json(27, "ignore_recurring_series", json!({ "seriesId": rec_id }))
             .await["status"],

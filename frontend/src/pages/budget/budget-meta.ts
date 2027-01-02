@@ -20,6 +20,7 @@ export const CADENCE_LABEL_KEY: Record<RecurringCadence, string> = {
   WEEKLY: 'budget.cadence.weekly',
   BIWEEKLY: 'budget.cadence.biweekly',
   MONTHLY: 'budget.cadence.monthly',
+  BIMONTHLY: 'budget.cadence.bimonthly',
   QUARTERLY: 'budget.cadence.quarterly',
   YEARLY: 'budget.cadence.yearly',
 }

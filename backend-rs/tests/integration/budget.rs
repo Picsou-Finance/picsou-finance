@@ -4993,6 +4993,36 @@ async fn older_payments_do_not_change_a_series_of_the_last_year() {
     assert_eq!(num(&energy["amountMin"]), "-50.00");
 }
 
+#[tokio::test]
+async fn a_bill_paid_every_two_months_is_due_two_months_later() {
+    let c = ctx().await;
+    let checking = c.account("Checking", AccountType::Checking).await;
+    let bills = [
+        ("2025-05-10", "-40"),
+        ("2025-07-10", "-40"),
+        ("2025-09-10", "-40"),
+        ("2025-11-10", "-40"),
+    ];
+    c.paid(&checking, "WATER COMPANY", &bills).await;
+    let water = c.one_detected().await;
+    assert_eq!(water["cadence"], "BIMONTHLY");
+    assert_eq!(water["status"], "CONFIRMED");
+    assert_eq!(water["nextDueDate"], "2026-01-10");
+}
+
+#[tokio::test]
+async fn a_series_typed_every_two_months_moves_on_two_months_at_a_time() {
+    let c = ctx().await;
+    let typed = json!({"label": "Water", "expectedAmount": d("-40"), "cadence": "BIMONTHLY", "nextDueDate": "2026-01-31"});
+    let r = c.client.post("/api/recurring").json(&typed).send().await;
+    assert_eq!(r.status, 201, "{}", r.text());
+    assert_eq!(r.json()["cadence"], "BIMONTHLY");
+    let dues = c.get("/api/recurring/calendar?horizonDays=150").await;
+    let dues = dues.as_array().unwrap().iter();
+    let dues: Vec<_> = dues.map(|due| due["dueDate"].clone()).collect();
+    assert_eq!(dues, ["2026-01-31", "2026-03-31", "2026-05-31"]);
+}
+
 impl Ctx {
     async fn retype(&self, payee: &str, tx_type: &str) {
         picsou::db::query(&format!(

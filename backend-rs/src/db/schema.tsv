@@ -848,6 +848,7 @@ enum	category_kind	INCOME
 enum	category_kind	TRANSFER
 enum	rate_basis	GROSS
 enum	rate_basis	NET
+enum	recurring_cadence	BIMONTHLY
 enum	recurring_cadence	BIWEEKLY
 enum	recurring_cadence	MONTHLY
 enum	recurring_cadence	QUARTERLY

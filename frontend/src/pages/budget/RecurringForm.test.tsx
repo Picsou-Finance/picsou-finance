@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { AMOUNT_MASK } from '@/lib/money'
 import { escapeRegExp } from '@/test/escape-regexp'
 import { useAppStore } from '@/stores/app-store'
@@ -63,6 +63,17 @@ describe('RecurringForm, adding', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'budget.kind.income' }))
     save('budget.recurring.add')
     expect(mocks.create.mutate.mock.calls[1][0]).toMatchObject({ expectedAmount: 29.9 })
+  })
+
+  it('offers a payment every two months', () => {
+    render(<RecurringForm open onOpenChange={vi.fn()} />)
+    fireEvent.change(field('budget.recurring.label'), { target: { value: 'Eau' } })
+    fireEvent.change(field('budget.recurring.amount'), { target: { value: '40' } })
+    fireEvent.click(screen.getByRole('combobox', { name: /^budget\.recurring\.cadence/ }))
+    const list = screen.getByRole('listbox', { name: 'budget.recurring.cadence' })
+    fireEvent.click(within(list).getByRole('option', { name: 'budget.cadence.bimonthly' }))
+    save('budget.recurring.add')
+    expect(mocks.create.mutate.mock.calls[0][0]).toMatchObject({ label: 'Eau', cadence: 'BIMONTHLY' })
   })
 
   it('names each missing field under it rather than greying out the button', () => {

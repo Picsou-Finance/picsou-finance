@@ -224,6 +224,8 @@ string_enum!(RecurringCadence {
     Weekly = "WEEKLY",
     Biweekly = "BIWEEKLY",
     Monthly = "MONTHLY",
+    // Every two months: `Biweekly` is every two weeks.
+    Bimonthly = "BIMONTHLY",
     Quarterly = "QUARTERLY",
     Yearly = "YEARLY",
 });

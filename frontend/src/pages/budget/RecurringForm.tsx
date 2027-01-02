@@ -16,7 +16,7 @@ import type { RecurringCadence, RecurringSeries } from '@/types/api'
 import { CADENCE_LABEL_KEY } from './budget-meta'
 import { categoryOptions } from './operations'
 
-const CADENCES: RecurringCadence[] = ['WEEKLY', 'BIWEEKLY', 'MONTHLY', 'QUARTERLY', 'YEARLY']
+const CADENCES: RecurringCadence[] = ['WEEKLY', 'BIWEEKLY', 'MONTHLY', 'BIMONTHLY', 'QUARTERLY', 'YEARLY']
 
 /** The Selector's value for "no category": Astryx options need a value, and no id is empty. */
 const NO_CATEGORY = 'none'

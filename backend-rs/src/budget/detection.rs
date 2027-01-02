@@ -200,6 +200,7 @@ pub fn cadence_from_median_days(median: Decimal) -> Option<RecurringCadence> {
         (RecurringCadence::Weekly, 7),
         (RecurringCadence::Biweekly, 14),
         (RecurringCadence::Monthly, 30),
+        (RecurringCadence::Bimonthly, 61),
         (RecurringCadence::Quarterly, 91),
         (RecurringCadence::Yearly, 365),
     ];
@@ -1602,6 +1603,16 @@ mod tests {
             Some(RecurringCadence::Weekly)
         );
         assert_eq!(cadence_from_median_days(dec("200")), None);
+        for (days, cadence) in [
+            ("45", None),
+            ("46", Some(RecurringCadence::Bimonthly)),
+            ("61", Some(RecurringCadence::Bimonthly)),
+            ("73", Some(RecurringCadence::Bimonthly)),
+            ("74", Some(RecurringCadence::Quarterly)),
+            ("91", Some(RecurringCadence::Quarterly)),
+        ] {
+            assert_eq!(cadence_from_median_days(dec(days)), cadence, "{days}");
+        }
     }
 
     fn day(text: &str) -> NaiveDate {

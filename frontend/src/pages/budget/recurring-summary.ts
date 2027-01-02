@@ -4,6 +4,7 @@ const MONTHLY_FACTOR: Record<RecurringCadence, number> = {
   WEEKLY: 52 / 12,
   BIWEEKLY: 26 / 12,
   MONTHLY: 1,
+  BIMONTHLY: 1 / 2,
   QUARTERLY: 1 / 3,
   YEARLY: 1 / 12,
 }
