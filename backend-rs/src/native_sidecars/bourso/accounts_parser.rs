@@ -8,6 +8,8 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::str::FromStr;
 use std::sync::LazyLock;
 
+use base64::Engine;
+use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD, URL_SAFE, URL_SAFE_NO_PAD};
 use chrono::NaiveDate;
 use regex::Regex;
 use rust_decimal::prelude::ToPrimitive;
@@ -510,6 +512,8 @@ static DESCRIPTION_RE: LazyLock<Regex> = LazyLock::new(|| {
 static MOVEMENT_DATE_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?P<day>\d{1,2})\s+(?P<month>[a-zéû]+)\s+(?P<year>\d{4})").unwrap()
 });
+/// The label class woob reads as a pending card authorization, not yet a booked operation.
+const AUTHORIZATION_LABEL_CLASS: &str = "list-operation-item__label-name--authorization";
 static VIR_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(?:VIR|VIREMENT)\b").unwrap());
 
 fn has_movement_container(html: &str) -> bool {
@@ -582,6 +586,28 @@ fn extract_li_attributes(attrs: &str) -> HashMap<String, String> {
     map
 }
 
+/// BoursoBank lists a freshly sent or received transfer under a provisional base64 JSON id
+/// (`{id, d, ac, m: false}`) and an uppercase label, then replaces it minutes later with its
+/// permanent 24-hex id and a cleaned-up label.
+fn is_provisional_id(external_id: &str) -> bool {
+    let trimmed = external_id.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    let decoded = STANDARD
+        .decode(trimmed)
+        .or_else(|_| STANDARD_NO_PAD.decode(trimmed))
+        .or_else(|_| URL_SAFE.decode(trimmed))
+        .or_else(|_| URL_SAFE_NO_PAD.decode(trimmed));
+    let Ok(bytes) = decoded else {
+        return false;
+    };
+    let Ok(Value::Object(map)) = serde_json::from_slice::<Value>(&bytes) else {
+        return false;
+    };
+    map.contains_key("id") && map.contains_key("d") && map.contains_key("ac")
+}
+
 /// Parse a BoursoBank `/mouvements` HTML page. Returns `(transactions, next_pagination_token)`.
 pub fn parse_operations(
     html: &str,
@@ -621,8 +647,11 @@ pub fn parse_operations(
             };
             continue;
         }
+        // A card authorization ("en cours") carries its own data-id, and BoursoBank gives the
+        // booked operation a new one a few days later: importing both doubles the expense.
         if attrs.contains("list__movement__line--deffered")
             || body.contains("list__movement__line--block__split")
+            || body.contains(AUTHORIZATION_LABEL_CLASS)
         {
             continue;
         }
@@ -641,6 +670,9 @@ pub fn parse_operations(
             }
             continue;
         };
+        if is_provisional_id(&external_id) {
+            continue;
+        }
 
         let amount = AMOUNT_RE
             .captures(body)
