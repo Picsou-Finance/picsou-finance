@@ -1,8 +1,10 @@
-//! KrakenAdapter: POST /0/private/Balance signed with Kraken's API-Sign (HMAC-SHA512 over the
-//! URI path and the SHA-256 of nonce + body, keyed by the base64-decoded secret). The key needs
-//! the "Query Funds" permission only. Balance lists spot and earn balances alike; an earn balance
-//! carries a suffix (DOT.S, XBT.M, ETH2.S...) and is reported as STAKING of its base asset. Any
-//! other suffix (.T, tokenized assets) is not a crypto position: it is skipped, not synced.
+//! KrakenAdapter: private reads signed with Kraken's API-Sign (HMAC-SHA512 over the URI path and
+//! the SHA-256 of nonce + body, keyed by the base64-decoded secret). The key needs the "Query
+//! Funds" permission only. Balance lists spot, staking and Auto Earn; a staked balance carries a
+//! suffix (DOT.S, XBT.M, ETH2.S...) and is reported as STAKING of its base asset. Any other suffix
+//! (.T, tokenized assets) is not a crypto position: it is skipped, not synced. Balance leaves out
+//! the vaults: Earn/Allocations has them, next to amounts Balance already counts, so only what
+//! `vaults_of` tells apart is added, as LENDING.
 
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -17,7 +19,7 @@ use sha2::{Digest, Sha256, Sha512};
 use super::model::{ExchangeCredentials, ExchangePosition, ExchangeType, Product};
 use super::port::{
     ExchangePort, FetchError, checked_quantity_sum, describe, is_blank, is_json, json_decimal,
-    truncate,
+    scalar_text, truncate,
 };
 use crate::AppState;
 use crate::clock::AppClock;
@@ -25,7 +27,10 @@ use crate::native_sidecars::common::{ReadBodyError, read_capped_bytes};
 
 const TIMEOUT: Duration = Duration::from_secs(10);
 const BALANCE_PATH: &str = "/0/private/Balance";
+const ALLOCATIONS_PATH: &str = "/0/private/Earn/Allocations";
+const STRATEGIES_PATH: &str = "/0/private/Earn/Strategies";
 const MAX_RESPONSE_BYTES: usize = 256 * 1024;
+const MAX_EARN_PAGES: usize = 10;
 
 /// The last nonce sent, held across the request. Kraken refuses a nonce that is not above the
 /// key's previous one: adding an exchange calls Balance twice (connection test, then sync) within
@@ -41,6 +46,7 @@ const REJECTED: &str =
     "Kraken rejected the API key. Check that it is active and has the \"Query Funds\" permission.";
 const NOT_BASE64: &str =
     "This Kraken API secret is not valid. Copy the private key again from Kraken.";
+const PERMISSION_DENIED: &str = "EGeneral:Permission denied";
 /// Kraken's fee credits: a balance, but not an asset.
 const FEE_CREDITS: &str = "KFEE";
 
@@ -74,6 +80,33 @@ const LEGACY_NAMES: &[(&str, &str)] = &[
 /// Tickers this adapter synced before LEGACY_NAMES mapped them.
 const RENAMED_TICKERS: &[(&str, &str)] = &[("NANO", "XNO")];
 
+/// A failed call: the error code Kraken answered, or anything else that went wrong.
+enum CallError {
+    Kraken(String),
+    Fetch(FetchError),
+}
+
+impl From<FetchError> for CallError {
+    fn from(error: FetchError) -> Self {
+        Self::Fetch(error)
+    }
+}
+
+impl From<CallError> for FetchError {
+    fn from(error: CallError) -> Self {
+        match error {
+            CallError::Kraken(code) => error_of(&code),
+            CallError::Fetch(error) => error,
+        }
+    }
+}
+
+fn unreadable(path: &str) -> FetchError {
+    FetchError::Sync(format!(
+        "Kraken returned an unreadable response for {path}."
+    ))
+}
+
 pub struct Kraken<'a> {
     http: &'a reqwest::Client,
     base_url: &'a str,
@@ -89,11 +122,13 @@ impl<'a> Kraken<'a> {
         }
     }
 
-    /// The signed balance read: the `result` object, or the failure Kraken reported.
-    async fn balance(
+    /// A signed read: the `result` object, or the failure Kraken reported.
+    async fn call(
         &self,
         credentials: &ExchangeCredentials,
-    ) -> Result<serde_json::Map<String, Value>, FetchError> {
+        path: &str,
+        cursor: Option<&str>,
+    ) -> Result<serde_json::Map<String, Value>, CallError> {
         let secret = credentials
             .api_secret
             .as_deref()
@@ -101,10 +136,14 @@ impl<'a> Kraken<'a> {
         let mut last_nonce = LAST_NONCE.lock().await;
         *last_nonce = next_nonce(*last_nonce, self.clock.now().timestamp_millis());
         let nonce = last_nonce.to_string();
-        let body = format!("nonce={nonce}");
-        let signature = sign(secret, BALANCE_PATH, &nonce, &body)
-            .ok_or_else(|| FetchError::Sync(NOT_BASE64.into()))?;
-        let url = format!("{}{BALANCE_PATH}", self.base_url.trim_end_matches('/'));
+        let mut body = format!("nonce={nonce}");
+        if let Some(cursor) = cursor {
+            body.push_str("&cursor=");
+            body.extend(url::form_urlencoded::byte_serialize(cursor.as_bytes()));
+        }
+        let signature =
+            sign(secret, path, &nonce, &body).ok_or_else(|| FetchError::Sync(NOT_BASE64.into()))?;
+        let url = format!("{}{path}", self.base_url.trim_end_matches('/'));
         let response = self
             .http
             .post(url)
@@ -126,55 +165,179 @@ impl<'a> Kraken<'a> {
             .map_err(|e| match e {
                 ReadBodyError::Transport(err) => FetchError::Unexpected(describe(&err)),
                 ReadBodyError::TooLarge { .. } => {
-                    FetchError::Unexpected(format!("unreadable body from POST {BALANCE_PATH}"))
+                    FetchError::Unexpected(format!("unreadable body from POST {path}"))
                 }
             })?;
         drop(last_nonce);
         if !status.is_success() {
             return Err(FetchError::Unexpected(format!(
-                "{status} from POST {BALANCE_PATH}: {}",
+                "{status} from POST {path}: {}",
                 truncate(&bytes)
-            )));
+            ))
+            .into());
         }
         if is_blank(&bytes) {
-            return Err(FetchError::Sync(format!(
-                "Kraken returned an empty response for {BALANCE_PATH}."
-            )));
+            return Err(
+                FetchError::Sync(format!("Kraken returned an empty response for {path}.")).into(),
+            );
         }
-        let unreadable = || {
-            FetchError::Sync(format!(
-                "Kraken returned an unreadable response for {BALANCE_PATH}."
-            ))
-        };
         if !json {
-            return Err(unreadable());
+            return Err(unreadable(path).into());
         }
         let Ok(Value::Object(mut envelope)) = serde_json::from_slice::<Value>(&bytes) else {
-            return Err(unreadable());
+            return Err(unreadable(path).into());
         };
         let errors: Vec<String> = match envelope.get("error") {
             None | Some(Value::Null) => Vec::new(),
             Some(Value::Array(items)) => items
                 .iter()
-                .map(|item| item.as_str().map(str::to_owned).ok_or_else(unreadable))
-                .collect::<Result<_, _>>()?,
-            Some(_) => return Err(unreadable()),
+                .map(|item| item.as_str().map(str::to_owned))
+                .collect::<Option<_>>()
+                .ok_or_else(|| unreadable(path))?,
+            Some(_) => return Err(unreadable(path).into()),
         };
         // Kraken prefixes each entry with its severity: "E" fails the call, "W" rides along with a
         // valid result.
         let (warnings, failures): (Vec<_>, Vec<_>) =
             errors.iter().partition(|e| e.starts_with('W'));
         if let Some(first) = failures.first() {
-            return Err(error_of(first));
+            return Err(CallError::Kraken((*first).clone()));
         }
         for warning in warnings {
-            tracing::warn!("Kraken: {warning} on {BALANCE_PATH}");
+            tracing::warn!("Kraken: {warning} on {path}");
         }
         match envelope.remove("result") {
             Some(Value::Object(result)) => Ok(result),
-            _ => Err(unreadable()),
+            _ => Err(unreadable(path).into()),
         }
     }
+
+    /// Every item of an Earn list, by strategy id. Kraken documents no paging for allocations, but
+    /// its example answer carries a cursor: it is followed until a page brings nothing new.
+    async fn earn_items(
+        &self,
+        credentials: &ExchangeCredentials,
+        path: &str,
+        id_field: &str,
+    ) -> Result<BTreeMap<String, Value>, CallError> {
+        let mut items = BTreeMap::new();
+        let mut cursor: Option<String> = None;
+        for _ in 0..MAX_EARN_PAGES {
+            let mut page = self.call(credentials, path, cursor.as_deref()).await?;
+            let Some(Value::Array(rows)) = page.remove("items") else {
+                return Err(unreadable(path).into());
+            };
+            let known = items.len();
+            for row in rows {
+                let id = row[id_field].as_str().ok_or_else(|| unreadable(path))?;
+                items.insert(id.to_owned(), row);
+            }
+            cursor = scalar_text(page.get("next_cursor").unwrap_or(&Value::Null))
+                .map_err(|()| unreadable(path))?
+                .filter(|next| !next.is_empty());
+            if cursor.is_none() || items.len() == known {
+                return Ok(items);
+            }
+        }
+        Err(FetchError::Unexpected(format!("too many pages from POST {path}")).into())
+    }
+
+    /// The vault amounts per asset, given the staked balance of each asset.
+    async fn vaults(
+        &self,
+        credentials: &ExchangeCredentials,
+        staked: &BTreeMap<String, Decimal>,
+    ) -> Result<BTreeMap<String, Decimal>, FetchError> {
+        let items = self
+            .earn_items(credentials, ALLOCATIONS_PATH, "strategy_id")
+            .await;
+        let items = match items {
+            // Balance was just read with this key, so only Earn is refused.
+            Err(CallError::Kraken(code)) if code == PERMISSION_DENIED => {
+                tracing::warn!("Kraken: Earn refused the key, synced without the vaults");
+                return Ok(BTreeMap::new());
+            }
+            items => items?,
+        };
+        let allocations = allocations_of(&items)?;
+        if allocations.iter().all(|allocation| allocation.has_payout) {
+            return Ok(BTreeMap::new());
+        }
+        let strategies = self.earn_items(credentials, STRATEGIES_PATH, "id").await?;
+        vaults_of(&allocations, &strategies, staked)
+    }
+}
+
+/// An amount held in one Earn strategy.
+struct Allocation {
+    strategy: String,
+    symbol: String,
+    amount: Decimal,
+    has_payout: bool,
+}
+
+/// The allocations that hold something: Kraken also lists the strategies used in the past.
+fn allocations_of(items: &BTreeMap<String, Value>) -> Result<Vec<Allocation>, FetchError> {
+    let mut allocations = Vec::new();
+    for (strategy, item) in items {
+        let amount = json_decimal(item.pointer("/amount_allocated/total/native"))
+            .ok()
+            .flatten()
+            .ok_or_else(|| unreadable(ALLOCATIONS_PATH))?;
+        let asset = item["native_asset"]
+            .as_str()
+            .ok_or_else(|| unreadable(ALLOCATIONS_PATH))?;
+        if amount <= Decimal::ZERO {
+            continue;
+        }
+        let Some((_, symbol)) = position_of(asset) else {
+            tracing::warn!("Kraken: skipped an allocation of {asset}, not a crypto asset");
+            continue;
+        };
+        allocations.push(Allocation {
+            strategy: strategy.clone(),
+            symbol,
+            amount,
+            has_payout: !item["payout"].is_null(),
+        });
+    }
+    Ok(allocations)
+}
+
+/// Kraken has no field that says "vault". A vault is an allocation that Earn/Strategies does not
+/// list and that has no payout period. Neither is documented as proof, so the staked balance has
+/// the last word: what the other allocations leave unexplained there is staking, not a vault.
+/// Auto Earn (flex) counts on neither side: it earns on the spot balance.
+fn vaults_of(
+    allocations: &[Allocation],
+    strategies: &BTreeMap<String, Value>,
+    staked: &BTreeMap<String, Decimal>,
+) -> Result<BTreeMap<String, Decimal>, FetchError> {
+    let mut candidates: BTreeMap<String, Decimal> = BTreeMap::new();
+    let mut explained: BTreeMap<String, Decimal> = BTreeMap::new();
+    for allocation in allocations {
+        let totals = match strategies.get(&allocation.strategy) {
+            Some(listed) if listed["lock_type"]["type"] == "flex" => continue,
+            None if !allocation.has_payout => &mut candidates,
+            _ => &mut explained,
+        };
+        let total = totals.entry(allocation.symbol.clone()).or_default();
+        *total = checked_quantity_sum(ExchangeType::Kraken, *total, allocation.amount)?;
+    }
+    let of = |totals: &BTreeMap<String, Decimal>, symbol: &str| {
+        totals.get(symbol).copied().unwrap_or_default()
+    };
+    for (symbol, amount) in &mut candidates {
+        let unexplained = of(staked, symbol) - of(&explained, symbol);
+        if unexplained > Decimal::ZERO {
+            tracing::warn!(
+                "Kraken: an unlisted {symbol} allocation reads as staking, at least in part"
+            );
+            *amount -= unexplained;
+        }
+    }
+    candidates.retain(|_, amount| *amount > Decimal::ZERO);
+    Ok(candidates)
 }
 
 /// Kraken's API-Sign: None when the secret is not base64, which Kraken always issues.
@@ -190,7 +353,7 @@ pub fn sign(secret: &str, path: &str, nonce: &str, body: &str) -> Option<String>
 /// A Kraken error code ("EAPI:Invalid key") as a fetch failure.
 fn error_of(code: &str) -> FetchError {
     match code {
-        "EAPI:Invalid key" | "EAPI:Invalid signature" | "EGeneral:Permission denied" => {
+        "EAPI:Invalid key" | "EAPI:Invalid signature" | PERMISSION_DENIED => {
             FetchError::Sync(REJECTED.into())
         }
         "EAPI:Invalid nonce" => FetchError::Sync(
@@ -243,9 +406,10 @@ impl ExchangePort for Kraken<'_> {
         &self,
         credentials: &ExchangeCredentials,
     ) -> Result<Vec<ExchangePosition>, FetchError> {
-        let result = self.balance(credentials).await?;
+        let result = self.call(credentials, BALANCE_PATH, None).await?;
         // DOT.S and DOT.P are both staked DOT: one position per (product, asset).
         let mut totals: BTreeMap<(Product, String), Decimal> = BTreeMap::new();
+        let mut staked: BTreeMap<String, Decimal> = BTreeMap::new();
         for (key, amount) in &result {
             let amount = json_decimal(Some(amount)).ok().flatten().ok_or_else(|| {
                 FetchError::Sync("Kraken returned a balance that is not a number.".into())
@@ -257,8 +421,16 @@ impl ExchangePort for Kraken<'_> {
                 tracing::warn!("Kraken: skipped balance {key}, not a spot or earn balance");
                 continue;
             };
+            let auto_earn = key.trim().to_ascii_uppercase().ends_with(".F");
+            if position.0 == Product::Staking && !auto_earn {
+                let total = staked.entry(position.1.clone()).or_default();
+                *total = checked_quantity_sum(ExchangeType::Kraken, *total, amount)?;
+            }
             let total = totals.entry(position).or_insert(Decimal::ZERO);
             *total = checked_quantity_sum(ExchangeType::Kraken, *total, amount)?;
+        }
+        for (symbol, amount) in self.vaults(credentials, &staked).await? {
+            totals.insert((Product::Lending, symbol), amount);
         }
         let positions: Vec<ExchangePosition> = totals
             .into_iter()
@@ -273,7 +445,8 @@ impl ExchangePort for Kraken<'_> {
 
     async fn test_connection(&self, credentials: &ExchangeCredentials) -> Result<bool, FetchError> {
         // A Sync failure says what to fix (key, permission, nonce): the user sees it as is.
-        match self.balance(credentials).await {
+        let balance = self.call(credentials, BALANCE_PATH, None).await;
+        match balance.map_err(FetchError::from) {
             Ok(_) => Ok(true),
             Err(FetchError::Unexpected(message)) => {
                 tracing::warn!("Kraken connection test failed: {message}");
@@ -286,6 +459,8 @@ impl ExchangePort for Kraken<'_> {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
 
     #[test]
@@ -343,6 +518,48 @@ mod tests {
     fn tokenized_and_unknown_suffixes_are_not_positions() {
         for key in ["AAPLX.T", "XBT.T", "DOT.X"] {
             assert_eq!(position_of(key), None, "{key}");
+        }
+    }
+
+    /// Each allocation is (strategy, amount, has a payout), all in ETH. Kraken lists "staking" and
+    /// "auto" only.
+    #[test]
+    fn a_vault_is_what_neither_kraken_nor_the_staked_balance_accounts_for() {
+        let strategies = BTreeMap::from([
+            ("staking".into(), json!({"lock_type": {"type": "bonded"}})),
+            ("auto".into(), json!({"lock_type": {"type": "flex"}})),
+        ]);
+        let (vault, staking, auto) = (("vault", 5, false), ("staking", 3, true), ("auto", 9, true));
+        let (paid, retired) = (("retired", 2, true), ("retired", 2, false));
+        for (case, held, staked, expected) in [
+            ("a vault alone", vec![vault], 0, 5),
+            ("a vault among all", vec![vault, staking, paid, auto], 5, 5),
+            (
+                "a vault, retired staking",
+                vec![vault, staking, retired],
+                5,
+                5,
+            ),
+            ("unlisted but paid", vec![vault, paid], 1, 5),
+            ("paid between the reads", vec![vault, staking], 2, 5),
+            ("staking, no payout", vec![("staking", 3, false)], 2, 0),
+            ("Auto Earn, no payout", vec![("auto", 9, false)], 0, 0),
+            ("retired staking", vec![retired], 2, 0),
+            ("retired, Auto Earn", vec![auto, retired], 2, 0),
+        ] {
+            let allocations: Vec<Allocation> = held
+                .iter()
+                .map(|&(strategy, amount, has_payout)| Allocation {
+                    strategy: strategy.into(),
+                    symbol: "ETH".into(),
+                    amount: amount.into(),
+                    has_payout,
+                })
+                .collect();
+            let staked = BTreeMap::from([("ETH".into(), staked.into())]);
+            let vaults = vaults_of(&allocations, &strategies, &staked).unwrap();
+            let amount = vaults.get("ETH").copied().unwrap_or_default();
+            assert_eq!(amount, Decimal::from(expected), "{case}");
         }
     }
 
