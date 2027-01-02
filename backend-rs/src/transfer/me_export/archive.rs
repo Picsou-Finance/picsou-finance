@@ -364,7 +364,8 @@ Username:      {}
 Files
 -----
 data.json       \u{2014} complete export, machine-readable
-*.csv           \u{2014} per-entity tables, spreadsheet-friendly (UTF-8 with BOM)
+*.csv           \u{2014} per-entity tables, spreadsheet-friendly (UTF-8 with BOM);
+                  a text that would start a formula has a leading '
 README.txt      \u{2014} this file
 
 What is excluded

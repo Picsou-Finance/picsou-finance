@@ -124,7 +124,12 @@ Pretty-printed (2-space indent), camelCase, ISO-8601 UTC timestamps, decimal str
 
 ### Data shape — `csv/` directory
 
-RFC 4180: UTF-8 (no BOM), comma-separated, CRLF line endings, fields containing comma/quote/newline are double-quoted with internal quotes doubled.
+RFC 4180: UTF-8 with a BOM, comma-separated, CRLF line endings, fields containing comma/quote/newline are double-quoted with internal quotes doubled.
+
+A text that starts with `=`, `+`, `-`, `@`, a tab or a carriage return gets a leading `'`, also after a
+`;`, a tab or a line break inside it: a transfer's label is written by whoever sends the money, and a
+spreadsheet would run it as a formula. Numbers and dates are unchanged, and `data.json` keeps every text
+exactly as stored.
 
 | File                           | Source entity                          | Notable columns                                        |
 | ------------------------------ | -------------------------------------- | ------------------------------------------------------ |
