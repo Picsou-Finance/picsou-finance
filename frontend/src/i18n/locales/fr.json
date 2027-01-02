@@ -1750,7 +1750,7 @@
       "banquePopulaire": "Compte courant, Livret A, Livret Jeune, LDDS, Compte sur Livret, PEL, LEP, compte à terme, parts sociales, PER et prêts personnels et immobiliers à la Banque Populaire",
       "lbp": "Compte courant, Livret A et LEP à La Banque Postale",
       "bnp": "Synchronisez vos comptes courants, votre épargne et vos placements BNP Paribas ou Hello bank!.",
-      "sg": "Comptes courants, Livret A et LDDS chez Société Générale"
+      "sg": "Comptes courants, Livret A, LDDS et assurance vie chez Société Générale"
     },
     "manualSource": "Saisie manuelle",
     "otherWays": "Autres façons d'ajouter",
@@ -3085,7 +3085,7 @@
       "clearSession": "Déconnecter",
       "noSession": "Aucune session active",
       "sessionActive": "Session active",
-      "scope": "Synchronise vos comptes courants, Livret A et LDDS Société Générale (lecture seule). Votre code client et votre code secret ne sont utilisés qu’une fois et jamais enregistrés.",
+      "scope": "Synchronise vos comptes courants, Livret A, LDDS et assurances vie Société Générale (lecture seule). Votre code client et votre code secret ne sont utilisés qu’une fois et jamais enregistrés.",
       "errors": {
         "tooManyAttempts": "Trop de tentatives. Patientez avant de réessayer.",
         "invalidSessionState": "La session Société Générale conservée est inutilisable. Reconnectez-vous.",

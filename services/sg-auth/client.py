@@ -4,16 +4,25 @@ The site's own script encrypts the secret code: this module only clicks the digi
 submitted exactly once per session, because the bank blocks the access after a few refusals.
 """
 
+import asyncio
 import json
+import logging
 import re
+import urllib.parse
 from decimal import Decimal
 
+import legacy_pages as lp
 import virtual_pad as vp
+
+log = logging.getLogger("sg-auth")
 
 BASE = "https://particuliers.sg.fr"
 LOGIN = BASE + "/icd/cbo/index-react-authsec.html"
 ACCOUNTS = "/icd/cbo/data/liste-prestation-v2-authsec.json?an200_typePrestations=PRESTATIONS_AVEC_MONTANT"
+LIFE = "/icd/avd/data/api/v1/"
 REASON = re.compile(r"[A-Za-z_]{1,40}")
+TAB_TIMEOUT_MS = 30000
+TAB_CLOSE_TIMEOUT = 5.0
 
 
 class LoginRefused(Exception):
@@ -30,6 +39,10 @@ class BankError(Exception):
 
 class SessionExpired(BankError):
     """The bank rejected the stored session."""
+
+
+class ContractNotOnline(BankError):
+    """The new interface refuses this contract: only the older pages show it."""
 
 
 def _reason(document) -> str:
@@ -120,6 +133,48 @@ class SgSession:
             # A refusal here means the bank no longer recognises the session.
             raise SessionExpired(f"accounts refused ({_reason(document)})")
         return document
+
+    async def life_contract(self, technical_id: str):
+        """The contract and its performance. The first call selects the contract server-side."""
+        ref = urllib.parse.quote(technical_id, safe="")
+        await self._get_text("/icd/avd/index-authsec.html")
+        selected = await self._get(
+            LIFE + "prestation-assurance-vie-authsec.json?b64e200_hashIdPrestation=" + ref
+        )
+        if not _ok(selected):
+            raise ContractNotOnline(f"contract not available ({_reason(selected)})")
+        contract = await self._get(LIFE + "contrat-assurance-vie-authsec.json")
+        performance = await self._get(
+            LIFE + "performances-authsec.json?b64e200_hashIdPrestation=" + ref
+        )
+        return contract, performance
+
+    async def older_supports(self, prestation_id: str):
+        """Opens the older Sogecap supports page in its own tab. Nothing is clicked."""
+        tab = await self.page.context.new_page()
+        try:
+            ref = urllib.parse.quote(prestation_id, safe="")
+            await tab.goto(
+                BASE + "/restitution/cns_detailPrestation.html?idprest=" + ref,
+                wait_until="domcontentloaded",
+                timeout=TAB_TIMEOUT_MS,
+            )
+            await tab.wait_for_load_state("load", timeout=TAB_TIMEOUT_MS)
+            await tab.goto(
+                BASE + "/asv/AVI/asvcns20a.html",
+                wait_until="domcontentloaded",
+                timeout=TAB_TIMEOUT_MS,
+            )
+            await tab.wait_for_load_state("load", timeout=TAB_TIMEOUT_MS)
+            return await asyncio.wait_for(
+                tab.evaluate(lp.SUPPORTS_JS),
+                timeout=TAB_TIMEOUT_MS / 1000,
+            )
+        finally:
+            try:
+                await asyncio.wait_for(tab.close(), timeout=TAB_CLOSE_TIMEOUT)
+            except Exception as error:
+                log.warning("SG supports tab close failed error_type=%s", type(error).__name__)
 
     async def _get_text(self, path: str) -> str:
         status, text = await self.page.evaluate(

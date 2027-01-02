@@ -1,6 +1,8 @@
 //! The Société Générale connector over HTTP, the sidecar stubbed: strict login, approval,
-//! current accounts / Livret A / LDDS, Enable Banking reconciliation by IBAN and 11-character
-//! account number, deleted and unlisted accounts, and refusal of partial reads.
+//! current accounts / Livret A / LDDS / life insurance (euro fund in 1 EUR units + unit-linked
+//! supports + balance-only fallback when Sogecap details are unavailable), Enable Banking
+//! reconciliation by IBAN and 11-character account number, deleted and unlisted accounts, and
+//! refusal of partial reads.
 //! Every value and IBAN here is synthetic.
 
 use picsou::connectors::sidecar::SidecarSyncStatus;
@@ -147,7 +149,7 @@ async fn imports_checking_livret_a_ldds_and_closes_unlisted() {
             ],
             "unsupported": [
                 { "externalId": "sg_00050444444", "familyCode": "LEP" },
-                { "externalId": "sg_00050555555", "familyCode": "ASSURANCE_VIE" },
+                { "externalId": "sg_00050555555", "familyCode": "COMPTE_TITRE_GENERAL" },
             ],
             "sessionState": "s2"
         }),
@@ -446,4 +448,248 @@ async fn refuses_incomplete_snapshot_and_unknown_kind() {
         Some("PORTFOLIO_INCOMPLETE")
     );
     assert!(session_of(&app, BANK, mid).await.unwrap().active);
+}
+
+#[tokio::test]
+async fn imports_life_insurance_with_euro_fund_and_preserves_holdings_on_fallback() {
+    let sidecar = MockServer::start().await;
+    stub_login(&sidecar).await;
+    answer(&sidecar, "/complete", json!({ "sessionState": "s1" })).await;
+    answer(
+        &sidecar,
+        "/accounts",
+        snapshot(vec![
+            acct("sg_00050123456", "CHECKING", "1250.00", None),
+            json!({
+                "externalId": "sg_00050999001",
+                "kind": "ASSURANCE_VIE",
+                "name": "Séquoia Test",
+                "balance": n("1500.00"),
+                "currency": "EUR",
+                "gain": n("120.00"),
+                "positions": [
+                    {
+                        "code": "FONDSEUROS",
+                        "label": "Fonds en euros",
+                        "quantity": n("1000.00"),
+                        "unitPrice": n("1"),
+                        "value": n("1000.00"),
+                        "pnl": null,
+                        "euroFund": true
+                    },
+                    {
+                        "code": "UC001",
+                        "label": "Support UC Test",
+                        "quantity": n("5"),
+                        "unitPrice": n("100.00"),
+                        "value": n("500.00"),
+                        "pnl": n("80.00"),
+                        "euroFund": false
+                    }
+                ],
+                "snapshotComplete": true
+            }),
+        ]),
+    )
+    .await;
+    let app = app_with_sidecar(URL, &sidecar).await;
+    let (client, mid) = admin(&app).await;
+
+    assert_eq!(sign_in(&client).await, 200);
+    settle(&app).await;
+    let s = session_of(&app, BANK, mid).await.unwrap();
+    assert_eq!(s.sync_status, SidecarSyncStatus::Success);
+
+    let life_row: (i64, String, Decimal, Option<Decimal>) = picsou::db::query_as(
+        "SELECT id, type::text, current_balance, provider_invested_eur \
+         FROM account WHERE external_account_id = 'sg_00050999001'",
+    )
+    .fetch_one(&app.state.db)
+    .await
+    .unwrap();
+    assert_eq!(life_row.1, "ASSURANCE_VIE");
+    assert_eq!(life_row.2, d("1500.00"));
+    assert_eq!(life_row.3, Some(d("1380.00")));
+
+    type HoldingRow = (
+        String,
+        Option<String>,
+        Decimal,
+        Option<Decimal>,
+        Option<Decimal>,
+    );
+    let holdings: Vec<HoldingRow> = picsou::db::query_as(
+        "SELECT ticker, isin, quantity, current_price, provider_value_eur \
+             FROM account_holding WHERE account_id = $1 ORDER BY ticker",
+    )
+    .bind(life_row.0)
+    .fetch_all(&app.state.db)
+    .await
+    .unwrap();
+    assert_eq!(holdings.len(), 2);
+    assert_eq!(holdings[0].0, "SG-LIFE-FONDSEUROS");
+    assert_eq!(holdings[0].1, None);
+    assert_eq!(holdings[0].2, d("1000.00"));
+    assert_eq!(holdings[0].3, Some(d("1")));
+    assert_eq!(holdings[0].4, Some(d("1000.00")));
+    assert_eq!(holdings[1].0, "SG-LIFE-UC001");
+    assert_eq!(holdings[1].1, None);
+    assert_eq!(holdings[1].2, d("5"));
+    assert_eq!(holdings[1].4, Some(d("500.00")));
+
+    // Second sync: Sogecap details temporarily unavailable -> balance updates, holdings and cost
+    // basis stay untouched, and checking still updates.
+    sidecar.reset().await;
+    answer(
+        &sidecar,
+        "/accounts",
+        snapshot(vec![
+            acct("sg_00050123456", "CHECKING", "1400.00", None),
+            json!({
+                "externalId": "sg_00050999001",
+                "kind": "ASSURANCE_VIE",
+                "name": "Séquoia Test",
+                "balance": n("1520.00"),
+                "currency": "EUR",
+                "gain": null,
+                "positions": null,
+                "snapshotComplete": false
+            }),
+        ]),
+    )
+    .await;
+    assert_eq!(client.post("/api/sg/sync").send().await.status, 202);
+    settle(&app).await;
+    let s = session_of(&app, BANK, mid).await.unwrap();
+    assert_eq!(s.sync_status, SidecarSyncStatus::Success);
+
+    let after_fallback: (Decimal, Option<Decimal>) = picsou::db::query_as(
+        "SELECT current_balance, provider_invested_eur FROM account WHERE id = $1",
+    )
+    .bind(life_row.0)
+    .fetch_one(&app.state.db)
+    .await
+    .unwrap();
+    assert_eq!(after_fallback.0, d("1520.00"));
+    assert_eq!(after_fallback.1, Some(d("1380.00")));
+    assert_eq!(
+        count(
+            &app,
+            &format!(
+                "SELECT COUNT(*) FROM account_holding WHERE account_id = {}",
+                life_row.0
+            )
+        )
+        .await,
+        2
+    );
+    let snap_invested: Decimal = picsou::db::query_scalar(
+        "SELECT invested_amount FROM balance_snapshot \
+         WHERE account_id = $1 ORDER BY date DESC LIMIT 1",
+    )
+    .bind(life_row.0)
+    .fetch_one(&app.state.db)
+    .await
+    .unwrap();
+    assert_eq!(snap_invested, d("1380.00"));
+    let checking_bal: Decimal = picsou::db::query_scalar(
+        "SELECT current_balance FROM account WHERE external_account_id = 'sg_00050123456'",
+    )
+    .fetch_one(&app.state.db)
+    .await
+    .unwrap();
+    assert_eq!(checking_bal, d("1400.00"));
+
+    // Third sync omits the life contract altogether: closed at 0 with holdings cleared.
+    sidecar.reset().await;
+    answer(
+        &sidecar,
+        "/accounts",
+        snapshot(vec![acct("sg_00050123456", "CHECKING", "1400.00", None)]),
+    )
+    .await;
+    assert_eq!(client.post("/api/sg/sync").send().await.status, 202);
+    settle(&app).await;
+    let closed: (Decimal, Option<Decimal>) = picsou::db::query_as(
+        "SELECT current_balance, provider_invested_eur FROM account WHERE id = $1",
+    )
+    .bind(life_row.0)
+    .fetch_one(&app.state.db)
+    .await
+    .unwrap();
+    assert_eq!(closed.0, Decimal::ZERO);
+    assert_eq!(closed.1, None);
+    assert_eq!(
+        count(
+            &app,
+            &format!(
+                "SELECT COUNT(*) FROM account_holding WHERE account_id = {}",
+                life_row.0
+            )
+        )
+        .await,
+        0
+    );
+}
+
+#[tokio::test]
+async fn refuses_empty_life_positions_and_invalid_euro_fund_units() {
+    let sidecar = MockServer::start().await;
+    stub_login(&sidecar).await;
+    answer(&sidecar, "/complete", json!({ "sessionState": "s1" })).await;
+    // Empty positions on a non-zero contract must fail with PORTFOLIO_INCOMPLETE.
+    answer(
+        &sidecar,
+        "/accounts",
+        snapshot(vec![json!({
+            "externalId": "sg_00050999002",
+            "kind": "ASSURANCE_VIE",
+            "name": "Séquoia Test",
+            "balance": n("500.00"),
+            "currency": "EUR",
+            "positions": [],
+            "snapshotComplete": true
+        })]),
+    )
+    .await;
+    let app = app_with_sidecar(URL, &sidecar).await;
+    let (client, mid) = admin(&app).await;
+
+    assert_eq!(sign_in(&client).await, 200);
+    settle(&app).await;
+    let s = session_of(&app, BANK, mid).await.unwrap();
+    assert_eq!(s.sync_status, SidecarSyncStatus::Failed);
+    assert_eq!(
+        s.last_sync_error.map(|e| e.as_str()),
+        Some("PORTFOLIO_INCOMPLETE")
+    );
+
+    // Euro fund not expressed in 1 EUR units must fail with INVALID_DATA.
+    sidecar.reset().await;
+    answer(
+        &sidecar,
+        "/accounts",
+        snapshot(vec![json!({
+            "externalId": "sg_00050999002",
+            "kind": "ASSURANCE_VIE",
+            "name": "Séquoia Test",
+            "balance": n("500.00"),
+            "currency": "EUR",
+            "positions": [{
+                "code": "FONDSEUROS",
+                "label": "Fonds en euros",
+                "quantity": n("5"),
+                "unitPrice": n("100"),
+                "value": n("500.00"),
+                "euroFund": true
+            }],
+            "snapshotComplete": true
+        })]),
+    )
+    .await;
+    assert_eq!(client.post("/api/sg/sync").send().await.status, 202);
+    settle(&app).await;
+    let s = session_of(&app, BANK, mid).await.unwrap();
+    assert_eq!(s.sync_status, SidecarSyncStatus::Failed);
+    assert_eq!(s.last_sync_error.map(|e| e.as_str()), Some("INVALID_DATA"));
 }

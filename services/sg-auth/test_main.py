@@ -132,15 +132,31 @@ class Snapshot(unittest.TestCase):
                     item("5", "COMPTE_TITRE_GENERAL", balance=0),
                 ]}]}}
 
+            async def life_contract(self, _technical_id):
+                return (
+                    {"commun": {"statut": "ok"}, "donnees": {
+                        "mntNonFormatter": "100",
+                        "actifs": [{"supportList": [{
+                            "codePlacement": "EURO",
+                            "libelleSupport": "Fonds en euros",
+                            "montantDetenu": "100",
+                            "nombrePart": "0",
+                            "coursDuPlacement": None,
+                        }]}],
+                    }},
+                    {"commun": {"statut": "ok"}, "donnees": {"listePerformancePlacements": []}},
+                )
+
         got = asyncio.run(snapshot.read(Fake()))
-        self.assertEqual([a["externalId"] for a in got["accounts"]], ["sg_00050123456", "sg_1", "sg_2"])
+        self.assertEqual([a["externalId"] for a in got["accounts"]], ["sg_00050123456", "sg_1", "sg_2", "sg_4"])
         self.assertEqual(got["accounts"][0]["iban"], "FR7630003012340005012345699")
         self.assertTrue(got["accounts"][1]["name"].endswith("(représentation)"))
+        self.assertEqual(got["accounts"][3]["kind"], "ASSURANCE_VIE")
+        self.assertTrue(got["accounts"][3]["positions"][0]["euroFund"])
         self.assertEqual(
             got["unsupported"],
             [
                 {"externalId": "sg_3", "familyCode": "LEP"},
-                {"externalId": "sg_4", "familyCode": "AV"},
                 {"externalId": "sg_5", "familyCode": "COMPTE_TITRE_GENERAL"},
             ],
         )
