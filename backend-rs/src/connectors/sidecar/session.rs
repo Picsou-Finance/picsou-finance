@@ -88,7 +88,7 @@ pub struct SidecarSession {
     pub session_state: String,
     pub encrypted_credentials: Option<String>,
     pub unsupported_contracts: Option<String>,
-    /// BoursoBank only: what the last successful sync listed but did not import or refresh.
+    /// BoursoBank and BPCE: accounts skipped or partially imported on the last successful sync.
     pub skipped_accounts: Option<String>,
     /// Banque Populaire only: the regional bank's enum name.
     pub region: Option<String>,

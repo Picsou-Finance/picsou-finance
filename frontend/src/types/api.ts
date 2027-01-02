@@ -1309,6 +1309,19 @@ export type CaisseEpargneErrorCode =
   | 'INTERNAL_ERROR'
 
 /** Mirrors `CaisseEpargneSyncService.SessionStatusResponse`. */
+export type BpcePartialImportScope =
+  | 'ACCOUNT_UNAVAILABLE'
+  | 'TRANSACTIONS_UNAVAILABLE'
+  | 'LOAN_DETAILS_UNAVAILABLE'
+
+export interface BpcePartialImportWarning {
+  scope: BpcePartialImportScope
+  accountKind: string
+  code: string
+  accountName?: string | null
+  lastSyncedAt?: string | null
+}
+
 export interface CaisseEpargneSessionStatus extends SidecarSyncTimes {
   isActive: boolean
   syncStatus: 'IDLE' | 'QUEUED' | 'RUNNING' | 'SUCCESS' | 'FAILED'
@@ -1316,6 +1329,8 @@ export interface CaisseEpargneSessionStatus extends SidecarSyncTimes {
   lastSyncError: CaisseEpargneErrorCode | null
   unsupported: CaisseEpargneUnsupportedContract[]
   unsupportedCount: number
+  /** Partial-import warnings from the last successful sync (absent when clean). */
+  warnings?: BpcePartialImportWarning[]
   /** An identifier is stored (encrypted): an empty one at initiate reuses it. Never the value. */
   remembered?: boolean
 }

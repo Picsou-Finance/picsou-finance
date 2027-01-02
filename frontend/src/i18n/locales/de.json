@@ -1938,6 +1938,33 @@
       "notImported_one": "{{count}} Vertrag nicht importiert, Details unten.",
       "notImported_other": "{{count}} Verträge nicht importiert, Details unten."
     },
+    "bpcePartial": {
+      "count_one": "{{count}} Konto nur teilweise importiert, Details unten.",
+      "count_other": "{{count}} Konten nur teilweise importiert, Details unten.",
+      "title": "Teilweiser Import bei der letzten Synchronisierung",
+      "accountUnavailable": "{{name}} konnte nicht gelesen werden; zuletzt aktualisiert am {{date}}.",
+      "accountUnavailableNamed": "{{name}} konnte bei der letzten Synchronisierung nicht gelesen werden.",
+      "accountUnavailableNew": "Ein Konto ({{kind}}) konnte bei der letzten Synchronisierung nicht gelesen werden.",
+      "transactionsUnavailable": "{{name}}: Saldo importiert, aber Transaktionen konnten nicht gelesen werden.",
+      "transactionsUnavailableNew": "Ein Konto ({{kind}}): Saldo importiert, aber Transaktionen konnten nicht gelesen werden.",
+      "loanDetailsUnavailable": "{{name}}: Saldo importiert, aber Kreditdetails konnten nicht gelesen werden.",
+      "loanDetailsUnavailableNew": "Ein Konto ({{kind}}): Saldo importiert, aber Kreditdetails konnten nicht gelesen werden.",
+      "kinds": {
+        "SAVINGS": "Sparkonto",
+        "TERM_DEPOSIT": "Festgeld",
+        "COOPERATIVE_SHARES": "Genossenschaftsanteile",
+        "LIVRET_A": "Livret A",
+        "LIVRET_JEUNE": "Livret Jeune",
+        "LEP": "LEP",
+        "LDDS": "LDDS",
+        "PEL": "PEL",
+        "PER": "PER",
+        "ASSURANCE_VIE": "Lebensversicherung",
+        "LOAN": "Kredit",
+        "CARD": "Karte",
+        "OTHER": "Bankkonto"
+      }
+    },
     "caisseEpargne": {
       "title": "Caisse d'Epargne",
       "customerId": "Kennung",

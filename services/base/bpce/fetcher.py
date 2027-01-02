@@ -429,8 +429,8 @@ async def _fetch_loan_details(
     home_loan_base_url: Optional[str] = None,
     *,
     provisional: bool = False,
-) -> tuple[dict, dict]:
-    """`({externalId: parsed loan or None}, {externalId: code})` for every LOAN account.
+) -> tuple[dict, dict, dict]:
+    """`({externalId: parsed loan or None}, {externalId: code}, {externalId: code})` for every LOAN.
 
     Personal and home loans each read their own app with its own token. Without a token
     provider a loan is null and imported (legacy). A token that cannot be minted leaves every
@@ -450,10 +450,12 @@ async def _fetch_loan_details(
     loans = [a for a in accounts if a["kind"] == "LOAN"]
     details: dict = {a["externalId"]: None for a in loans}
     unavailable: dict = {}
+    partial: dict = {}
 
     def leave_out(account: dict, code: str, product: str) -> None:
         if provisional:
             log.warning("loan imported without detail: product=%s", product)
+            partial[account["externalId"]] = code
         else:
             unavailable[account["externalId"]] = code
 
@@ -524,7 +526,7 @@ async def _fetch_loan_details(
                 if product != "HOME" and not provisional:
                     raise
                 unavailable_loan(account, UpstreamUnavailable.code, product)
-    return details, unavailable
+    return details, unavailable, partial
 
 
 # --- Entry point ---------------------------------------------------------------------
@@ -589,6 +591,7 @@ async def fetch_import(
         since = accounts_parser._today(today) - timedelta(days=HISTORY_DAYS)
         transactions: dict = {}
         unavailable: dict = {}  # externalId -> code
+        partial: dict = {}  # externalId -> (scope, code) for accounts imported without full detail
         stage = "transactions"  # only the current account's failure gets past the loop
         for account in accounts:
             external_id = account["externalId"]
@@ -612,15 +615,15 @@ async def fetch_import(
                     log.warning("accounts import rejected: %s", exc.code)
                     raise UpstreamFormatChanged("Payload does not match the observed format") from None
                 if kind in site.provisional_kinds:
-                    # Seen in one live run only: imported from its synthesis entry (balance and
-                    # name) with no transactions, rather than dropped into `unavailable`, which
-                    # the backend ignores and which would leave it missing with no trace.
+                    # Imported from its synthesis entry (balance and name) with no transactions,
+                    # and recorded in `partial` so the Sync tab distinguishes it from an empty history.
                     log.warning("account imported without transactions: kind=%s code=%s", kind, exc.code)
                     transactions[external_id] = []
+                    partial[external_id] = ("TRANSACTIONS", exc.code)
                     continue
                 unavailable[external_id] = exc.code
 
-        loans, loan_unavailable = await _fetch_loan_details(
+        loans, loan_unavailable, loan_partial = await _fetch_loan_details(
             client,
             base_url,
             accounts,
@@ -632,6 +635,8 @@ async def fetch_import(
         pensions, per_unavailable, per_listed = await _fetch_per_details(accounts, per_detail)
         unavailable.update(loan_unavailable)
         unavailable.update(per_unavailable)
+        for ext, code in loan_partial.items():
+            partial.setdefault(ext, ("LOAN_DETAILS", code))
         for account in accounts:
             # An assurance vie whose insurer answer changed shape (unparseable detail, or no detail
             # object) and a `4/05` contract whose product the insurer reader does not know are also
@@ -674,8 +679,25 @@ async def fetch_import(
             for a in accounts
             if a["externalId"] in unavailable
         ]
+        partial_list = [
+            {
+                "externalId": a["externalId"],
+                "kind": a["kind"],
+                "scope": partial[a["externalId"]][0],
+                "code": partial[a["externalId"]][1],
+            }
+            for a in accounts
+            if a["externalId"] in partial and a["externalId"] not in unavailable
+        ]
         for item in unavailable_list:
             log.warning("account unavailable: kind=%s code=%s", item["kind"], item["code"])
+        for item in partial_list:
+            log.warning(
+                "account partial: kind=%s scope=%s code=%s",
+                item["kind"],
+                item["scope"],
+                item["code"],
+            )
         for item in unsupported:
             # Codes and a digit-masked id shape only: enough to tell a new product
             # family apart (its letters, e.g. `PERIC`), never a contract number.
@@ -707,6 +729,7 @@ async def fetch_import(
                 for u in unsupported
             ],
             "unavailable": unavailable_list,
+            "partial": partial_list,
         }
     except FetchError as exc:
         log.warning("accounts fetch failed: %s stage=%s cause=%s", exc.code, stage, exc.cause)

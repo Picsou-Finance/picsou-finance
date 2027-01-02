@@ -142,7 +142,7 @@ class HappyPathTest(unittest.IsolatedAsyncioTestCase):
 
         result = await run_fetch(ce)
 
-        self.assertEqual(set(result), {"accounts", "unsupported", "unavailable"})
+        self.assertEqual(set(result), {"accounts", "unsupported", "unavailable", "partial"})
         self.assertEqual(result["unsupported"], [])
         by_id = {a["externalId"]: a for a in result["accounts"]}
         self.assertEqual(set(by_id), {"1001", "1002", "2001"})  # card 2002 is XXX: not imported

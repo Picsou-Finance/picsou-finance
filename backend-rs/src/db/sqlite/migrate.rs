@@ -78,6 +78,8 @@ const V31_SG_SIDECAR_SESSION: &str = include_str!("migrations/V31__sg_sidecar_se
 
 const V32_RECURRING_DUE_MARGIN: &str = include_str!("migrations/V32__recurring_due_margin.sql");
 
+const V33_BPCE_SKIPPED_ACCOUNTS: &str = include_str!("migrations/V33__bpce_skipped_accounts.sql");
+
 /// Metadata table tracking applied SQLite schema migrations.
 pub const HISTORY_TABLE: &str = "picsou_sqlite_migrations";
 
@@ -366,6 +368,13 @@ pub fn migrations() -> Vec<SqliteMigration> {
             sql: V32_RECURRING_DUE_MARGIN,
             checksum: sha256_checksum(V32_RECURRING_DUE_MARGIN),
             mode: MigrationMode::Transactional,
+        },
+        SqliteMigration {
+            version: "33",
+            description: "bpce skipped accounts",
+            sql: V33_BPCE_SKIPPED_ACCOUNTS,
+            checksum: sha256_checksum(V33_BPCE_SKIPPED_ACCOUNTS),
+            mode: MigrationMode::TableRebuild,
         },
     ]
 }
@@ -1791,5 +1800,69 @@ mod tests {
             Ok(())
         })
         .expect("v32");
+    }
+
+    #[test]
+    fn v33_allows_bpce_skipped_accounts_and_keeps_existing_rows() {
+        let db = super::super::SqliteDb::open_in_memory().expect("open");
+        let all = migrations();
+        type Stored = (String, String, Option<String>, Option<String>);
+        let read = |conn: &Connection| -> rusqlite::Result<Vec<Stored>> {
+            conn.prepare(
+                "SELECT bank, session_state, skipped_accounts, unsupported_contracts
+                   FROM sidecar_session ORDER BY id",
+            )?
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+            .collect()
+        };
+        db.with_conn(|conn| {
+            assert_eq!(migrate_with(conn, &all[..32])?, 32);
+            conn.execute_batch(
+                "INSERT INTO family_member (id, display_name, is_managed) VALUES (1, 'Bob', 0);
+                 INSERT INTO sidecar_session (bank, member_id, session_state, skipped_accounts)
+                     VALUES ('BOURSO', 1, 'a', '1');
+                 INSERT INTO sidecar_session (bank, member_id, session_state, unsupported_contracts)
+                     VALUES ('CAISSE_EPARGNE', 1, 'ce', '[]');
+                 INSERT INTO sidecar_session (id, bank, member_id, session_state, region)
+                     VALUES (50, 'BANQUE_POPULAIRE', 1, 'bp', 'BRED');
+                 DELETE FROM sidecar_session WHERE id = 50;",
+            )?;
+            let ce_update =
+                "UPDATE sidecar_session SET skipped_accounts = '[]' WHERE bank = 'CAISSE_EPARGNE'";
+            assert!(
+                conn.execute(ce_update, []).is_err(),
+                "the old CHECK refuses BPCE skipped_accounts"
+            );
+            let before = read(conn)?;
+            assert_eq!(before.len(), 2);
+
+            assert_eq!(migrate_with(conn, &all[..33])?, 1);
+
+            assert_eq!(read(conn)?, before);
+            conn.execute(ce_update, [])?;
+            conn.execute(
+                "INSERT INTO sidecar_session (bank, member_id, session_state, region, skipped_accounts)
+                     VALUES ('BANQUE_POPULAIRE', 1, 'bp2', 'BRED', '[]')",
+                [],
+            )?;
+            assert!(
+                conn.last_insert_rowid() > 50,
+                "the id of a deleted row is not reused after the rebuild"
+            );
+            assert!(
+                conn.execute(
+                    "INSERT INTO sidecar_session (bank, member_id, session_state, skipped_accounts)
+                         VALUES ('SOCIETE_GENERALE', 1, 'sg', '[]')",
+                    [],
+                )
+                .is_err(),
+                "the new CHECK still refuses non-BPCE/Bourso banks"
+            );
+            assert!(super::super::query_foreign_key_violations(conn)?.is_empty());
+            migrate_with(conn, &all)?;
+            Ok(())
+        })
+        .expect("v33");
+        db.verify_schema().expect("schema parity after V33");
     }
 }

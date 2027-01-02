@@ -235,7 +235,7 @@ class AccountsEndpointTest(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         body = response.json()
-        self.assertEqual(set(body), {"accounts", "unsupported", "unavailable"})
+        self.assertEqual(set(body), {"accounts", "unsupported", "unavailable", "partial"})
         # Synthesis order: a card follows its parent contract.
         self.assertEqual([a["externalId"] for a in body["accounts"]], ["1001", "2001", "1002"])
         self.assertEqual(body["accounts"][0]["balance"], "1234.56")

@@ -2368,6 +2368,33 @@
       "notImported_one": "{{count}} contract not imported, details below.",
       "notImported_other": "{{count}} contracts not imported, details below."
     },
+    "bpcePartial": {
+      "count_one": "{{count}} account had a partial import, details below.",
+      "count_other": "{{count}} accounts had a partial import, details below.",
+      "title": "Partial import on the last sync",
+      "accountUnavailable": "{{name}} could not be read; last updated {{date}}.",
+      "accountUnavailableNamed": "{{name}} could not be read on the last sync.",
+      "accountUnavailableNew": "A {{kind}} account could not be read on the last sync.",
+      "transactionsUnavailable": "{{name}}: balance imported, but its transactions could not be read.",
+      "transactionsUnavailableNew": "A {{kind}} account: balance imported, but its transactions could not be read.",
+      "loanDetailsUnavailable": "{{name}}: balance imported, but its loan details could not be read.",
+      "loanDetailsUnavailableNew": "A {{kind}} account: balance imported, but its loan details could not be read.",
+      "kinds": {
+        "SAVINGS": "savings",
+        "TERM_DEPOSIT": "term deposit",
+        "COOPERATIVE_SHARES": "cooperative shares",
+        "LIVRET_A": "Livret A",
+        "LIVRET_JEUNE": "Livret Jeune",
+        "LEP": "LEP",
+        "LDDS": "LDDS",
+        "PEL": "PEL",
+        "PER": "PER",
+        "ASSURANCE_VIE": "life insurance",
+        "LOAN": "loan",
+        "CARD": "card",
+        "OTHER": "bank"
+      }
+    },
     "caisseEpargne": {
       "title": "Caisse d'Epargne",
       "customerId": "Identifier",

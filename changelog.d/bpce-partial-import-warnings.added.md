@@ -1,0 +1,1 @@
+- **BPCE partial-import warnings (#486)**: Caisse d'Épargne and Banque Populaire now persist and display partial-import warnings in the Sync tab when an account cannot be read (`unavailable`) or when a provisional account keeps its balance without transactions or loan details (`partial`), while keeping clean empty histories warning-free.
