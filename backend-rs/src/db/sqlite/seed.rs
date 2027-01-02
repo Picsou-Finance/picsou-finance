@@ -81,6 +81,8 @@ const CURATED_CRYPTO_ASSETS: &[(&str, &str, &str)] = &[
     ("GRT", "the-graph", "The Graph"),
     ("NEXO", "nexo", "NEXO"),
     ("CRO", "crypto-com-chain", "Cronos"),
+    // `V187__crypto_asset_xno.sql`.
+    ("XNO", "nano", "Nano"),
 ];
 
 type MerchantBrandSeed = (
@@ -1430,7 +1432,7 @@ mod tests {
             })
             .unwrap();
         assert_eq!(counts_first.0, 9);
-        assert_eq!(counts_first.1, 50);
+        assert_eq!(counts_first.1, 51);
         assert_eq!(counts_first.2, 137);
         assert!(counts_first.3 > 137);
 
