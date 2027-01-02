@@ -18,6 +18,7 @@ vi.mock('@/lib/api-client', () => ({ api: {
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }))
 
 const { DegiroPanel } = await import('./DegiroPanel')
+const { SignInContext } = await import('@/features/sync/sign-in-again')
 
 beforeEach(() => {
   post.mockReset()
@@ -26,9 +27,14 @@ beforeEach(() => {
 })
 afterEach(() => vi.useRealTimers())
 
-async function signIn(onConnected?: () => void) {
+/** `onSignedIn`: the panel is opened to sign in again, as from the Sync all dialog. */
+async function signIn(onConnected?: () => void, onSignedIn: (() => void) | null = null) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  render(<QueryClientProvider client={client}><DegiroPanel onConnected={onConnected} /></QueryClientProvider>)
+  render(
+    <QueryClientProvider client={client}>
+      <SignInContext.Provider value={onSignedIn}><DegiroPanel onConnected={onConnected} /></SignInContext.Provider>
+    </QueryClientProvider>,
+  )
   fireEvent.change(await screen.findByLabelText('sync.degiro.username'), { target: { value: 'sample' } })
   fireEvent.change(screen.getByLabelText('sync.degiro.password'), { target: { value: 'synthetic' } })
   fireEvent.click(screen.getByRole('button', { name: 'sync.degiro.connect' }))
@@ -107,6 +113,25 @@ it('keeps waiting for the approval when a status read fails meanwhile', async ()
   session.isActive = true
   await act(() => vi.advanceTimersByTimeAsync(3_000))
   await waitFor(() => expect(onConnected).toHaveBeenCalledOnce())
+})
+
+it('does not take the session it replaces for the approved one', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  const onSignedIn = vi.fn()
+  Object.assign(session, { isActive: true, status: 'ACTIVE', lastSyncedAt: '2026-01-01T08:00:00Z' })
+  post.mockResolvedValueOnce(APPROVAL).mockRejectedValueOnce(new Error('Network Error')).mockResolvedValueOnce({ data: {} })
+  await signIn(undefined, onSignedIn)
+  await waitFor(() => expect(post).toHaveBeenCalledTimes(2))
+
+  await act(() => vi.advanceTimersByTimeAsync(30_000))
+  expect(screen.getByText('sync.degiro.approvalPrompt')).toBeVisible()
+  expect(post).toHaveBeenCalledTimes(2)
+  expect(onSignedIn).not.toHaveBeenCalled()
+
+  session.lastSyncedAt = '2026-01-02T08:00:00Z'
+  await act(() => vi.advanceTimersByTimeAsync(3_000))
+  await waitFor(() => expect(onSignedIn).toHaveBeenCalledOnce())
+  expect(post).toHaveBeenLastCalledWith('/degiro/sync')
 })
 
 it('requires a six-digit DEGIRO code and keeps leading zeroes', async () => {

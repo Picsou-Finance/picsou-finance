@@ -23,6 +23,7 @@ import { isLostConfirmation, useLostConfirmation } from "@/features/sync/use-los
 import { extractTypedErrorCode } from "@/lib/connector-report"
 import { extractErrorMessage, getErrorDetail, getErrorStatus } from "@/lib/errors"
 import { formatDate } from "@/lib/utils"
+import type { DegiroSessionStatus } from "@/types/api"
 
 type AuthState = "IDLE" | "AWAITING_TOTP" | "AWAITING_APPROVAL" | "ERROR"
 
@@ -104,8 +105,13 @@ export function DegiroPanel({ onConnected }: DegiroPanelProps = {}) {
   }
 
   const watchLostConfirmation = useLostConfirmation(authState === "AWAITING_APPROVAL")
-  const watchLostApproval = () => watchLostConfirmation({
-    readStatus: degiroApi.getStatusWithin,
+  /** `before`: the session read before this login. It stays active until the new one replaces it. */
+  const watchLostApproval = (before: DegiroSessionStatus | undefined) => watchLostConfirmation({
+    readStatus: async timeoutMs => {
+      const now = await degiroApi.getStatusWithin(timeoutMs)
+      // Over a session still active, only the first import of the new one shows that it is there.
+      return { isActive: now.isActive && (!before?.isActive || now.lastSyncedAt !== before.lastSyncedAt) }
+    },
     waitMs: LOST_APPROVAL_WAIT_MS,
     refreshes: [syncKeys.degiro()],
     onConnected: () => {
@@ -127,6 +133,7 @@ export function DegiroPanel({ onConnected }: DegiroPanelProps = {}) {
   })
 
   const completeLogin = (id: string, code?: string) => {
+    const sessionBefore = status.data
     setError(null)
     complete.mutate(
       { processId: id, code },
@@ -139,7 +146,7 @@ export function DegiroPanel({ onConnected }: DegiroPanelProps = {}) {
           signIn.done()
         },
         onError: value => {
-          if (code === undefined && isLostConfirmation(value)) watchLostApproval()
+          if (code === undefined && isLostConfirmation(value)) watchLostApproval(sessionBefore)
           else failAuth(formatError(value), extractTypedErrorCode(value))
         },
       },
