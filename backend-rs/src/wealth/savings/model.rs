@@ -43,13 +43,13 @@ pub enum RateBasis {
     Net,
 }
 
-/// The official rates and ceilings of the regulated books (service-public.fr, 2025-02 and 2026).
+/// The official rates and ceilings of the regulated books (service-public.fr, in force on 2026-12-31).
 pub struct RegulatedRates;
 
 impl RegulatedRates {
-    pub const LIVRET_A: &str = "2.40";
-    pub const LDDS: &str = "2.40";
-    pub const LEP: &str = "3.50";
+    pub const LIVRET_A: &str = "1.70";
+    pub const LDDS: &str = "1.70";
+    pub const LEP: &str = "2.50";
     pub const LIVRET_A_CEILING: &str = "22950.00";
     pub const LDDS_CEILING: &str = "12000.00";
     pub const LEP_CEILING: &str = "10000.00";

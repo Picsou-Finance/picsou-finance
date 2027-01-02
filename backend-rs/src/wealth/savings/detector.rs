@@ -194,7 +194,7 @@ mod tests {
                 .default_annual_rate
                 .unwrap()
                 .to_string(),
-            "2.40"
+            "1.70"
         );
         assert_eq!(
             suggest(Some("LEP"))
@@ -202,7 +202,7 @@ mod tests {
                 .default_annual_rate
                 .unwrap()
                 .to_string(),
-            "3.50"
+            "2.50"
         );
     }
 }
