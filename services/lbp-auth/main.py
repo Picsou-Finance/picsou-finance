@@ -38,7 +38,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
 import bank
 
-log = configure_logging("lbp-auth", quiet=("httpx", "httpcore"))
+log = configure_logging("lbp-auth")
 
 # Test seam: tests bind a fake client. The production login drives Chromium.
 bank_client: bank.BankClient = bank.BrowserBankClient()

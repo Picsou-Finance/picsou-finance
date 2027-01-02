@@ -62,7 +62,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from accounts_parser import AccountKind, AccountsFormatError, parse_accounts_listing
 
-log = configure_logging("cic-auth", quiet=("httpx",))
+log = configure_logging("cic-auth")
 
 BASE_URL = os.environ.get("CIC_BASE_URL", "https://www.cic.fr").rstrip("/")
 LOGIN_PATH = "/fr/authentification.html"

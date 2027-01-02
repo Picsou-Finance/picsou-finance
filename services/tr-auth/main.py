@@ -45,7 +45,7 @@ from picsou_sidecar import PendingStore, configure_logging, create_app, safe
 from playwright.async_api import async_playwright
 from pydantic import BaseModel, Field
 
-log = configure_logging("tr-auth", quiet=("httpx",))
+log = configure_logging("tr-auth")
 
 TR_API = "https://api.traderepublic.com"
 TR_APP = "https://app.traderepublic.com"

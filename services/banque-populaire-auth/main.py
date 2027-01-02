@@ -49,7 +49,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
 # httpx logs every request URL at INFO and the authorize URL carries the
 # authorize parameters in its query string.
-log = configure_logging("banque-populaire-auth", quiet=("httpx", "httpcore"))
+log = configure_logging("banque-populaire-auth")
 
 # (request code, exact option text of the establishment picker), observed live
 # 2026-11-05 in this order.

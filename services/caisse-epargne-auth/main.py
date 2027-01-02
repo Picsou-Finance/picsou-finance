@@ -40,7 +40,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
 # httpx logs every request URL at INFO and the authorize URL carries the
 # authorize parameters in its query string.
-log = configure_logging("caisse-epargne-auth", quiet=("httpx", "httpcore"))
+log = configure_logging("caisse-epargne-auth")
 
 # Hosts and apps observed on the real bank. The login and data paths are the shared
 # BPCE ones (services/base/bpce); only these differ from Banque Populaire.

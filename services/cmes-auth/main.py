@@ -79,7 +79,7 @@ from situation_parser import (
     parse_situation,
 )
 
-log = configure_logging("cmes-auth", quiet=("httpx",))
+log = configure_logging("cmes-auth")
 
 BASE_URL = os.environ.get("CMES_BASE_URL", "https://www.creditmutuel-ere.fr").rstrip("/")
 LOGIN_PATH = "/fr/identification/authentification.html"
