@@ -21,7 +21,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
 import bank
 
-log = configure_logging("credit-agricole-auth", quiet=("httpx", "httpcore"))
+log = configure_logging("credit-agricole-auth")
 
 _otp_detail = otp_field_detail("INVALID_OTP")
 

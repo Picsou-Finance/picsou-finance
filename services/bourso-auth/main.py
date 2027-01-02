@@ -59,7 +59,7 @@ from virtual_pad import VirtualPadError, encode_password, extract_challenge, par
 
 # httpx logs every request URL at INFO, and the identity-switch URL embeds a
 # per-session token.
-log = configure_logging("bourso-auth", quiet=("httpx",))
+log = configure_logging("bourso-auth")
 
 BASE_URL = "https://clients.boursobank.com"
 LOGIN_PATH = "/connexion/"

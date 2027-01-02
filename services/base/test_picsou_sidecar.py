@@ -17,7 +17,7 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
 
-from picsou_sidecar import KEY_ENV, KEY_HEADER, PendingStore, SafeFormatter, create_app, key_matches, otp_field_detail, proxy_from_env, safe
+from picsou_sidecar import KEY_ENV, KEY_HEADER, PendingStore, SafeFormatter, configure_logging, create_app, key_matches, otp_field_detail, proxy_from_env, safe
 from picsou_sidecar import contract, upstream_unavailable
 from picsou_sidecar.renewal import renewal_or_raise, renewed_cookies
 
@@ -123,6 +123,28 @@ class LogSafetyTest(unittest.TestCase):
     def test_the_formatter_escapes_the_whole_record(self):
         record = logging.LogRecord("t", logging.INFO, __file__, 1, "path=%s", ("/a\nINFO:t:forged",), None)
         self.assertEqual(SafeFormatter("%(message)s").format(record), "path=/a\\nINFO:t:forged")
+
+    def test_a_request_url_never_reaches_the_log(self):
+        root = logging.getLogger()
+        clients = [logging.getLogger(name) for name in ("httpx", "httpcore")]
+        levels = [(logger, logger.level) for logger in (root, *clients)]
+        handlers = root.handlers[:]
+        self.addCleanup(lambda: [logger.setLevel(level) for logger, level in levels])
+        self.addCleanup(lambda: root.handlers.__setitem__(slice(None), handlers))
+        # basicConfig only acts on a bare root logger, as in a sidecar that starts.
+        root.handlers.clear()
+        for logger in clients:
+            logger.setLevel(logging.NOTSET)
+        stream = io.StringIO()
+        with patch("sys.stderr", stream):
+            log = configure_logging("url-log-test")
+            log.info("the sidecar still logs")
+            answer = httpx.MockTransport(lambda _: httpx.Response(200))
+            with httpx.Client(transport=answer, base_url="https://bank.example") as client:
+                client.get("/update/1;jsessionid=synthetic-session", params={"sessionId": "synthetic-session"})
+
+        self.assertIn("the sidecar still logs", stream.getvalue())
+        self.assertNotIn("synthetic-session", stream.getvalue())
 
 
 _PROXY_VARS = ("HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "NO_PROXY", "no_proxy")

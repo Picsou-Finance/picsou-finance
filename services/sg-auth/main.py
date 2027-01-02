@@ -15,7 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from bank import Bank
 
-log = configure_logging("sg-auth", quiet=("httpx", "httpcore"))
+log = configure_logging("sg-auth")
 
 # Test seam: tests bind a fake. Production drives Chromium.
 bank_client = Bank()

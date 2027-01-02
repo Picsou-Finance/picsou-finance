@@ -312,7 +312,7 @@ async def _fetch_product_info(client: httpx.AsyncClient, session_id: str, int_ac
         products = build_product_info_map(data)
         return products
     except Exception as ex:
-        log.warning("DEGIRO product info lookup failed, falling back to raw productId labels: %s", ex)
+        log.warning("DEGIRO product info lookup failed, falling back to raw productId labels (%s)", type(ex).__name__)
         return {}
 
 

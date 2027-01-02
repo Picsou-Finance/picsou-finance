@@ -49,7 +49,7 @@ from operations_parser import finished_demands, operation_fund_ids, parse_operat
 from savings_parser import SavingsFormatError, fund_code, fund_ids, parse_plans
 
 # httpx logs every URL at INFO, and the redirect after login carries the code.
-log = configure_logging("natixis-auth", quiet=("httpx",))
+log = configure_logging("natixis-auth")
 
 CLIENT_ID = "ad7e6480-cb40-4b44-9149-1738a24460fc"
 REDIRECT_URI = "https://epargnants.interepargne.natixis.fr/"

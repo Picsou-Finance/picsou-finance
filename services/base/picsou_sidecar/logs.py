@@ -6,6 +6,8 @@ import re
 # C0/C1 controls (CR, LF, ESC, NEL...) and the Unicode line/paragraph separators.
 _LOG_UNSAFE = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
 
+_HTTP_CLIENT_LOGGERS = ("httpx", "httpcore")
+
 
 class SafeFormatter(logging.Formatter):
     """Escapes line breaks and control characters in the whole formatted record,
@@ -29,15 +31,13 @@ def safe(value: object, limit: int = 500) -> str:
     return _LOG_UNSAFE.sub("?", text)
 
 
-def configure_logging(name: str, *, quiet: tuple[str, ...] = ()) -> logging.Logger:
-    """INFO logging through SafeFormatter, and the sidecar's own logger.
-
-    `quiet` loggers drop to WARNING: httpx logs every request URL at INFO, and
-    some of those URLs carry login parameters in their query string.
-    """
+def configure_logging(name: str) -> logging.Logger:
+    """INFO logging through SafeFormatter, and the sidecar's own logger."""
     handler = logging.StreamHandler()
     handler.setFormatter(SafeFormatter(logging.BASIC_FORMAT))
     logging.basicConfig(level=logging.INFO, handlers=[handler])
-    for noisy in quiet:
-        logging.getLogger(noisy).setLevel(logging.WARNING)
+    # For every sidecar, not at the caller's choice: httpx logs each request URL at INFO, and a
+    # bank may take its session or a login parameter in the path or the query string.
+    for client in _HTTP_CLIENT_LOGGERS:
+        logging.getLogger(client).setLevel(logging.WARNING)
     return logging.getLogger(name)

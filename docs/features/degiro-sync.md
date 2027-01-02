@@ -66,6 +66,13 @@ pace come from DEGIRO's own login page:
 - The token opens the session once approved, so it is never logged. Asking for an SMS code instead, as the
   page offers, is not supported.
 
+### Session in the request address
+
+DEGIRO takes the session id in the address itself: `?sessionId=` for the account and product reads,
+`;jsessionid=` for the portfolio. `httpx` logs each address at INFO, so the shared
+`configure_logging` keeps the HTTP client loggers at WARNING for every sidecar, and a failed product
+lookup logs the exception type only.
+
 ### Scheduled portfolio reads
 
 The [daily job](scheduler-catch-up.md), optional startup sync and full member

@@ -23,7 +23,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
 import bank
 
-log = configure_logging("bnp-auth", quiet=("httpx", "httpcore"))
+log = configure_logging("bnp-auth")
 
 # Test seam: tests bind a fake client. Production drives Camoufox.
 bank_client = bank.BrowserBankClient()
