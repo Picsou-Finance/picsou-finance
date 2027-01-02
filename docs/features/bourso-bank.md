@@ -174,8 +174,12 @@ to execute. That keeps this sidecar a tenth the size of the Playwright ones.
 4. `POST /connexion/saisie-mot-de-passe` — a *multipart* form with eight fields.
    Anything but a 302 is a failure; the two known French error strings map to
    `INVALID_CREDENTIALS`.
-5. `GET /` — `href="/se-deconnecter"` means signed in, `/securisation` means a
-   second factor.
+5. `GET /`, redirects followed. Ending on `/securisation` or below it means a
+   second factor, whatever the page says: that page carries the logout link too,
+   and a signed-in page may link to it ([#845](https://github.com/Picsou-Finance/picsou-finance/issues/845)).
+   Otherwise `href="/se-deconnecter"` means signed in, unless the account list
+   itself redirects to `/securisation`: that asks for the second factor as well.
+   A list that fails, or says nothing for 10 s, is not taken for parked.
 
 #### The second factor is app-push only
 
@@ -565,6 +569,31 @@ See [the ADR](../decisions/2026-08-11-boursobank-httpx-sidecar.md).
   would flip a debt into an asset.
 - **The trading board is authoritative over the dashboard tile** for a securities
   account: its `total` is the figure the reconciliations ran against.
+- **A session parked on `/securisation` is expired, not signed in.** The home
+  page or the account list that leads there reads as `SESSION_EXPIRED`: only a new
+  login can ask for the app push. `/complete` refuses a validation after which one
+  of them still does. Never test the page text for `/securisation` to decide this.
+  An investment page that leads there only skips its account: the login does not
+  look at that page, so reconnecting would not ask for the push.
+- **An unattended login sends the stored password once.** When it meets a second
+  factor or a page Picsou cannot read, the session is deactivated and the panel
+  asks to reconnect: otherwise every scheduled sync would send the password again.
+  The connector's answer does not say how far the login went, so an unreadable page
+  met before the password is sent ends the session too.
+  If the factor is the app push, the member receives one that nothing waits for.
+  Two answers keep the session, and the next sync signs in again:
+  `UPSTREAM_UNAVAILABLE` (a 408, 429 or 5xx answer or a network failure at any step
+  of the login, or a refused app push), and `FRAUD_ACK_REQUIRED`, whose message says
+  what to do on the bank's site.
+- **Known limit: several identities.** The login checks the account list before
+  the switch to the personal identity, and before any profile notice is dismissed.
+  A list parked only after the switch, or behind such a notice, reads as
+  `SESSION_EXPIRED`, and the next login does not ask for the push. Nobody has
+  reported it.
+- **Known limit: servers at a hosting provider or behind a VPN.** From such an
+  address, `/securisation/validation` can answer "Opération non autorisée" instead
+  of the push form (live test described on #856). No notification is sent, and the
+  login fails with `UPSTREAM_FORMAT_CHANGED`: nothing tells that refusal apart yet.
 - **`API_URL` in `BRS_CONFIG` has escaped slashes** (`https:\/\/…`).
 - **The trading summary splits `account` and `positions` across sections.** Do
   not read them off the same list entry; that is the bug that reported a funded
@@ -600,7 +629,7 @@ See [the ADR](../decisions/2026-08-11-boursobank-httpx-sidecar.md).
 
 ## Verification boundaries
 
-`services/bourso-auth` — 183 tests run inside the built image in CI, including the
+`services/bourso-auth` — its tests run inside the built image in CI, including the
 9 movement-parser tests of `test_transactions.py`: pad decoding
 against the real SVGs (and its refusal on an unknown one), password encoding, the
 dashboard parsed from a real captured page including the third-party filter and
@@ -674,6 +703,8 @@ two-section payload shape, and the existence of a separate ISIN feed.
   [#153](https://github.com/Cloeille/picsou-finance/issues/153) description with
   synthetic HTML. The anchor shape, the label text and the business markers are
   inferred, and the switch has not been run against a real multi-identity access.
+- the **redirects to `/securisation`** — described by members on #845 and #1200,
+  rebuilt here as synthetic pages.
 
 ⚠️ **One limit worth stating.** The completeness check proves every account link
 *of the expected shape* (`/compte/…/{32-hex}/`) was accounted for. It cannot prove
