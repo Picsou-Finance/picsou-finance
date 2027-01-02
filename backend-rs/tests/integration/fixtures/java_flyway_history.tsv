@@ -180,3 +180,7 @@
 180	184	sg sidecar session	SQL	V184__sg_sidecar_session.sql	93463708	t
 181	185	recurring due margin	SQL	V185__recurring_due_margin.sql	-1123141400	t
 182	186	card settlement due date	SQL	V186__card_settlement_due_date.sql	1077712339	t
+183	187	transaction external id alias	SQL	V187__transaction_external_id_alias.sql	-377113106	t
+184	188	transaction import conflict	SQL	V188__transaction_import_conflict.sql	812760936	t
+185	189	transaction alias merge confirmed	SQL	V189__transaction_alias_merge_confirmed.sql	-1276263670	t
+186	190	lbp card budget source	SQL	V190__lbp_card_budget_source.sql	-130840277	t

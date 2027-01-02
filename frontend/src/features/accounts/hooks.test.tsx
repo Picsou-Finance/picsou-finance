@@ -11,6 +11,7 @@ import { useProfileStore } from '@/stores/profile-store'
 const {
   holdings, holdingsBatch, prices, list, updateScpiPosition, updateOwnership, get, accountHistory,
   importExecute, setVisibility, positions, addTransaction, deleteTransaction, updateTransaction,
+  mergeTransactions,
   addSnapshot, updateHolding, deleteHolding, createAccount, updateAccount, deleteAccount,
   restore, importTRTransactions, updateDebtMetadata, updateRealEstateMetadata, refreshValuation, setInstalmentPaid, crowdfundingLoan,
 } = vi.hoisted(() => ({
@@ -30,6 +31,7 @@ const {
   addTransaction: vi.fn(),
   deleteTransaction: vi.fn(),
   updateTransaction: vi.fn(),
+  mergeTransactions: vi.fn(),
   addSnapshot: vi.fn(),
   updateHolding: vi.fn(),
   deleteHolding: vi.fn(),
@@ -57,6 +59,7 @@ vi.mock('./api', () => ({
   accountsApi: {
     holdings, holdingsBatch, prices, list, updateScpiPosition, updateOwnership, get, history: accountHistory,
     importExecute, setVisibility, positions, addTransaction, deleteTransaction, updateTransaction,
+    mergeTransactions,
     addSnapshot, updateHolding, deleteHolding, create: createAccount, update: updateAccount,
     delete: deleteAccount, restore, importTRTransactions, updateDebtMetadata,
     updateRealEstateMetadata, refreshValuation, setInstalmentPaid, crowdfundingLoan,
@@ -71,7 +74,7 @@ vi.mock('@/features/dashboard/api', () => ({
 const {
   useAccount, useAccountHistory, useAccountPositions, useAccounts, useAddSnapshot, useAddTransaction,
   useCreateAccount, useDeleteAccount, useDeleteHolding, useDeleteTransaction, useExecuteImport,
-  useHoldingsWithLivePrices, useImportTRTransactions, usePortfolio, useRefreshValuation,
+  useHoldingsWithLivePrices, useImportTRTransactions, useMergeTransactions, usePortfolio, useRefreshValuation,
   useRestoreAccount, useToggleAccountVisibility, useUpdateAccount, useUpdateDebtMetadata,
   useUpdateHolding, useUpdateOwnership, useUpdateRealEstateMetadata, useUpdateScpiPosition,
   useUpdateTransaction, useManualLoanMutations, useCrowdfundingLoan,
@@ -1178,6 +1181,10 @@ describe('account write cache invalidation', () => {
     ['delete transaction', () => { deleteTransaction.mockResolvedValue(undefined) }, async (wrapper) => {
       const { result } = renderHook(() => useDeleteTransaction(42), { wrapper })
       await act(() => result.current.mutateAsync(1))
+    }],
+    ['merge transaction duplicates', () => { mergeTransactions.mockResolvedValue({ id: 1 }) }, async (wrapper) => {
+      const { result } = renderHook(() => useMergeTransactions(42), { wrapper })
+      await act(() => result.current.mutateAsync({ keepId: 1, removeId: 2 }))
     }],
     ['import TR transactions', () => { importTRTransactions.mockResolvedValue({ inserted: 3, skipped: 0 }) }, async (wrapper) => {
       const { result } = renderHook(() => useImportTRTransactions(42), { wrapper })

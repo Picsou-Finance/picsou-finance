@@ -6,7 +6,7 @@
 //! (the default, [NoAiProvider]) every call abstains with status DISABLED, as Java's
 //! NoopCategorizer does, so a job still runs, logs its calls and applies nothing.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::panic::AssertUnwindSafe;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -355,7 +355,7 @@ async fn apply_results(
         else {
             continue;
         };
-        if tx.category_id.is_some() {
+        if tx.category_id.is_some() || tx.category_manual {
             continue;
         }
         if auto {
@@ -372,9 +372,10 @@ async fn apply_results(
             tx.ai_suggested_category_id = Some(category_id);
             tx.ai_confidence = Some(pct);
         }
-        if repo::save_automatic_categorization(&state.db, &tx).await? {
-            out.insert(*id, auto);
+        if !repo::save_ai_categorization(&state.db, &tx).await? {
+            continue;
         }
+        out.insert(*id, auto);
     }
     Ok(out)
 }
@@ -569,10 +570,29 @@ async fn log_calls(
 ) -> AppResult<()> {
     let now = state.clock.now();
     let mut tx = state.db.begin().await?;
+    // Chunks follow budget order (newest first), while manual merges lock rows by ascending ID.
+    // Acquire the existence locks in that same ID order to prevent a PostgreSQL deadlock, then
+    // retain the chunk order for audit inserts. Key-share locks block deletion but permit the
+    // sync's ordinary transaction updates.
+    let live_ids: HashSet<_> =
+        crate::ledger::transactions::lock_existing_by_ids_and_member(&mut tx, chunk, member_id)
+            .await?
+            .into_iter()
+            .collect();
     for id in chunk {
         let Some(r) = results.get(id) else {
             continue;
         };
+        // A merge can retire the target while the model call is in flight. Lock the target if it
+        // still exists; otherwise record a terminal row with no transaction_id instead of failing
+        // the foreign key and rolling back the whole chunk's audit writes.
+        let live = live_ids.contains(id);
+        let status = if live {
+            r.status.clone()
+        } else {
+            "TARGET_RETIRED".to_owned()
+        };
+        let applied = live && decisions.get(id).copied().unwrap_or(false);
         crate::db::query(
             "INSERT INTO ai_call_log (created_at, member_id, transaction_id, merchant_label, batch_id, provider, model, \
              prompt, response, prompt_tokens, completion_tokens, total_tokens, latency_ms, status, error, chosen_slug, \
@@ -580,7 +600,7 @@ async fn log_calls(
         )
         .bind(now)
         .bind(member_id)
-        .bind(id)
+        .bind(live.then_some(*id))
         .bind(inputs.get(id).map(|i| i.merchant_label.clone()))
         .bind(batch)
         .bind(provider)
@@ -591,11 +611,11 @@ async fn log_calls(
         .bind(r.completion_tokens)
         .bind(r.total_tokens)
         .bind(r.latency_ms)
-        .bind(&r.status)
+        .bind(&status)
         .bind(&r.error)
         .bind(r.suggestion.as_ref().map(|s| s.category_slug.clone()))
         .bind(r.suggestion.as_ref().map(|s| confidence_percent(s.confidence)))
-        .bind(decisions.get(id).copied().unwrap_or(false))
+        .bind(applied)
         .execute(&mut tx)
         .await?;
     }
