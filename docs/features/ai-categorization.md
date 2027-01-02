@@ -126,7 +126,7 @@ preselection, and the To categorize rows open on an empty category field.
 - `backend-rs/src/admin/settings.rs` — enum: `OPENAI`, `OPENROUTER`, `ANTHROPIC`, `OLLAMA`
 - `AiCallLog.java` — JPA entity: per-call audit record (prompt, response, tokens, latency, status, provider/model, chosen category, applied flag)
 - `AiCallLogRepository.java` — JPA repository for `AiCallLog`
-- `backend-rs/src/admin/ai.rs` — `saveAll(List)` persists a batch of call rows, `prune()` enforces the 2000-row retention cap
+- `backend-rs/src/admin/ai.rs` — `saveAll(List)` persists a batch of call rows, `prune()` enforces the retention cap of 2000 rows per member
 - `backend-rs/src/budget/ai_job.rs` — background job: snapshot → chunked concurrent categorize → per-chunk commit → progress tracking; one-per-member guard (`ConcurrentHashMap.compute`)
 - `CategorizationService.java` — `loadAiContext`, `uncategorizedIds`, `inputsFor`, `applyAiResults` are the real entry points consumed by the job service (`aiCategorizeUncategorized` was removed)
 - `backend-rs/src/budget/ai_job.rs` — poll response: `{ running, total, processed, applied, suggested, done, error }`
@@ -180,7 +180,8 @@ member clicks "Categorize with AI" ──► POST /api/transactions/categorize-a
 Every AI call — whether it sets a category, stores a suggestion, or fails — is recorded in the
 `ai_call_log` table (Flyway **V42**). Each row stores: prompt sent, raw model response, input/output
 token counts, latency ms, status, provider + model name, the chosen category slug, and whether it
-was applied. The table is pruned to the **newest 2000 rows** after each write.
+was applied. Each run prunes its own member's rows to the **newest 2000**, never another member's:
+one member's large import must not erase the trace of what the others sent.
 
 Admins read the log in advanced mode, under Settings → AI & Categorization → « Journal des
 demandes »: « Ouvrir le journal » opens a side panel (a sheet on a phone) that sums up the calls
@@ -223,8 +224,8 @@ panel is open.
   Saving the config triggers an immediate cache rebuild in `AiConfigProvider` — no restart needed.
   OpenRouter reuses the OpenAI-compatible client with a different base URL.
 - **Audit log holds financial data.** `ai_call_log` contains the full prompt (which includes
-  merchant label + amount). The endpoint is admin-only; retention is capped at 2000 rows to bound
-  exposure.
+  merchant label + amount). The endpoint is admin-only; retention is capped at 2000 rows per member
+  to bound exposure.
 - **Anthropic requires `max_tokens`.** `AnthropicChatModel.builder()` carries `maxTokens=500` in
   its default options, but `AiChatModelFactory` passes its own `defaultOptions` (for the model id),
   which *replaces* them — so the factory sets `ANTHROPIC_MAX_TOKENS` (4096) itself. Property-based

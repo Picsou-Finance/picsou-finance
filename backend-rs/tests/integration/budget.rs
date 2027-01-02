@@ -2551,6 +2551,20 @@ async fn ai_job_needs_no_member_switch_and_abstains_until_a_provider_is_plugged(
     }
     c.app.state.budget.ai.set(Arc::new(Fixed));
     assert_eq!(c.get("/api/budget/settings").await["aiAvailable"], true);
+    // Both logs are full: this run drops alice's oldest row and none of bob's.
+    let (_, bob) = c.app.create_member("bob", "password-1234").await;
+    for member in [bob, c.member] {
+        picsou::db::query(
+            "INSERT INTO ai_call_log (created_at, member_id, provider, status, applied) \
+             WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 2000) \
+             SELECT $1, $2, 'full', 'OK', false FROM n",
+        )
+        .bind(epoch() - chrono::Duration::days(1))
+        .bind(member)
+        .execute(&c.app.state.db)
+        .await
+        .unwrap();
+    }
     c.client.put("/api/budget/settings").json(&json!({"cycleStartDay": 1, "aiMode": "AUTO_HIGH_CONFIDENCE", "aiConfidenceThreshold": 80})).send().await;
     let r = c
         .client
@@ -2591,6 +2605,15 @@ async fn ai_job_needs_no_member_switch_and_abstains_until_a_provider_is_plugged(
             .await
             .unwrap();
     assert_eq!(logs, 1);
+    for member in [c.member, bob] {
+        let kept: i64 =
+            picsou::db::query_scalar("SELECT COUNT(*) FROM ai_call_log WHERE member_id = $1")
+                .bind(member)
+                .fetch_one(&c.app.state.db)
+                .await
+                .unwrap();
+        assert_eq!(kept, 2000);
+    }
 }
 
 #[tokio::test]
