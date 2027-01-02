@@ -97,11 +97,11 @@ A bank whose container is not running shows as "unavailable" when you sync it.
 `COMPOSE_PROFILES=all-connectors`, or list your banks and stop the other containers as above.
 
 > [!TIP]
-> **A bank stopped syncing after an upgrade?** The app now talks to BoursoBank, CIC, Crédit Mutuel and CIC employee
-> savings, DEGIRO and Natixis itself. To go back to their container, set `APP_NATIVE_SIDECARS=false` in
-> `docker/.env` and add the bank's profile (`bourso`, `cic`, `cmes`, `degiro`, `natixis`), only in
-> `docker/docker-compose.yml` (Helm: `nativeSidecars: false`). Then tell us in an issue: the next release removes
-> these five containers.
+> **A bank stopped syncing after an upgrade?** For BoursoBank, employee savings (CMES), DEGIRO and Natixis,
+> set `APP_NATIVE_SIDECARS=false` in `docker/.env` and add the matching profile (`bourso`, `cmes`, `degiro` or
+> `natixis`) in `docker/docker-compose.yml` to use the container again (Helm uses `nativeSidecars: false`).
+> [CIC and Crédit Mutuel](features/cic-banking.md#deployment-and-upgrades) run inside the app even with this setting.
+> Remove the `cic` profile and any `CIC_AUTH_URL` pointing to the retired container.
 
 ## HTTPS: decide before the first launch
 
@@ -310,7 +310,7 @@ docker run -d --name picsou --restart unless-stopped \
 ```
 
 Everything is under `/data`: `picsou.db`, `.secrets/` and `keys/`. The banks work as [above](#choose-your-banks), with the
-same profiles, except the five that `APP_NATIVE_SIDECARS=false` brings back: they have no container here. Nor is there a `tls`
+same profiles, except the four that `APP_NATIVE_SIDECARS=false` brings back: they have no container here. Nor is there a `tls`
 profile: use [your own proxy](#your-own-reverse-proxy). PostgreSQL remains the default for several members.
 
 ### Back up SQLite
@@ -396,7 +396,7 @@ Everything is optional. `docker/.env.example` holds the same variables with thei
 | `PICSOU_TAG` | `latest` | Version of the app and its connectors |
 | `COMPOSE_PROFILES` | empty | [Connectors](#choose-your-banks) and `tls`. Empty: the app and the database only |
 | `APP_SIDECAR_API_KEY` | none | Required with a connector. `openssl rand -base64 32`. After a change, recreate the app and every connector together |
-| `APP_NATIVE_SIDECARS` | `true` | `false` brings back the containers of BoursoBank, CIC, CMES, DEGIRO and Natixis until the next release removes them |
+| `APP_NATIVE_SIDECARS` | `true` | `false` brings back the containers of BoursoBank, CMES, DEGIRO and Natixis |
 | `DATABASE_URL` | PostgreSQL | `sqlite:///data/picsou.db`, or a `postgres://` or `postgresql://` address. Wins over `SPRING_DATASOURCE_URL` |
 | `POSTGRES_PASSWORD` | `picsou` | Set before the first launch. Shared by the app and PostgreSQL |
 | `JWT_SECRET` | generated | `openssl rand -base64 48` |
@@ -404,7 +404,7 @@ Everything is optional. `docker/.env.example` holds the same variables with thei
 | `APP_TELEMETRY_DSN` | empty | Anonymous reports. Empty: the collector of an official release, and nothing is sent before an administrator accepts ([details](features/telemetry.md)). An address: your own collector. `off`: no reports and no question |
 | `APP_USERNAME`, `APP_PASSWORD_HASH` | none | Create the administrator without the wizard: `htpasswd -bnBC 12 "" YOUR_PASSWORD \| tr -d ':\r\n'` |
 | `ENABLEBANKING_*` | none | Configure Enable Banking without the wizard. The return address must be `https://` |
-| `<BANK>_AUTH_URL` | `http://<bank>-auth:8001` (`revolut`: port 8002) | Address of a connector you run elsewhere, for example `BNP_AUTH_URL`. It also wins over `APP_NATIVE_SIDECARS`. The names are in [`sidecars.tsv`](../backend-rs/src/sidecars.tsv) |
+| `<BANK>_AUTH_URL` | `http://<bank>-auth:8001` (`revolut`: port 8002) | Address of a connector you run elsewhere, for example `BNP_AUTH_URL`. `CIC_AUTH_URL` defaults to `native://cic-auth`. It also wins over `APP_NATIVE_SIDECARS`. The names are in [`sidecars.tsv`](../backend-rs/src/sidecars.tsv) |
 
 The password hash contains `$` signs. Write it as it is in `docker/.env`, without quotes. In a shell, always use single
 quotes: `export APP_PASSWORD_HASH='$2a$12$...'`.

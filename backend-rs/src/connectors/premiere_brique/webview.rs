@@ -202,7 +202,7 @@ pub async fn status(
         }
         return Err(client.map_status(what, &raw, None).into());
     }
-    let answer: BridgeAnswer = client.decode(what, &raw)?.unwrap_or_default();
+    let answer: BridgeAnswer = client.decode(what, raw)?.unwrap_or_default();
     if answer.status.as_deref() == Some("WAITING_LOGIN") {
         return Ok(StatusResponse::of("WAITING_LOGIN"));
     }

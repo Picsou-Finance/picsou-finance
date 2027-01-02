@@ -1,6 +1,7 @@
 import { Bank } from '@phosphor-icons/react'
 import { useTranslation } from "react-i18next"
 import { SidecarSessionPanel } from "@/components/sync/SidecarSessionPanel"
+import { CicAccountSelection } from "./CicAccountSelection"
 
 interface CicPanelProps {
   onConnected?: () => void
@@ -15,6 +16,9 @@ export function CicPanel({ onConnected }: CicPanelProps = {}) {
   return (
     <SidecarSessionPanel
       provider="cic"
+      renderAccountSettings={({ syncStatus, lastSyncCompletedAt }) => (
+        <CicAccountSelection attempt={`${syncStatus}/${lastSyncCompletedAt}`} />
+      )}
       translationPrefix="sync.cic"
       fieldIdPrefix="cic"
       loginIcon={Bank}
