@@ -2227,6 +2227,7 @@ export interface FlowLink {
 }
 
 export interface CashflowFlowResponse {
+  cardSettlementOverlap?: Record<string, number>
   period: CashflowPeriod
   from: string
   to: string
