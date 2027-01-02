@@ -138,6 +138,12 @@ vi.mock('@/components/sync/AmundiPanel', () => ({
   ),
 }))
 
+vi.mock('@/components/sync/GroupamaEsPanel', () => ({
+  GroupamaEsPanel: ({ onConnected }: { onConnected?: () => void }) => (
+    <button onClick={() => connect('groupama-es', onConnected)}>groupama-es-wizard</button>
+  ),
+}))
+
 vi.mock('@/components/sync/CaisseEpargnePanel', () => ({
   CaisseEpargnePanel: ({ onConnected }: { onConnected?: () => void }) => (
     <button onClick={() => connect('caisse-epargne', onConnected)}>caisse-epargne-wizard</button>
@@ -561,6 +567,7 @@ describe('AddAccountModal Finary wizard', () => {
 describe.each([
   ['sync.bourseDirect.title', 'bourse-direct'],
   ['sync.amundi.title', 'amundi'],
+  ['sync.groupamaEs.title', 'groupama-es'],
   ['sync.ibkr.title', 'ibkr'],
   ['sync.caisseEpargne.title', 'caisse-epargne'],
   ['sync.banquePopulaire.title', 'banque-populaire'],

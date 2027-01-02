@@ -76,6 +76,12 @@ pub struct AccountResponse {
     /// Share the edit rule without exposing the connector's external account ID.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub provider_locked: bool,
+    /// Keep a renamed plan reconnectable without revealing its private external ID.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub is_synced_groupama: bool,
+    /// A sync owns these positions. Their unit cost may still be editable.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub holding_deletion_locked: bool,
     /// The viewer pinned the account to their dashboard; omitted when false.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub dashboard_pinned: bool,
@@ -84,6 +90,7 @@ pub struct AccountResponse {
 impl AccountResponse {
     /// AccountResponse.from: the row and its live EUR value, nothing embedded yet.
     pub fn from_account(a: &Account, balance_eur: Decimal) -> Self {
+        let is_synced_groupama = crate::ledger::providers::is_synced_groupama(a);
         Self {
             id: a.id,
             name: a.name.clone(),
@@ -122,6 +129,8 @@ impl AccountResponse {
             is_insurer_contract: crate::ledger::providers::is_insurer_contract(a),
             can_take_over: a.can_be_taken_over(),
             provider_locked: super::connection::provider_names_the_bank(a),
+            is_synced_groupama,
+            holding_deletion_locked: is_synced_groupama,
             dashboard_pinned: false,
         }
     }

@@ -65,6 +65,7 @@ separated by commas:
 | CORUM | `corum` | Chromium |
 | Crédit Agricole (not connected to the app yet) | `credit-agricole` | none |
 | Fortuneo | `fortuneo` | Chromium |
+| [Groupama Épargne Salariale (PEE)](features/groupama-epargne-salariale.md) | `groupama-es` | Chromium |
 | La Banque Postale | `lbp` | Chromium |
 | La Première Brique | `premiere-brique` | Camoufox |
 | Revolut | `revolut` | Firefox, which you drive from Picsou |

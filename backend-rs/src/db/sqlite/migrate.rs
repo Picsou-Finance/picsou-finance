@@ -78,6 +78,9 @@ const V31_SG_SIDECAR_SESSION: &str = include_str!("migrations/V31__sg_sidecar_se
 
 const V32_RECURRING_DUE_MARGIN: &str = include_str!("migrations/V32__recurring_due_margin.sql");
 
+const V33_GROUPAMA_ES_SIDECAR_SESSION: &str =
+    include_str!("migrations/V33__groupama_es_sidecar_session.sql");
+
 /// Metadata table tracking applied SQLite schema migrations.
 pub const HISTORY_TABLE: &str = "picsou_sqlite_migrations";
 
@@ -366,6 +369,13 @@ pub fn migrations() -> Vec<SqliteMigration> {
             sql: V32_RECURRING_DUE_MARGIN,
             checksum: sha256_checksum(V32_RECURRING_DUE_MARGIN),
             mode: MigrationMode::Transactional,
+        },
+        SqliteMigration {
+            version: "33",
+            description: "groupama es sidecar session",
+            sql: V33_GROUPAMA_ES_SIDECAR_SESSION,
+            checksum: sha256_checksum(V33_GROUPAMA_ES_SIDECAR_SESSION),
+            mode: MigrationMode::TableRebuild,
         },
     ]
 }
@@ -1791,5 +1801,43 @@ mod tests {
             Ok(())
         })
         .expect("v32");
+    }
+
+    #[test]
+    fn v33_preserves_sessions_credentials_and_deleted_ids_when_adding_groupama() {
+        let db = SqliteDb::open_in_memory().expect("open in-memory SQLite");
+        let all = migrations();
+        db.with_conn(|conn| {
+            assert_eq!(migrate_with(conn, &all[..32])?, 32);
+            conn.execute_batch(
+                "INSERT INTO family_member (id, display_name, is_managed) VALUES (1, 'Test', 0);
+                 INSERT INTO sidecar_session (id, bank, member_id, session_state, encrypted_credentials)
+                 VALUES (1, 'AMEX', 1, 'a', 'amex-enc'), (2, 'LINXEA', 1, 'l', 'linxea-enc'),
+                        (3, 'BRICKS', 1, 'b', NULL), (4, 'CMES', 1, 'c', NULL),
+                        (5, 'SOCIETE_GENERALE', 1, 'sg', NULL), (50, 'CIC', 1, 'old', NULL);
+                 DELETE FROM sidecar_session WHERE id = 50;
+                 UPDATE sidecar_session SET last_successful_sync_at = '2026-01-02T03:04:05.000000Z',
+                    sync_status = 'FAILED', last_sync_error = 'SESSION_EXPIRED' WHERE id IN (3, 5);
+                 CREATE TEMP TABLE saved AS SELECT * FROM sidecar_session;",
+            )?;
+            let groupama = "INSERT INTO sidecar_session (bank, member_id, session_state)
+                            VALUES ('GROUPAMA_ES', 1, 'test')";
+            assert!(conn.execute(groupama, []).is_err());
+            assert_eq!(migrate_with(conn, &all[..33])?, 1);
+            let unchanged: i64 = conn.query_row(
+                "SELECT count(*) FROM (SELECT * FROM saved INTERSECT SELECT * FROM sidecar_session)",
+                [], |row| row.get(0),
+            )?;
+            assert_eq!(unchanged, 5);
+            conn.execute(groupama, [])?;
+            assert!(conn.last_insert_rowid() > 50);
+            assert!(conn.execute("UPDATE sidecar_session SET encrypted_credentials = 'blocked'
+                                  WHERE bank = 'GROUPAMA_ES'", []).is_err());
+            assert!(super::super::query_foreign_key_violations(conn)?.is_empty());
+            migrate_with(conn, &all)?;
+            Ok(())
+        })
+        .expect("v33");
+        db.verify_schema().expect("schema parity after V33");
     }
 }

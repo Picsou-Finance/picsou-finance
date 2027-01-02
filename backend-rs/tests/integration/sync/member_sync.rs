@@ -154,7 +154,7 @@ async fn resync_scheduled_runs_every_connected_source_in_canonical_order() {
 
     let sources: Vec<&str> = results.iter().map(|r| r.source.as_str()).collect();
     assert_eq!(sources, CANONICAL_ORDER);
-    assert_eq!(results.len(), 31);
+    assert_eq!(results.len(), 32);
 
     // Revolut precedes Enable Banking; Louve is last.
     assert_eq!(results[0].source, "revolut");
@@ -162,8 +162,10 @@ async fn resync_scheduled_runs_every_connected_source_in_canonical_order() {
     assert_eq!(results[2].source, "enable-banking-retry");
     assert_eq!(results[16].source, "degiro");
     assert_eq!(results[16].status, SyncStatus::Synced);
-    assert_eq!(results[29].source, "sofidy");
-    assert_eq!(results[30].source, "louve");
+    assert_eq!(results[18].source, "groupama-es");
+    assert_eq!(results[18].status, SyncStatus::Synced);
+    assert_eq!(results[30].source, "sofidy");
+    assert_eq!(results[31].source, "louve");
 
     assert_eq!(
         sidecars.calls(),
@@ -177,6 +179,7 @@ async fn resync_scheduled_runs_every_connected_source_in_canonical_order() {
             "amex",
             "degiro",
             "cmes",
+            "groupama-es",
             "cic",
             "corum",
             "natixis",
@@ -241,20 +244,29 @@ async fn resync_for_user_includes_degiro_and_filters_in_canonical_order() {
     let mid = member_id(&app).await;
 
     let full = member_sync::resync_for_user(&app.state, mid, None).await;
-    assert_eq!(full.len(), 31);
+    assert_eq!(full.len(), 32);
     let degiro = full.iter().find(|r| r.source == "degiro").unwrap();
     assert_eq!(degiro.status, SyncStatus::Synced);
     assert!(sidecars.calls().contains(&"degiro"));
 
     sidecars.calls.lock().unwrap().clear();
-    let filter: HashSet<String> = ["louve", "amundi", "revolut", "unknown-source"]
-        .into_iter()
-        .map(str::to_owned)
-        .collect();
+    let filter: HashSet<String> = [
+        "louve",
+        "groupama-es",
+        "amundi",
+        "revolut",
+        "unknown-source",
+    ]
+    .into_iter()
+    .map(str::to_owned)
+    .collect();
     let subset = member_sync::resync_for_user(&app.state, mid, Some(&filter)).await;
     let subset_sources: Vec<&str> = subset.iter().map(|r| r.source.as_str()).collect();
-    assert_eq!(subset_sources, vec!["revolut", "amundi", "louve"]);
-    assert_eq!(sidecars.calls(), vec!["revolut", "amundi"]);
+    assert_eq!(
+        subset_sources,
+        vec!["revolut", "amundi", "groupama-es", "louve"]
+    );
+    assert_eq!(sidecars.calls(), vec!["revolut", "amundi", "groupama-es"]);
 }
 
 #[tokio::test]

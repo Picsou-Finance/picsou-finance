@@ -92,6 +92,8 @@ function mockStatusEndpoints(exchanges: unknown[] = [], sidecars?: Map<string, u
         return Promise.resolve({ data: corumStatus })
       case '/cmes/status':
         return Promise.resolve({ data: cmesStatus })
+      case '/groupama-es/status':
+        return Promise.resolve({ data: AMUNDI_INACTIVE })
       case '/natixis/status':
         return Promise.resolve({ data: natixisStatus })
       case '/cic/status':
@@ -1160,6 +1162,40 @@ describe('SyncAllModal session providers', () => {
     fireEvent.click(within(row).getByRole('button'))
     await expectSignInView('sync.cmes.login')
     expect(apiPost).not.toHaveBeenCalledWith('/cmes/sync')
+  })
+
+  it.each([
+    ['a manual account', { isManual: true }],
+    ['another connector', { isManual: false, holdingDeletionLocked: true }],
+  ] as const)('does not reconnect Groupama when %s uses its provider name', async (_, source) => {
+    accountsFixture = [TR_ACCOUNT, { ...AMUNDI_ACCOUNT, provider: 'Groupama Épargne Salariale', ...source }]
+    renderModal()
+
+    await screen.findByText('Trade Republic')
+    expect(screen.queryByText('Groupama Épargne Salariale')).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['Groupama Épargne Salariale', 'EMPLOYEE_SAVINGS'],
+    ['Renamed provider', 'PER'],
+  ])('keeps Groupama reconnect after disconnect with provider %s and type %s', async (provider, type) => {
+    accountsFixture = [TR_ACCOUNT, { ...AMUNDI_ACCOUNT, provider, type, isSyncedGroupama: true }]
+    renderModal()
+
+    const row = (await screen.findByText('Groupama Épargne Salariale')).closest('li') as HTMLElement
+    expect(within(row).getByText('sync.all.sessionExpired')).toBeInTheDocument()
+    expect(within(row).getByRole('button', { name: 'sync.all.reconnect' })).toBeEnabled()
+  })
+
+  it('opens the Groupama sign-in form in the dialog when a saved PEE session expires', async () => {
+    mockStatusEndpoints([], new Map([['/groupama-es/status', {
+      ...AMUNDI_INACTIVE, syncStatus: 'FAILED', lastSyncError: 'SESSION_EXPIRED',
+    }]]))
+    renderModal()
+    const row = (await screen.findByText('Groupama Épargne Salariale')).closest('li') as HTMLElement
+    fireEvent.click(within(row).getByRole('button', { name: 'sync.all.reconnect' }))
+    await expectSignInView('sync.groupamaEs.login')
+    expect(apiPost).not.toHaveBeenCalled()
   })
 
   it('lists and syncs a live Natixis Interépargne session', async () => {

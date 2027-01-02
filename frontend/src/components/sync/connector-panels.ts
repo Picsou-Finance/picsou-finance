@@ -12,6 +12,7 @@ import { CmesPanel } from './CmesPanel'
 import { CorumPanel } from './CorumPanel'
 import { DegiroPanel } from './DegiroPanel'
 import { FortuneoPanel } from './FortuneoPanel'
+import { GroupamaEsPanel } from './GroupamaEsPanel'
 import { IbkrPanel } from './IbkrPanel'
 import { LbpPanel } from './LbpPanel'
 import { LouvePanel } from './LouvePanel'
@@ -41,6 +42,7 @@ export const CONNECTOR_PANELS = {
   corum: CorumPanel,
   degiro: DegiroPanel,
   fortuneo: FortuneoPanel,
+  'groupama-es': GroupamaEsPanel,
   ibkr: IbkrPanel,
   lbp: LbpPanel,
   louve: LouvePanel,
