@@ -83,6 +83,7 @@ const AUTH_RATE_LIMITED: &str =
     "Too many authentication attempts. Please wait before trying again.";
 const SYNC_RATE_LIMITED: &str =
     "Too many Trade Republic synchronization requests. Please wait before retrying.";
+const IMPORT_RATE_LIMITED: &str = "Too many import requests. Please wait a moment.";
 static TAN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(?:\d{4}|\d{6})$").expect("regex"));
 
 /// The PIN is a 4-digit code or a password: any non-empty string up to 128 characters.
@@ -167,8 +168,10 @@ async fn reconnect(
 async fn complete(
     State(state): State<AppState>,
     auth: Auth,
+    ip: ClientIp,
     Json(req): Json<CompleteRequest>,
 ) -> AppResult<AxumJson<SessionStatusResponse>> {
+    consume(&state, &policies::TR_COMPLETE, &ip, AUTH_RATE_LIMITED)?;
     let process_id = req.process_id.unwrap_or_default();
     Ok(AxumJson(
         sync::complete_auth(&state, &process_id, req.tan.as_deref(), auth.member_id).await?,
@@ -194,8 +197,10 @@ async fn status(
 async fn import_accounts(
     State(state): State<AppState>,
     auth: Auth,
+    ip: ClientIp,
     request: Request,
 ) -> AppResult<AxumJson<Vec<serde_json::Value>>> {
+    consume(&state, &policies::SYNC, &ip, IMPORT_RATE_LIMITED)?;
     let csv = multipart::file_part(request, "file").await?;
     let saved = csv::import_accounts(&state, &csv, auth.member_id).await?;
     let mut responses = Vec::with_capacity(saved.len());
@@ -215,9 +220,11 @@ async fn import_accounts(
 async fn import_transactions(
     State(state): State<AppState>,
     auth: Auth,
+    ip: ClientIp,
     Path(id): Path<i64>,
     request: Request,
 ) -> AppResult<AxumJson<ImportResult>> {
+    consume(&state, &policies::SYNC, &ip, IMPORT_RATE_LIMITED)?;
     let csv = multipart::file_part(request, "file").await?;
     Ok(AxumJson(
         csv::import_transactions_csv(&state, id, &csv, auth.member_id).await?,

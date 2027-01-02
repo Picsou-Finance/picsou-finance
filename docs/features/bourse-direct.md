@@ -68,7 +68,8 @@ it reliably.
 
 Authentication stores the encrypted session in a short database transaction,
 then queues portfolio work on the managed `bourseDirectSyncExecutor`. Manual
-`POST /api/bourse-direct/sync` also returns `202 Accepted` immediately. The UI
+`POST /api/bourse-direct/sync` also returns `202 Accepted` immediately, at most 10
+times per minute per IP, shared with the other banks' syncs. The UI
 polls `GET /api/bourse-direct/status` while the state is `QUEUED` or `RUNNING`.
 
 ```text

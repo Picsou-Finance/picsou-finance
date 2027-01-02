@@ -94,7 +94,8 @@ rejections are mapped to stable error codes so the frontend can distinguish
 reconnect, retry and investor-profile actions.
 
 The backend rate-limits initiate and complete endpoints separately from normal
-API traffic. Its standard CSRF, authorization and ownership checks still apply.
+API traffic, and a manual sync shares the limit of the other banks' syncs (10 per
+minute per IP). Its standard CSRF, authorization and ownership checks still apply.
 
 ## Account discovery and mapping
 

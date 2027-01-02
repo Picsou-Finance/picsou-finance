@@ -51,6 +51,8 @@ const NOT_APPROVED: &str = "The login was not approved in the DEGIRO app. Please
 const NO_RESPONSE: &str = "No response from the DEGIRO service. Please try again later.";
 const EXPIRED: &str = "Your DEGIRO session has expired. Please reconnect from the DEGIRO page.";
 const RATE_LIMITED: &str = "Too many DEGIRO authentication attempts. Please wait before retrying.";
+const SYNC_RATE_LIMITED: &str =
+    "Too many DEGIRO synchronization requests. Please wait before retrying.";
 
 static SIX_DIGITS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\d{6}$").expect("regex"));
 
@@ -316,7 +318,12 @@ async fn complete(
     ))
 }
 
-async fn sync_now(State(state): State<AppState>, auth: Auth) -> AppResult<AxumJson<Value>> {
+async fn sync_now(
+    State(state): State<AppState>,
+    auth: Auth,
+    ip: ClientIp,
+) -> AppResult<AxumJson<Value>> {
+    consume(&state, &policies::DEGIRO_SYNC, &ip, SYNC_RATE_LIMITED)?;
     Ok(AxumJson(sync(&state, auth.member_id).await?))
 }
 

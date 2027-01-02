@@ -26,9 +26,12 @@ pub use self::response::AccountResponse;
 pub use self::service::{DEFAULT_LOGO_KEY, ResyncSummary, remove_wallet, resync_all};
 use crate::AppState;
 use crate::auth::Auth;
+use crate::connectors::sidecar::web::consume;
 use crate::db::AsDbHandle;
 use crate::error::{AppError, AppResult};
+use crate::http::client_ip::ClientIp;
 use crate::http::json::{Path, read_json};
+use crate::http::rate_limit::policies;
 use crate::ledger::sync_values::java_trim;
 use crate::routes::Routes;
 
@@ -179,13 +182,17 @@ fn bind_request(body: &Value) -> AppResult<service::NewWallet> {
     })
 }
 
+const RATE_LIMITED: &str = "Too many wallet requests. Please wait a moment before trying again.";
+
 async fn add_wallet(
     State(state): State<AppState>,
     auth: Auth,
+    ip: ClientIp,
     request: Request,
 ) -> AppResult<axum::Json<AccountResponse>> {
     let body: Value = read_json(request, &state).await?;
     let request = bind_request(&body)?;
+    consume(&state, &policies::WALLET_SYNC, &ip, RATE_LIMITED)?;
     Ok(axum::Json(
         service::add_wallet(&state, request, auth.member_id).await?,
     ))
@@ -194,8 +201,10 @@ async fn add_wallet(
 async fn sync(
     State(state): State<AppState>,
     auth: Auth,
+    ip: ClientIp,
     Path(id): Path<i64>,
 ) -> AppResult<axum::Json<AccountResponse>> {
+    consume(&state, &policies::WALLET_SYNC, &ip, RATE_LIMITED)?;
     Ok(axum::Json(service::sync(&state, id, auth.member_id).await?))
 }
 

@@ -71,6 +71,10 @@ Holdings and cash are replaced only from a complete snapshot: a payload carrying
 - `FinaryApiSyncService` uses a `ConcurrentHashMap` with 10-minute expiry (cleaned every 60s by `@Scheduled`).
 - Cache tokens are UUIDs. The preview+execute must complete within the TTL or the user must re-upload.
 
+### Limits
+
+- Per IP: 5 logins per 15 minutes, and 10 `check-totp`, `api-sync/preview` and `api-sync/auto` together per 15 minutes. Each of those signs in to Finary again, and a preview carries a second factor someone could otherwise guess. `api-sync/execute` only writes the preview already in memory. The file's preview and import share the limit of the other file imports.
+
 ### Auto-sync
 
 `FinaryApiSyncService.autoSync(memberId)` is the fast path when all Finary accounts are already known to Picsou (i.e., every account returned by the preview has a matching `externalAccountId` in the DB):

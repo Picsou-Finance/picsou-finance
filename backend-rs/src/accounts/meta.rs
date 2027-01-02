@@ -5,6 +5,7 @@ use std::sync::LazyLock;
 
 use async_trait::async_trait;
 use axum::extract::State;
+use axum::http::StatusCode;
 use chrono::{DateTime, NaiveDate, Utc};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -20,7 +21,9 @@ use crate::AppState;
 use crate::auth::Auth;
 use crate::db::{self, AsDbHandle, DbExec, DbHandle};
 use crate::error::{AppError, AppResult};
+use crate::http::client_ip::ClientIp;
 use crate::http::json::Path;
+use crate::http::rate_limit::policies;
 use crate::ledger::model::{AccountType, Debt, ValuationMode};
 use crate::ledger::prices::PriceNeeds;
 use crate::ledger::{access, accounts, liabilities, loans, members, purchase_history, valuation};
@@ -864,8 +867,19 @@ async fn save_scpi(db: impl DbExec<'_>, p: &ScpiPosition, at: DateTime<Utc>) -> 
 pub async fn refresh_valuation(
     State(state): State<AppState>,
     auth: Auth,
+    ip: ClientIp,
     Path(id): Path<i64>,
 ) -> AppResult<axum::Json<serde_json::Value>> {
+    // Each estimate asks the address, sales and price index services.
+    if !state
+        .limits
+        .try_consume(&policies::PROPERTY_VALUATION, &ip.as_java_string())
+    {
+        return Err(AppError::status(
+            StatusCode::TOO_MANY_REQUESTS,
+            "Too many valuation requests. Please wait a moment.",
+        ));
+    }
     {
         let mut conn = state.db.pool_handle();
         let account =

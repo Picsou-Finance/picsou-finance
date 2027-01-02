@@ -30,8 +30,11 @@ use self::model::ExchangeType;
 use self::seams::{AccountResponder, CryptoLogos, LedgerAccountResponder, NoCryptoLogos};
 use crate::AppState;
 use crate::auth::Auth;
+use crate::connectors::sidecar::web::consume;
 use crate::error::AppResult;
+use crate::http::client_ip::ClientIp;
 use crate::http::json::{Errors, Json, Path, Validate};
+use crate::http::rate_limit::policies;
 use crate::routes::Routes;
 
 pub fn register(routes: &mut Routes) {
@@ -114,11 +117,15 @@ impl Validate for AddExchangeRequest {
     }
 }
 
+const RATE_LIMITED: &str = "Too many exchange requests. Please wait a moment before trying again.";
+
 async fn add(
     State(state): State<AppState>,
     auth: Auth,
+    ip: ClientIp,
     Json(request): Json<AddExchangeRequest>,
 ) -> AppResult<Response> {
+    consume(&state, &policies::EXCHANGE_SYNC, &ip, RATE_LIMITED)?;
     let Some(exchange) = request.exchange_type else {
         return Err(crate::error::AppError::BadRequest(
             "An exchange type is required.".into(),
@@ -137,8 +144,10 @@ async fn add(
 async fn sync_one(
     State(state): State<AppState>,
     auth: Auth,
+    ip: ClientIp,
     Path(id): Path<i64>,
 ) -> AppResult<Response> {
+    consume(&state, &policies::EXCHANGE_SYNC, &ip, RATE_LIMITED)?;
     let account = sync(&state, id, auth.member_id).await?;
     Ok(axum::Json(account).into_response())
 }

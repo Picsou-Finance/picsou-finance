@@ -24,6 +24,7 @@ use crate::auth::Auth;
 use crate::clock::AppClock;
 use crate::db::AsDbHandle;
 use crate::error::{AppError, AppResult};
+use crate::http::client_ip::ClientIp;
 use crate::http::json::{Errors, Json, Validate};
 use crate::ledger::accounts::{self, NewAccount};
 use crate::ledger::manual_ledger;
@@ -34,6 +35,7 @@ use crate::ledger::sync_values::java_is_blank;
 use crate::ledger::valuation;
 use crate::routes::Routes;
 use crate::sync::after_import;
+use crate::transfer::import_rate_limit;
 use crate::transfer::preview_store::PreviewStore;
 use crate::transfer::upload::{MAX_UPLOAD_BYTES, MultipartForm};
 
@@ -361,8 +363,10 @@ fn transaction_count(data: &ParsedData, account: &ParsedAccount) -> usize {
 async fn preview(
     State(state): State<AppState>,
     auth: Auth,
+    ip: ClientIp,
     form: MultipartForm,
 ) -> AppResult<axum::Json<PreviewResponse>> {
+    import_rate_limit(&state, &ip)?;
     let file = form.file("file")?;
     if file.is_empty() {
         // POI's EmptyFileException, an IllegalArgumentException.
@@ -436,8 +440,10 @@ async fn preview(
 async fn import_data(
     State(state): State<AppState>,
     auth: Auth,
+    ip: ClientIp,
     Json(req): Json<ImportRequest>,
 ) -> AppResult<axum::Json<ImportResultResponse>> {
+    import_rate_limit(&state, &ip)?;
     // ConcurrentHashMap.get(null) throws: a 500, as in Java.
     let token = req
         .file_token

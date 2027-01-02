@@ -384,6 +384,12 @@ whose Retry clears it.
 
 `SchedulerService.dailyBankSync()` calls `retry_failed_reporting(memberId)` (after `resync_all_reporting`) for every member. It finds all retryable FAILED requisitions — excluding those with `error_code = 'ENABLE_BANKING_NO_ACCOUNTS'`, since an authorized session that shares no accounts cannot succeed on retry until the member acts in the Enable Banking Control Panel (or re-consents) and reconnects — and calls `retry_sync()` for each. If accounts are now populated, the requisition transitions to LINKED (clearing `error_code`) and accounts are upserted. If a previously pending session is now `AUTHORIZED` with zero accounts, `retry_sync()` persists `error_code = 'ENABLE_BANKING_NO_ACCOUNTS'` so background retries stop from that point on. Enable Banking sessions are valid for the consent length asked at `/auth` (`valid_until`), so there is ample time for banks that take hours to asynchronously populate accounts while still pending (observed: Boursorama ~4 h+). An already-`LINKED` requisition keeps `LINKED` on a transient empty resync.
 
+### Rate limits
+
+Per IP, each endpoint on a budget of its own: 10 requests a minute for the countries, a new connection, its
+return from the bank and the manual retry of a session, 60 a minute for the bank search, which sends several
+while a name is typed. Each of them asks Enable Banking.
+
 ### Direct connector controls
 
 The [shared controls](../decisions/2026-12-14-connector-controls.md) cover identifiers,

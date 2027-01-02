@@ -259,7 +259,7 @@ async fn payload_validation_rejects_an_oversized_login_and_a_malformed_code() {
 }
 
 #[tokio::test]
-async fn the_sixth_authentication_attempt_is_rate_limited_and_sync_is_not() {
+async fn the_sixth_authentication_attempt_is_rate_limited_on_its_own_budget() {
     let sidecar = MockServer::start().await;
     fail(&sidecar, "/initiate", 401, json!({})).await;
     let app = app_with_sidecar(URL, &sidecar).await;
@@ -284,9 +284,8 @@ async fn the_sixth_authentication_attempt_is_rate_limited_and_sync_is_not() {
         limited.json()["detail"],
         "Too many Fortuneo authentication attempts. Please wait before retrying."
     );
-    for _ in 0..12 {
-        assert_eq!(client.post("/api/fortuneo/sync").send().await.status, 422);
-    }
+    let sync = client.post("/api/fortuneo/sync").send().await;
+    assert_eq!(sync.status, 422, "the sync budget is separate");
 }
 
 #[tokio::test]

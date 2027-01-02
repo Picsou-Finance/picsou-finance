@@ -17,8 +17,11 @@ use axum::response::{IntoResponse, Response};
 
 use crate::AppState;
 use crate::auth::Auth;
+use crate::connectors::sidecar::web::consume;
 use crate::error::{AppError, AppResult};
+use crate::http::client_ip::ClientIp;
 use crate::http::json::read_json;
+use crate::http::rate_limit::policies;
 pub use crate::ledger::instrument::TickerResult;
 use crate::ledger::sync_values::java_trim;
 use crate::routes::Routes;
@@ -138,6 +141,11 @@ fn unsupported(content_type: &str) -> AppError {
     )
 }
 
+const AUTH_RATE_LIMITED: &str =
+    "Too many Finary authentication attempts. Please wait before retrying.";
+const SYNC_RATE_LIMITED: &str =
+    "Too many Finary synchronization requests. Please wait before retrying.";
+
 pub fn register(routes: &mut Routes) {
     routes
         .get("/api/finary/status", status)
@@ -159,8 +167,10 @@ async fn status(
 async fn login(
     State(state): State<AppState>,
     auth: Auth,
+    ip: ClientIp,
     Body(request): Body<LoginRequest>,
 ) -> AppResult<Response> {
+    consume(&state, &policies::FINARY_AUTH, &ip, AUTH_RATE_LIMITED)?;
     service::login(
         &state,
         auth.member_id,
@@ -174,7 +184,9 @@ async fn login(
 async fn check_totp(
     State(state): State<AppState>,
     auth: Auth,
+    ip: ClientIp,
 ) -> AppResult<axum::Json<CheckTotpResponse>> {
+    consume(&state, &policies::FINARY_SYNC, &ip, SYNC_RATE_LIMITED)?;
     Ok(axum::Json(
         service::check_totp(&state, auth.member_id).await?,
     ))
@@ -197,8 +209,10 @@ fn totp_param(query: Option<&str>) -> Option<String> {
 async fn preview(
     State(state): State<AppState>,
     auth: Auth,
+    ip: ClientIp,
     RawQuery(query): RawQuery,
 ) -> AppResult<axum::Json<PreviewResponse>> {
+    consume(&state, &policies::FINARY_SYNC, &ip, SYNC_RATE_LIMITED)?;
     let totp = totp_param(query.as_deref());
     Ok(axum::Json(
         service::preview(&state, auth.member_id, totp.as_deref()).await?,
@@ -228,7 +242,9 @@ async fn execute(
 async fn auto(
     State(state): State<AppState>,
     auth: Auth,
+    ip: ClientIp,
 ) -> AppResult<axum::Json<FinaryAutoSyncResponse>> {
+    consume(&state, &policies::FINARY_SYNC, &ip, SYNC_RATE_LIMITED)?;
     let _under_way = after_import::under_way(&state);
     let started = state.clock.now();
     let result = service::auto_sync(&state, auth.member_id).await?;

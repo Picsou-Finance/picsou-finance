@@ -58,6 +58,7 @@ pub mod policies {
         SYNC = "syncBuckets": [10 / 1];
         TELEMETRY = "telemetryBuckets": [30 / 1];
         TR_AUTH = "trAuthBuckets": [3 / 10];
+        TR_COMPLETE = "trCompleteBuckets": [10 / 15];
         BOURSO_AUTH = "boursoAuthBuckets": [5 / 15];
         CAISSE_EPARGNE_AUTH = "caisseEpargneAuthBuckets": [3 / 15];
         CAISSE_EPARGNE_KEYPAD = "caisseEpargneKeypadBuckets": [5 / 15];
@@ -79,6 +80,10 @@ pub mod policies {
         REVOLUT_WEBVIEW_VIEW = "revolutWebviewViewBuckets": [30 / 15];
         BOURSE_DIRECT_AUTH = "bourseDirectAuthBuckets": [5 / 15];
         DEGIRO_AUTH = "degiroAuthBuckets": [5 / 15];
+        DEGIRO_SYNC = "degiroSyncBuckets": [6 / 1];
+        FINARY_AUTH = "finaryAuthBuckets": [5 / 15];
+        // Every check, preview and sync signs in to Finary again, a preview with the typed TOTP.
+        FINARY_SYNC = "finarySyncBuckets": [10 / 15];
         AMUNDI_AUTH = "amundiAuthBuckets": [5 / 15];
         CIC_AUTH = "cicAuthBuckets": [5 / 15];
         CIC_COMPLETE = "cicCompleteBuckets": [10 / 15];
@@ -96,6 +101,9 @@ pub mod policies {
         PREMIERE_BRIQUE_AUTH = "premiereBriqueAuthBuckets": [3 / 15];
         PREMIERE_BRIQUE_WEBVIEW = "premiereBriqueWebviewBuckets": [10 / 15];
         GEOCODE = "geocodeBuckets": [60 / 1];
+        // Typing a bank's name sends several.
+        INSTITUTION_SEARCH = "institutionSearchBuckets": [60 / 1];
+        PROPERTY_VALUATION = "propertyValuationBuckets": [20 / 1];
         FORTUNEO_AUTH = "fortuneoAuthBuckets": [5 / 15];
         AMEX_WEBVIEW = "amexWebviewBuckets": [10 / 15];
         // The view socket reconnects by itself (5 s, doubling): a login needs a handful, a flood is refused.
@@ -104,6 +112,9 @@ pub mod policies {
         AMEX_RELOGIN = "amexReloginBuckets": [3 / 60];
         // Saving or replacing the stored login, per client: no AMEX call, typos are expected.
         AMEX_AUTO_RECONNECT = "amexAutoReconnectBuckets": [10 / 15];
+        // "Sync all" sends one request per wallet and per exchange: in SYNC they would refuse the banks.
+        WALLET_SYNC = "walletSyncBuckets": [30 / 1];
+        EXCHANGE_SYNC = "exchangeSyncBuckets": [30 / 1];
         IBKR_SYNC = "ibkrSyncBuckets": [6 / 1];
         SIMPLEFIN_REQUEST = "simplefinRequestBuckets": [6 / 1];
         YOMONI_REQUEST = "yomoniRequestBuckets": [6 / 1];

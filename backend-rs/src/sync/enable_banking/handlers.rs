@@ -12,13 +12,22 @@ use crate::auth::Auth;
 use crate::error::{AppError, AppResult, Problem};
 use crate::http::client_ip::ClientIp;
 use crate::http::json::{Errors, Json, Path, Validate};
-use crate::http::rate_limit::policies;
+use crate::http::rate_limit::{Policy, policies};
 
 /// Each endpoint has its own bucket (ip + endpoint), so a passive read like the country picker
 /// cannot exhaust the budget of an explicit action like initiating a connection.
 fn rate_limited(state: &AppState, ip: &ClientIp, endpoint: &str) -> Option<Response> {
+    over_budget(state, &policies::SYNC, ip, endpoint)
+}
+
+fn over_budget(
+    state: &AppState,
+    policy: &Policy,
+    ip: &ClientIp,
+    endpoint: &str,
+) -> Option<Response> {
     let key = format!("{}:{endpoint}", ip.as_java_string());
-    (!state.limits.try_consume(&policies::SYNC, &key)).then(|| {
+    (!state.limits.try_consume(policy, &key)).then(|| {
         Problem::with_detail(
             StatusCode::TOO_MANY_REQUESTS,
             "Too many sync requests. Please wait a moment.",
@@ -43,8 +52,12 @@ fn or_default(value: Option<String>, default: &str) -> String {
 pub async fn institutions(
     State(state): State<AppState>,
     _auth: Auth,
+    ip: ClientIp,
     Query(params): Query<InstitutionsQuery>,
 ) -> AppResult<Response> {
+    if let Some(limited) = over_budget(&state, &policies::INSTITUTION_SEARCH, &ip, "institutions") {
+        return Ok(limited);
+    }
     let query = or_default(params.query, "");
     let country = or_default(params.country, DEFAULT_COUNTRY);
     let found = service::search_institutions(&state, &query, &country).await?;
@@ -137,8 +150,12 @@ pub async fn status(State(state): State<AppState>, auth: Auth) -> AppResult<Resp
 pub async fn retry(
     State(state): State<AppState>,
     auth: Auth,
+    ip: ClientIp,
     Path(id): Path<i64>,
 ) -> AppResult<Response> {
+    if let Some(limited) = rate_limited(&state, &ip, "retry") {
+        return Ok(limited);
+    }
     let accounts = service::retry_sync(&state, id, auth.member_id).await?;
     Ok(axum::Json(accounts).into_response())
 }
