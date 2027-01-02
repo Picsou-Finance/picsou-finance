@@ -77,13 +77,15 @@ const V30_PRICE_SPLIT: &str = include_str!("migrations/V30__price_split.sql");
 const V31_SG_SIDECAR_SESSION: &str = include_str!("migrations/V31__sg_sidecar_session.sql");
 
 const V32_RECURRING_DUE_MARGIN: &str = include_str!("migrations/V32__recurring_due_margin.sql");
-const V33_TRANSACTION_EXTERNAL_ID_ALIAS: &str =
-    include_str!("migrations/V33__transaction_external_id_alias.sql");
-const V34_TRANSACTION_IMPORT_CONFLICT: &str =
-    include_str!("migrations/V34__transaction_import_conflict.sql");
-const V35_TRANSACTION_ALIAS_MERGE_CONFIRMED: &str =
-    include_str!("migrations/V35__transaction_alias_merge_confirmed.sql");
-const V36_LBP_CARD_BUDGET_SOURCE: &str = include_str!("migrations/V36__lbp_card_budget_source.sql");
+const V33_CARD_SETTLEMENT_DUE_DATE: &str =
+    include_str!("migrations/V33__card_settlement_due_date.sql");
+const V34_TRANSACTION_EXTERNAL_ID_ALIAS: &str =
+    include_str!("migrations/V34__transaction_external_id_alias.sql");
+const V35_TRANSACTION_IMPORT_CONFLICT: &str =
+    include_str!("migrations/V35__transaction_import_conflict.sql");
+const V36_TRANSACTION_ALIAS_MERGE_CONFIRMED: &str =
+    include_str!("migrations/V36__transaction_alias_merge_confirmed.sql");
+const V37_LBP_CARD_BUDGET_SOURCE: &str = include_str!("migrations/V37__lbp_card_budget_source.sql");
 
 /// Metadata table tracking applied SQLite schema migrations.
 pub const HISTORY_TABLE: &str = "picsou_sqlite_migrations";
@@ -376,30 +378,37 @@ pub fn migrations() -> Vec<SqliteMigration> {
         },
         SqliteMigration {
             version: "33",
-            description: "transaction external id alias",
-            sql: V33_TRANSACTION_EXTERNAL_ID_ALIAS,
-            checksum: sha256_checksum(V33_TRANSACTION_EXTERNAL_ID_ALIAS),
+            description: "card settlement due date",
+            sql: V33_CARD_SETTLEMENT_DUE_DATE,
+            checksum: sha256_checksum(V33_CARD_SETTLEMENT_DUE_DATE),
             mode: MigrationMode::Transactional,
         },
         SqliteMigration {
             version: "34",
-            description: "transaction import conflict",
-            sql: V34_TRANSACTION_IMPORT_CONFLICT,
-            checksum: sha256_checksum(V34_TRANSACTION_IMPORT_CONFLICT),
+            description: "transaction external id alias",
+            sql: V34_TRANSACTION_EXTERNAL_ID_ALIAS,
+            checksum: sha256_checksum(V34_TRANSACTION_EXTERNAL_ID_ALIAS),
             mode: MigrationMode::Transactional,
         },
         SqliteMigration {
             version: "35",
-            description: "transaction alias merge confirmed",
-            sql: V35_TRANSACTION_ALIAS_MERGE_CONFIRMED,
-            checksum: sha256_checksum(V35_TRANSACTION_ALIAS_MERGE_CONFIRMED),
+            description: "transaction import conflict",
+            sql: V35_TRANSACTION_IMPORT_CONFLICT,
+            checksum: sha256_checksum(V35_TRANSACTION_IMPORT_CONFLICT),
             mode: MigrationMode::Transactional,
         },
         SqliteMigration {
             version: "36",
+            description: "transaction alias merge confirmed",
+            sql: V36_TRANSACTION_ALIAS_MERGE_CONFIRMED,
+            checksum: sha256_checksum(V36_TRANSACTION_ALIAS_MERGE_CONFIRMED),
+            mode: MigrationMode::Transactional,
+        },
+        SqliteMigration {
+            version: "37",
             description: "lbp card budget source",
-            sql: V36_LBP_CARD_BUDGET_SOURCE,
-            checksum: sha256_checksum(V36_LBP_CARD_BUDGET_SOURCE),
+            sql: V37_LBP_CARD_BUDGET_SOURCE,
+            checksum: sha256_checksum(V37_LBP_CARD_BUDGET_SOURCE),
             mode: MigrationMode::Transactional,
         },
     ]
