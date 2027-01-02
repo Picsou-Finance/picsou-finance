@@ -1958,6 +1958,22 @@ async fn a_bill_is_not_a_transfer_because_of_an_equal_amount_elsewhere() {
     assert!(labels.contains(&"Example Power".to_owned()), "{labels:?}");
 }
 
+/// A flatmate pays their half of a card purchase back each month: that is an income, not the card's
+/// money.
+#[tokio::test]
+async fn an_income_is_not_a_transfer_because_of_an_equal_card_purchase() {
+    let c = ctx().await;
+    let checking = c.account("Checking", AccountType::Checking).await;
+    let card = c.account("Card", AccountType::CreditCard).await;
+    let dates = ["2025-11-02", "2025-12-02", "2026-01-02"];
+    c.changing(&checking, "40", "JANE EXAMPLE", &dates).await;
+    for (i, date) in dates.into_iter().enumerate() {
+        c.tx(&card, date, "-40", &format!("Shop {i}"), None).await;
+    }
+    let labels: Vec<String> = c.detected().await.into_iter().map(|s| s.1).collect();
+    assert_eq!(labels, ["Jane Example"]);
+}
+
 /// The typed series counts until the member chooses; one that differs, or ended, holds nothing back.
 #[tokio::test]
 async fn a_payment_that_looks_like_a_typed_series_is_only_suggested() {

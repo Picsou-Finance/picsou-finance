@@ -425,6 +425,11 @@ them go through `sync::after_import::run`, which goes on when the request that a
 - **Legs**: a debit and a credit on two different accounts, same currency, exactly opposite
   amounts, booked at most 3 days apart. Only cash legs qualify: no buy, sell, dividend, fee or
   interest (#1309), no Trade Republic `TRADING` row, no budget-neutral row.
+- **Cards**: a purchase on a credit card is spent, not moved: a friend's refund of the same amount on
+  another account is not its other side. A credit already filed as a transfer still is (a wallet topped
+  up by card). Money into the card can be its repayment, except on a deferred or immediate-debit card,
+  whose bill is paid from the current account and never listed on the card: a merchant gave it back.
+  The detection of recurring payments follows the same rule.
 - **Manual wins**: a leg with `category_manual = true`, or a hand-entered row saved with a
   category, never takes part, so its partner is not paired either. The rows of a CSV, HomeBank or
   Actual Budget file are stored as hand-entered: one the file, a rule or the brand base files as
@@ -440,12 +445,15 @@ them go through `sync::after_import::run`, which goes on when the request that a
 - **Ambiguity**: a pair is taken only when each leg is the other's single candidate. Two debits
   for one credit, or two credits for one debit, leave every leg of that group alone. A manual,
   typed or same-account leg counts as a candidate too (a refund on the same account, the real
-  partner categorised by hand), so it blocks a guess without ever being paired itself.
+  partner categorised by hand), so it blocks a guess without ever being paired itself. A card row
+  that cannot be the other side (above) is no candidate.
 - **Idempotent**: a leg already in a `TRANSFER` category (`epargne`, `investissement`, a previous
   pairing) keeps its category, so a second run writes nothing. An `EXPENSE`/`INCOME` category set
   by a rule, the brand base or the AI is replaced, and a pending AI suggestion is cleared.
-- **Known limits**: it pairs within one member's owned accounts only, never across family members or
-  on co-owned accounts read through sharing. A row typed by hand, or sent alone over MCP, is paired
+- **Known limits**: a purchase and a refund paired before the rule on cards existed keep their
+  category: file them by hand. Money drawn from a revolving credit card is not paired either, unless
+  its credit is filed as a transfer. Pairing works within one member's owned accounts only, never
+  across family members or on co-owned accounts read through sharing. A row typed by hand, or sent alone over MCP, is paired
   by the next sync or import when it is less than 90 days old; an older one waits for a
   recategorize. So do an old row of a file booked on a day whose balance the member had typed
   (stored as of that moment, it does not count as new), an old row that a new Actual Budget import

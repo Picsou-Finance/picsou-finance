@@ -3,7 +3,8 @@
 //!
 //! Two legs pair when they sit on two different owned accounts, carry the same currency and
 //! exactly opposite amounts, and are booked at most [MAX_DAY_GAP] days apart. A pair is taken
-//! only when each leg is the other's single candidate; a leg categorised by hand never takes part.
+//! only when each leg is the other's single candidate; a leg categorised by hand never takes part, and
+//! [`may_face`] says what a credit card's rows can be the other side of.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -15,7 +16,7 @@ use rust_decimal::Decimal;
 use super::accounts;
 use super::categorize::{self, TRANSFER_SLUG};
 use super::merchants::KnowledgeBase;
-use super::model::{AccountType, CategoryKind, Transaction, TransactionType};
+use super::model::{Account, AccountType, CardNature, CategoryKind, Transaction, TransactionType};
 use super::transactions;
 use crate::db::{AsDbHandle, Db, DbExec, DbTx};
 use crate::error::AppResult;
@@ -104,12 +105,13 @@ async fn pair_on(
         return Ok(0);
     };
     // A loan repayment is budgeted as an expense, and peer loans book their own transfer.
-    let account_ids: Vec<i64> = accounts::find_visible_by_member(&mut *tx, member_id)
+    let owned: Vec<Account> = accounts::find_visible_by_member(&mut *tx, member_id)
         .await?
         .into_iter()
         .filter(|a| !matches!(a.account_type, AccountType::Loan | AccountType::PeerLoan))
-        .map(|a| a.id)
         .collect();
+    let account_ids: Vec<i64> = owned.iter().map(|a| a.id).collect();
+    let cards = card_natures(&owned);
     if account_ids.len() < 2 {
         return Ok(0);
     }
@@ -124,7 +126,7 @@ async fn pair_on(
     let categories: Vec<i64> = categories.into_iter().collect();
     let mut transfer = transfer_category_ids(&mut *tx, &categories).await?;
     let in_window = |leg: &Transaction| leg.date >= from && leg.date <= to;
-    let pairs: Vec<(usize, usize)> = unique_pairs(&legs, &transfer)
+    let pairs: Vec<(usize, usize)> = unique_pairs(&legs, &transfer, &cards)
         .into_iter()
         .filter(|&(debit, credit)| in_window(&legs[debit]) && in_window(&legs[credit]))
         .filter(|&(debit, credit)| may_pair(&legs[debit], &legs[credit]))
@@ -208,10 +210,14 @@ async fn categories_by_rule(
 }
 
 /// Indices of the (debit, credit) pairs in which each leg is the other's only candidate. Every
-/// cash leg counts as a candidate, a manual, typed or same-account one included, so it makes a
-/// group ambiguous; the pair is then taken only when both legs are pairable and sit on two
-/// different accounts.
-fn unique_pairs(legs: &[Transaction], transfer: &HashSet<i64>) -> Vec<(usize, usize)> {
+/// cash leg that [`may_face`] the other counts as a candidate, a manual, typed or same-account one
+/// included, so it makes a group ambiguous; the pair is then taken only when both legs are pairable
+/// and sit on two different accounts.
+fn unique_pairs(
+    legs: &[Transaction],
+    transfer: &HashSet<i64>,
+    cards: &Cards,
+) -> Vec<(usize, usize)> {
     let mut credits_by_key: HashMap<(String, Decimal), Vec<usize>> = HashMap::new();
     for (i, leg) in legs.iter().enumerate() {
         if leg.amount > Decimal::ZERO {
@@ -231,6 +237,7 @@ fn unique_pairs(legs: &[Transaction], transfer: &HashSet<i64>) -> Vec<(usize, us
             .copied()
             .filter(|&credit| {
                 (leg.date - legs[credit].date).num_days().unsigned_abs() <= MAX_DAY_GAP
+                    && may_face(leg, &legs[credit], cards, transfer)
             })
             .collect();
         for &credit in &candidates {
@@ -268,6 +275,40 @@ fn is_candidate(tx: &Transaction) -> bool {
             .category
             .as_deref()
             .is_some_and(|c| java_equals_ignore_case(c, TRADING))
+}
+
+/// The credit cards among a member's accounts, and how each is debited when its bank says so.
+pub(crate) type Cards = HashMap<i64, Option<CardNature>>;
+
+pub(crate) fn card_natures(accounts: &[Account]) -> Cards {
+    accounts
+        .iter()
+        .filter(|a| a.account_type == AccountType::CreditCard)
+        .map(|a| (a.id, a.card_nature))
+        .collect()
+}
+
+/// Whether a debit and a credit can be two sides of one movement. Money out of a credit card is spent:
+/// a friend's refund of the same amount is not its other side, unless that credit is already filed as a
+/// transfer (a wallet topped up by card). Money into the card can be its repayment, but not on a
+/// deferred or immediate-debit card, whose bill is paid from the current account and never listed on
+/// the card: that is a merchant's refund. A purchase and its refund on one card always face each other.
+pub(crate) fn may_face(
+    debit: &Transaction,
+    credit: &Transaction,
+    cards: &Cards,
+    transfer: &HashSet<i64>,
+) -> bool {
+    if debit.account_id == credit.account_id {
+        return true;
+    }
+    let is_spent = cards.contains_key(&debit.account_id)
+        && !credit.category_id.is_some_and(|id| transfer.contains(&id));
+    let is_refund = matches!(
+        cards.get(&credit.account_id),
+        Some(Some(CardNature::DeferredDebit | CardNature::ImmediateDebit))
+    );
+    !is_spent && !is_refund
 }
 
 /// Uncategorised or auto-categorised cash legs. A hand-entered row saved with a category before
