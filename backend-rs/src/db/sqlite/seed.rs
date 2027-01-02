@@ -81,7 +81,7 @@ const CURATED_CRYPTO_ASSETS: &[(&str, &str, &str)] = &[
     ("GRT", "the-graph", "The Graph"),
     ("NEXO", "nexo", "NEXO"),
     ("CRO", "crypto-com-chain", "Cronos"),
-    // `V186__crypto_asset_xno.sql`.
+    // `V187__crypto_asset_xno.sql`.
     ("XNO", "nano", "Nano"),
 ];
 
