@@ -1,5 +1,7 @@
 //! The Bricks.co connector over HTTP, the sidecar stubbed. Synthetic data only.
 
+use picsou::ledger::accounts::{self, NewAccount};
+use picsou::ledger::model::AccountType;
 use picsou::ledger::sidecar::SidecarBank;
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
@@ -35,6 +37,37 @@ async fn balances(app: &picsou::testing::TestApp) -> Vec<(String, String, Decima
     .unwrap()
 }
 
+/// The contracts account's lines: name, value and cost.
+async fn lines(app: &picsou::testing::TestApp) -> Vec<(String, Decimal, Decimal)> {
+    picsou::db::query_as(
+        "SELECT h.name, h.provider_value_eur, h.average_buy_in FROM account_holding h \
+         JOIN account a ON a.id = h.account_id \
+         WHERE a.external_account_id = 'bricks_contracts' ORDER BY h.name",
+    )
+    .fetch_all(&app.state.db)
+    .await
+    .unwrap()
+}
+
+/// An account an earlier version wrote, or the member converted.
+async fn existing_account(
+    app: &picsou::testing::TestApp,
+    member_id: i64,
+    external_id: &str,
+    account_type: AccountType,
+    manual: bool,
+    balance: &str,
+) {
+    let mut draft = NewAccount::new(member_id, "Ancien", account_type);
+    draft.provider = Some("Bricks".to_owned());
+    draft.external_account_id = Some(external_id.to_owned());
+    draft.is_manual = manual;
+    draft.current_balance = d(balance);
+    accounts::insert(&app.state.db, &draft, app.state.clock.now())
+        .await
+        .unwrap();
+}
+
 #[tokio::test]
 async fn contracts_and_the_wallet_are_written_and_the_session_refreshed() {
     let sidecar = MockServer::start().await;
@@ -62,21 +95,28 @@ async fn contracts_and_the_wallet_are_written_and_the_session_refreshed() {
         balances(&app).await,
         vec![
             (
-                "bricks_property_p-1".into(),
+                "bricks_contracts".into(),
                 "CROWDFUNDING".into(),
                 d("450.00")
             ),
             ("bricks_wallet".into(), "CHECKING".into(), d("20.05")),
         ],
-        "a contract refunded before the first sync adds no empty account"
+        "one account for every contract"
     );
-    let (name, provider): (String, String) = picsou::db::query_as(
-        "SELECT name, provider FROM account WHERE external_account_id = 'bricks_property_p-1'",
-    )
-    .fetch_one(&app.state.db)
-    .await
-    .unwrap();
-    assert_eq!((name.as_str(), provider.as_str()), ("Projet p-1", "Bricks"));
+    assert_eq!(
+        lines(&app).await,
+        vec![("Projet p-1".to_owned(), d("450.00"), d("450.00"))],
+        "a refunded contract has no line"
+    );
+    assert_eq!(
+        count(
+            &app,
+            "SELECT count(*) FROM account WHERE external_account_id = 'bricks_contracts' AND name = 'Bricks'"
+        )
+        .await,
+        1,
+        "the account carries the platform's name"
+    );
     assert_eq!(
         count(&app, "SELECT count(*) FROM balance_snapshot").await,
         2
@@ -89,7 +129,7 @@ async fn contracts_and_the_wallet_are_written_and_the_session_refreshed() {
 }
 
 #[tokio::test]
-async fn a_contract_refunded_after_a_sync_drops_to_zero() {
+async fn a_contract_refunded_after_a_sync_leaves_the_account_at_zero() {
     let sidecar = MockServer::start().await;
     Mock::given(method("POST"))
         .and(path("/portfolio"))
@@ -118,18 +158,14 @@ async fn a_contract_refunded_after_a_sync_drops_to_zero() {
     assert_eq!(
         balances(&app).await,
         vec![
-            (
-                "bricks_property_p-1".into(),
-                "CROWDFUNDING".into(),
-                d("0.00")
-            ),
+            ("bricks_contracts".into(), "CROWDFUNDING".into(), d("0.00")),
             ("bricks_wallet".into(), "CHECKING".into(), d("100.00")),
         ]
     );
 }
 
 #[tokio::test]
-async fn a_contract_bricks_no_longer_lists_drops_to_zero() {
+async fn a_contract_bricks_no_longer_lists_loses_its_line() {
     let sidecar = MockServer::start().await;
     Mock::given(method("POST"))
         .and(path("/portfolio"))
@@ -162,18 +198,17 @@ async fn a_contract_bricks_no_longer_lists_drops_to_zero() {
         balances(&app).await,
         vec![
             (
-                "bricks_property_p-1".into(),
+                "bricks_contracts".into(),
                 "CROWDFUNDING".into(),
                 d("100.00")
             ),
-            ("bricks_property_p-2".into(), "CROWDFUNDING".into(), d("0")),
             ("bricks_wallet".into(), "CHECKING".into(), d("0")),
         ]
     );
 }
 
 #[tokio::test]
-async fn a_relabelled_contract_bricks_no_longer_lists_drops_to_zero() {
+async fn a_relabelled_contracts_account_is_still_synced() {
     let sidecar = MockServer::start().await;
     Mock::given(method("POST"))
         .and(path("/portfolio"))
@@ -191,7 +226,7 @@ async fn a_relabelled_contract_bricks_no_longer_lists_drops_to_zero() {
     let (client, member_id) = admin(&app).await;
     sync_stored(&app, &client, BANK, member_id, BASE).await;
     let id: i64 = picsou::db::query_scalar(
-        "SELECT id FROM account WHERE external_account_id = 'bricks_property_p-1'",
+        "SELECT id FROM account WHERE external_account_id = 'bricks_contracts'",
     )
     .fetch_one(&app.state.db)
     .await
@@ -213,14 +248,14 @@ async fn a_relabelled_contract_bricks_no_longer_lists_drops_to_zero() {
     assert_eq!(
         balances(&app).await,
         vec![
-            ("bricks_property_p-1".into(), "CROWDFUNDING".into(), d("0")),
+            ("bricks_contracts".into(), "CROWDFUNDING".into(), d("0")),
             ("bricks_wallet".into(), "CHECKING".into(), d("0")),
         ]
     );
 }
 
 #[tokio::test]
-async fn closing_missing_contracts_spares_manual_accounts_and_other_members() {
+async fn emptying_the_old_accounts_spares_manual_ones_and_other_members() {
     let sidecar = MockServer::start().await;
     answer(&sidecar, "/portfolio", portfolio(vec![], "0.00", "0", "s1")).await;
     let app = app_with_sidecar(URL, &sidecar).await;
@@ -396,6 +431,95 @@ async fn codes_have_their_own_rate_limit_apart_from_sign_ins() {
 }
 
 #[tokio::test]
+async fn the_accounts_per_contract_go_to_zero_and_a_manual_one_keeps_its_contract() {
+    let sidecar = MockServer::start().await;
+    answer(
+        &sidecar,
+        "/portfolio",
+        portfolio(
+            vec![
+                contract("p-1", false, "900.00"),
+                contract("p-2", false, "300.00"),
+            ],
+            "1200.00",
+            "0",
+            "s1",
+        ),
+    )
+    .await;
+    let app = app_with_sidecar(URL, &sidecar).await;
+    let (client, member_id) = admin(&app).await;
+    for (id, account_type, manual, balance) in [
+        ("p-1", AccountType::Crowdfunding, false, "1000"),
+        ("p-2", AccountType::PeerLoan, true, "70"),
+        ("gone", AccountType::Crowdfunding, false, "200"),
+    ] {
+        let external_id = format!("bricks_property_{id}");
+        existing_account(&app, member_id, &external_id, account_type, manual, balance).await;
+    }
+
+    let status = sync_stored(&app, &client, BANK, member_id, BASE).await;
+
+    assert_eq!(status["syncStatus"], "SUCCESS", "{status}");
+    assert_eq!(
+        balances(&app).await,
+        vec![
+            (
+                "bricks_contracts".into(),
+                "CROWDFUNDING".into(),
+                d("900.00")
+            ),
+            ("bricks_property_gone".into(), "CROWDFUNDING".into(), d("0")),
+            ("bricks_property_p-1".into(), "CROWDFUNDING".into(), d("0")),
+            ("bricks_property_p-2".into(), "PEER_LOAN".into(), d("70")),
+            ("bricks_wallet".into(), "CHECKING".into(), d("0")),
+        ],
+        "no contract is counted twice"
+    );
+    assert_eq!(
+        lines(&app).await,
+        vec![("Projet p-1".to_owned(), d("900.00"), d("900.00"))]
+    );
+}
+
+#[tokio::test]
+async fn a_contracts_account_the_member_made_manual_is_left_alone_whatever_its_type() {
+    let sidecar = MockServer::start().await;
+    answer(
+        &sidecar,
+        "/portfolio",
+        portfolio(
+            vec![contract("p-1", false, "450.00")],
+            "450.00",
+            "20.05",
+            "s1",
+        ),
+    )
+    .await;
+    let app = app_with_sidecar(URL, &sidecar).await;
+    let (client, member_id) = admin(&app).await;
+    existing_account(
+        &app,
+        member_id,
+        "bricks_contracts",
+        AccountType::Crowdfunding,
+        true,
+        "70",
+    )
+    .await;
+
+    sync_stored(&app, &client, BANK, member_id, BASE).await;
+
+    assert_eq!(
+        balances(&app).await,
+        vec![
+            ("bricks_contracts".into(), "CROWDFUNDING".into(), d("70")),
+            ("bricks_wallet".into(), "CHECKING".into(), d("20.05")),
+        ]
+    );
+}
+
+#[tokio::test]
 async fn an_account_the_member_keeps_by_hand_is_left_alone_while_still_listed() {
     let sidecar = MockServer::start().await;
     answer(
@@ -409,5 +533,5 @@ async fn an_account_the_member_keeps_by_hand_is_left_alone_while_still_listed() 
         ),
     )
     .await;
-    check_kept_by_hand(BANK, URL, BASE, &sidecar, "bricks_property_p-1").await;
+    check_kept_by_hand(BANK, URL, BASE, &sidecar, "bricks_contracts").await;
 }
