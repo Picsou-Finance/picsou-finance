@@ -75,7 +75,7 @@ multi-tenant in the SaaS sense.
 | CORS                               | `Access-Control-Allow-Origin` defaults to empty (no cross-origin); never combined with `*` when credentials are allowed |
 | Cookies                            | `SECURE_COOKIES` (overridden by the setup wizard's `app.secure-cookies` setting) controls the `Secure` flag based on environment; `SameSite=Lax` for Safari/iOS compatibility |
 | Member-scoped authorization        | Every handler scopes queries by `auth.member_id` from the `Auth` extractor; family-shared resources are gated by `sharing_settings` + `shared_resource` |
-| Rate limiting                      | Per-IP limits on login (5/15 min), MFA challenge, sync endpoints, GDPR export, and password reset                       |
+| Rate limiting                      | Per-IP limits on login (5/15 min), MFA challenge, bank sign-ins, searches and syncs, wallet and exchange syncs, property valuations, file imports, GDPR export, and password reset |
 | Encryption at rest                 | AES-256-GCM for crypto-exchange API secrets, bank session tokens, and Finary credentials; key required at startup       |
 | SQL injection                      | Every value is a bound parameter; no SQL text is built from request data                                                |
 | XSS                                | React escapes text. The Rust router sets CSP and other security headers even on early responses from Desktop checks, the anonymous body limit and CORS. |

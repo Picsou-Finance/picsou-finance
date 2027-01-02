@@ -146,6 +146,9 @@ account card (see [accounts-overview.md](./accounts-overview.md#account-list)):
 | `data.geopf.fr/geocodage` | none | 50 req/s per IP |
 | `api.insee.fr/series/BDM/V1` | none | quarterly index, one series per request |
 
+One refresh may ask all three, so `POST /api/accounts/{id}/valuation/refresh` is limited to 20 requests a
+minute per IP.
+
 ## Technical choices
 
 | Choice | Why | Rejected alternative |

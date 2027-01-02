@@ -128,6 +128,11 @@ position. Holdings that resolve to the same ticker are merged with
 - `frontend/src/components/shared/AddAccountModal.tsx` — `degiro` wizard step, renders `DegiroPanel`
 - `frontend/src/features/sync/{api,hooks}.ts` — `degiroApi`, `useDegiroSessionStatus` etc.
 
+### Rate limits
+
+Per IP: 5 sign-ins and codes per 15 minutes, and 6 manual syncs per minute. The manual sync answers once DEGIRO
+has, so each one holds a request open on both sides.
+
 ## Technical choices
 
 | Choice | Why | Rejected alternative |

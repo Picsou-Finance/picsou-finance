@@ -129,6 +129,10 @@ explicit in the schema rather than implicit in the adapter, which is what the
 [FX-conversion ADR](../decisions/2026-05-19-yahoo-fx-conversion.md) asked for when
 it rejected using the untagged `current_price` column as a fallback.
 
+### Rate limits
+
+Per IP: 3 sign-ins per 10 minutes, 10 codes per 15 minutes (four digits could otherwise be guessed), and 10 syncs per minute. Both CSV imports below count as a sync.
+
 ### CSV import fallback
 
 `TradeRepublicSyncService.importCsv()` parses a CSV file with columns `name,type,balance`. Accounts are deduplicated via a stable external ID derived from the name (`tr_csv_` prefix + slugified name).

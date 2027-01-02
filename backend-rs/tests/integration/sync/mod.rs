@@ -6,6 +6,7 @@ mod finary;
 mod ibkr;
 mod louve;
 mod member_sync;
+mod rate_limits;
 mod recurring_detection;
 mod simplefin;
 

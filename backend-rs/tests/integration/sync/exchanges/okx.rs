@@ -27,6 +27,9 @@ const FIXTURES: [&str; 6] = [
     include_str!("../fixtures/okx/sol-staking.json"),
 ];
 const EMPTY: &str = r#"{"code":"0","data":[]}"#;
+/// Between two cases of a long list, so that they stay within the exchange requests allowed a minute
+/// and before the session expires.
+const PACE: Duration = Duration::from_secs(5);
 
 fn credentials(region: &str) -> Value {
     json!({"type": "OKX", "apiKey": KEY, "apiSecret": SECRET, "apiPassphrase": PASSPHRASE, "region": region})
@@ -500,6 +503,7 @@ async fn add_and_sync_keep_okx_diagnostics_and_codes_and_redact_credentials() {
     }
 
     for (endpoint, status, body, code, diagnostic) in &cases {
+        app.clock.advance(PACE);
         mount_replies(
             &server,
             FIXTURES,
@@ -566,6 +570,7 @@ async fn add_and_sync_keep_okx_diagnostics_and_codes_and_redact_credentials() {
         ).bind(id).fetch_one(&app.state.db).await.unwrap()
     };
     for (endpoint, status, body, code, diagnostic) in &cases {
+        app.clock.advance(PACE);
         mount_replies(
             &server,
             FIXTURES,
@@ -762,6 +767,7 @@ async fn any_invalid_endpoint_fails_the_sync_without_overwriting_the_snapshot() 
         }
 
         for (status, body, diagnostic) in cases {
+            app.clock.advance(PACE);
             mount_replies(
                 &server,
                 fixtures,

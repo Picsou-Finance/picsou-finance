@@ -16,6 +16,8 @@ Picsou tracks cryptocurrency holdings from two sources: centralized exchanges (B
 
 3. **PriceService** -- Provides EUR prices for crypto tickers via CoinGecko. See [price-service.md](./price-service.md).
 
+Adding or syncing a wallet, and adding or syncing an exchange, are limited to 30 requests per minute per IP each: "sync all" sends one request per connection, and each one calls the chain or the exchange.
+
 ### Exchange credentials
 
 The form and service follow the adapter's `requiresApiSecret()`, `requiresApiPassphrase()` and `regions()` capabilities.

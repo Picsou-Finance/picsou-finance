@@ -33,6 +33,8 @@ pub fn register(routes: &mut Routes) {
 
 const RATE_LIMITED: &str =
     "Too many Bourse Direct authentication attempts. Please wait before retrying.";
+const SYNC_RATE_LIMITED: &str =
+    "Too many Bourse Direct synchronization requests. Please wait before retrying.";
 static SIX_DIGITS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\d{6}$").expect("regex"));
 
 #[derive(Debug, Deserialize)]
@@ -95,7 +97,8 @@ async fn complete(
     ))
 }
 
-async fn sync_now(State(state): State<AppState>, auth: Auth) -> AppResult<Response> {
+async fn sync_now(State(state): State<AppState>, auth: Auth, ip: ClientIp) -> AppResult<Response> {
+    consume(&state, &policies::SYNC, &ip, SYNC_RATE_LIMITED)?;
     let status = sync::queue_sync(&state, auth.member_id).await?;
     Ok((StatusCode::ACCEPTED, AxumJson(status)).into_response())
 }
