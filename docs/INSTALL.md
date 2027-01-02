@@ -36,8 +36,15 @@ were at `ghcr.io/cloeille/…` before 1.3.18: an install that names that address
 git clone https://github.com/Picsou-Finance/picsou-finance.git
 cd picsou-finance
 git checkout "$(git describe --tags --abbrev=0 --match '[0-9]*')"   # the last release
-[ -f docker/.env ] || cp docker/.env.example docker/.env
+[ -f docker/.env ] || {
+  cp docker/.env.example docker/.env
+  echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)" >> docker/.env
+}
 ```
+
+This gives a new installation its own database password. An installation that already ran without `docker/.env` has
+the password `picsou`: [change it in the database too](features/docker-deployment.md#changing-the-database-password), or
+the app can no longer connect.
 
 Stay on a release: `main` can name a connector whose image is not published yet, and `pull` then fails.
 
@@ -273,8 +280,8 @@ Open your HTTPS address, or http://localhost:8080 on the same machine. The setup
 allowed addresses and, if you want, Enable Banking.
 
 On the first launch the app creates `JWT_SECRET` and `CRYPTO_ENCRYPTION_KEY` and keeps them in the `picsou_data` volume
-(`/data/.secrets/`). The database password is `picsou` unless you set `POSTGRES_PASSWORD` in `docker/.env` before that
-first launch.
+(`/data/.secrets/`). The database password is the `POSTGRES_PASSWORD` of `docker/.env`, or the public default
+`picsou` without one: the app then warns at each start.
 
 **Which version you get.** `PICSOU_TAG` in `docker/.env` chooses it for the app and its connectors together: `latest`
 by default (also named `stable`, a release about every week or two), a fixed one such as `1.3.18`, or `nightly` to try the
@@ -398,7 +405,7 @@ Everything is optional. `docker/.env.example` holds the same variables with thei
 | `APP_SIDECAR_API_KEY` | none | Required with a connector. `openssl rand -base64 32`. After a change, recreate the app and every connector together |
 | `APP_NATIVE_SIDECARS` | `true` | `false` brings back the containers of BoursoBank, CIC, CMES, DEGIRO and Natixis until the next release removes them |
 | `DATABASE_URL` | PostgreSQL | `sqlite:///data/picsou.db`, or a `postgres://` or `postgresql://` address. Wins over `SPRING_DATASOURCE_URL` |
-| `POSTGRES_PASSWORD` | `picsou` | Set before the first launch. Shared by the app and PostgreSQL |
+| `POSTGRES_PASSWORD` | `picsou` | Set before the first launch (`openssl rand -hex 24`). Shared by the app and PostgreSQL. [Changing it later](features/docker-deployment.md#changing-the-database-password) |
 | `JWT_SECRET` | generated | `openssl rand -base64 48` |
 | `CRYPTO_ENCRYPTION_KEY` | generated | `openssl rand -base64 32` |
 | `APP_TELEMETRY_DSN` | empty | Anonymous reports. Empty: the collector of an official release, and nothing is sent before an administrator accepts ([details](features/telemetry.md)). An address: your own collector. `off`: no reports and no question |

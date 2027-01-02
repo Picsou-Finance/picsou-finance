@@ -12,7 +12,7 @@ use rand::RngExt;
 
 use crate::config::Env;
 
-const DEFAULT_DATASOURCE_PASSWORD: &str = "picsou";
+pub(crate) const DEFAULT_DATASOURCE_PASSWORD: &str = "picsou";
 const LOCK_WAIT: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Clone, Default)]

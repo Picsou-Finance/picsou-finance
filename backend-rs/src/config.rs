@@ -100,6 +100,11 @@ pub enum DatabaseConfig {
 }
 
 impl DatabaseConfig {
+    /// Anyone who reaches the server can sign in to it then.
+    fn has_default_password(&self) -> bool {
+        matches!(self, Self::Postgres(ds) if ds.password == secrets::DEFAULT_DATASOURCE_PASSWORD)
+    }
+
     /// Parses either a SQLite URL (`sqlite:///path`, `sqlite::memory:`, `sqlite://:memory:`,
     /// `jdbc:sqlite:...`) or a PostgreSQL URL (`jdbc:postgresql://...`, `postgres://...`,
     /// `postgresql://...`).
@@ -862,6 +867,11 @@ impl Config {
             env.or("SPRING_DATASOURCE_USERNAME", "picsou"),
             &secrets.datasource_password,
         )?;
+        if database.has_default_password() {
+            tracing::warn!(
+                "The database password is the public default. Change it: docs/features/docker-deployment.md, section \"Changing the database password\"."
+            );
+        }
         let datasource = match &database {
             DatabaseConfig::Postgres(ds) => ds.clone(),
             DatabaseConfig::Sqlite(_) => Datasource::default(),
@@ -1331,6 +1341,20 @@ mod tests {
         let mut env = base_env();
         env.set("DATABASE_URL", "sqlite:///");
         assert!(Config::load(&env).is_err());
+    }
+
+    #[test]
+    fn only_a_postgres_database_can_have_the_default_password() {
+        for (url, password, default) in [
+            ("jdbc:postgresql://db:5432/picsou", "picsou", true),
+            ("postgres://picsou:picsou@db/picsou", "generated", true),
+            ("jdbc:postgresql://db:5432/picsou", "generated", false),
+            ("postgres://picsou:generated@db/picsou", "picsou", false),
+            ("sqlite:///data/picsou.db", "picsou", false),
+        ] {
+            let database = DatabaseConfig::parse(url, "picsou", password).unwrap();
+            assert_eq!(database.has_default_password(), default, "{url}");
+        }
     }
 
     #[test]

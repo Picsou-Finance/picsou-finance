@@ -370,6 +370,22 @@ and without an existing `postgres_password` file also uses `picsou`, so set
 `POSTGRES_PASSWORD` to the external database's password. Changing an environment
 variable does not change the password of an already initialized database volume.
 
+#### Changing the database password
+
+`picsou` is public. The bundled database publishes no port and only the app shares its network
+(`db-net`), so this matters most for a PostgreSQL reachable by something else. The app warns at each
+start while a PostgreSQL database uses it. It still starts: refusing would lock out every installation
+that never set a password.
+
+1. Give PostgreSQL the new password. This asks for it twice and keeps it out of the shell history:
+
+   ```bash
+   docker compose -f docker/docker-compose.yml exec db psql -U picsou -d picsou -c '\password'
+   ```
+
+2. Put the same value in `docker/.env` as `POSTGRES_PASSWORD=…`, on a single line.
+3. Recreate the containers: `docker compose -f docker/docker-compose.yml up -d`.
+
 ### TLS — the optional `tls` compose profile
 
 The app container serves **plain HTTP on 8080 only**; it never terminates TLS itself. HTTPS comes
