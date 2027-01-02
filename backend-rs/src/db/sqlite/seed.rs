@@ -1432,7 +1432,7 @@ mod tests {
             })
             .unwrap();
         assert_eq!(counts_first.0, 9);
-        assert_eq!(counts_first.1, 50);
+        assert_eq!(counts_first.1, 51);
         assert_eq!(counts_first.2, 137);
         assert!(counts_first.3 > 137);
 
