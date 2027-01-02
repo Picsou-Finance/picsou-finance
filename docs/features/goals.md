@@ -48,7 +48,7 @@ The goals reader uses the ledger's unique-pair matching rules and checks that bo
 
 An empty month can establish zero transfers for EUR cash accounts on BoursoBank and Revolut when the last successful account sync covers the entire month to date. Those connectors have documented 90-day harvest windows. Trade Republic excludes transfer rows, Revolut skips non-EUR transaction legs, and a balance sync through Enable Banking can succeed when fetching transactions fails. Known pairs on other sources still count, and accounts without usable transfer data fall back to their snapshots. A gap outside a known harvest window or a recognized transfer without a reliable pair is marked incomplete. An older recognized pair can still appear in the calendar as observed history. It is left out of the pace calculation if the month's coverage is incomplete, unless there is a manual contribution.
 
-Returns require usable snapshots for the month and the preceding month. Unexplained ordinary cash movements also make a month's returns unavailable.
+Returns require usable snapshots for the month and the preceding month, each taken on or after the last known cash activity of its month. Unexplained ordinary cash movements also make a month's returns unavailable.
 
 ### Overrides and manual contributions
 

@@ -146,3 +146,87 @@ async fn incomplete_transfer_history_differs_from_a_known_empty_month() {
     assert_eq!(covered["source"], "TRANSFERS");
     assert_eq!(d(&covered["actual"].to_string()), d("0"));
 }
+
+#[tokio::test]
+async fn returns_need_an_opening_snapshot_after_the_previous_months_cash_activity() {
+    let f = Fixture::new().await;
+    let now = f.app.state.clock.now();
+    let outside = f.account(f.member, AccountType::Checking, "0").await;
+
+    for (name, previous_amount, current_amount, paired, category) in [
+        ("paired", "200", "50", true, None),
+        ("unmatched", "210", "60", false, Some("TRANSFER_IN")),
+        ("other", "220", "70", false, None),
+    ] {
+        let savings = connected_account(&f, &format!("bourso_example_{name}")).await;
+        for (date, amount, counterpart, category) in [
+            ("2025-12-25", previous_amount, paired, category),
+            ("2026-01-10", current_amount, true, None),
+        ] {
+            let mut credit = NewTransaction::new(savings, day(date), "Example credit", d(amount));
+            credit.category = category.map(str::to_owned);
+            transactions::insert(&f.app.state.db, &credit, now)
+                .await
+                .unwrap();
+            if counterpart {
+                let debit = NewTransaction::new(outside, day(date), "Example debit", -d(amount));
+                transactions::insert(&f.app.state.db, &debit, now)
+                    .await
+                    .unwrap();
+            }
+        }
+        let paired_legs =
+            transfers::pair_all(&f.app.state.db, f.member, f.app.state.clock.today(), now)
+                .await
+                .unwrap();
+        assert_eq!(paired_legs, if paired { 4 } else { 2 });
+
+        let mut conn = f.app.state.db.pool_handle();
+        let opening = d("1000");
+        let december_close = opening + d(previous_amount);
+        for (date, amount) in [
+            ("2025-11-30", opening),
+            ("2025-12-20", opening),
+            ("2026-01-15", december_close + d(current_amount)),
+        ] {
+            snapshots::upsert(&mut conn, savings, amount, d("0"), day(date), now)
+                .await
+                .unwrap();
+        }
+
+        let id = create_goal(&f, &[savings]).await;
+        let stale = monthly_entries(&f, id).await;
+        let january = entry(&stale, "2026-01");
+        assert_eq!(
+            d(&january["actual"].to_string()),
+            d(current_amount),
+            "{name}"
+        );
+        assert_eq!(january["incomplete"], false, "{name}");
+        assert!(january["returns"].is_null(), "{name}: {january}");
+
+        snapshots::upsert(
+            &mut conn,
+            savings,
+            december_close,
+            d("0"),
+            day("2025-12-31"),
+            now,
+        )
+        .await
+        .unwrap();
+        let fresh = monthly_entries(&f, id).await;
+        let january = entry(&fresh, "2026-01");
+        assert_eq!(
+            d(&january["actual"].to_string()),
+            d(current_amount),
+            "{name}"
+        );
+        assert_eq!(d(&january["returns"].to_string()), d("0"), "{name}");
+        if paired {
+            let december = entry(&fresh, "2025-12");
+            assert_eq!(d(&december["actual"].to_string()), d(previous_amount));
+            assert_eq!(d(&december["returns"].to_string()), d("0"));
+        }
+    }
+}

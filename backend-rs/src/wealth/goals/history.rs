@@ -26,6 +26,7 @@ pub(super) struct History {
     pairs: Vec<[Leg; 2]>,
     unmatched: HashSet<(i64, YearMonth)>,
     other_cash: HashSet<(i64, YearMonth)>,
+    last_cash_activity: HashMap<(i64, YearMonth), NaiveDate>,
 }
 
 impl History {
@@ -40,6 +41,7 @@ impl History {
             pairs: Vec::new(),
             unmatched: HashSet::new(),
             other_cash: HashSet::new(),
+            last_cash_activity: HashMap::new(),
         };
         if account_ids.is_empty() {
             return Ok(Arc::new(history));
@@ -132,11 +134,13 @@ impl History {
                     "TRANSFER" | "TRANSFER_IN" | "TRANSFER_OUT"
                 )
             });
-            if !wanted.contains(&tx.account_id) || matched.contains(&index) {
+            if !wanted.contains(&tx.account_id) {
                 continue;
             }
             let key = (tx.account_id, YearMonth::of(tx.date));
-            if is_recognized(tx) || provider_marks_transfer {
+            if matched.contains(&index) {
+                // The pair is already included in the monthly flows.
+            } else if is_recognized(tx) || provider_marks_transfer {
                 history.unmatched.insert(key);
             } else if matches!(
                 tx.tx_type,
@@ -144,7 +148,11 @@ impl History {
             ) {
                 // Ordinary cash activity could explain the change in balance.
                 history.other_cash.insert(key);
+            } else {
+                continue;
             }
+            // Rows are ordered by booking date, so the latest cash activity wins.
+            history.last_cash_activity.insert(key, tx.date);
         }
         Ok(Arc::new(history))
     }
@@ -183,7 +191,6 @@ fn uses_bounded_ledger(account: &Account) -> bool {
 #[derive(Default)]
 struct Flows {
     booked: Decimal,
-    last_booked: Option<NaiveDate>,
     contribution: Decimal,
 }
 
@@ -245,7 +252,6 @@ impl<'g> MonthActuals<'g> {
                 let amount = access::weigh(leg.eur, *share);
                 let booked = flows.entry((leg.account_id, booked_month)).or_default();
                 booked.booked += amount;
-                booked.last_booked = booked.last_booked.max(Some(leg.date));
                 flows
                     .entry((leg.account_id, contribution_month))
                     .or_default()
@@ -335,9 +341,16 @@ impl<'g> MonthActuals<'g> {
                         .is_some_and(|((start, _), (close, _))| {
                             YearMonth::of(start) == ym.plus_months(-1)
                                 && YearMonth::of(close) == ym
-                                && flows
-                                    .and_then(|flows| flows.last_booked)
-                                    .is_none_or(|date| date <= close)
+                                && self
+                                    .history
+                                    .last_cash_activity
+                                    .get(&(account.id, ym.plus_months(-1)))
+                                    .is_none_or(|date| *date <= start)
+                                && self
+                                    .history
+                                    .last_cash_activity
+                                    .get(&key)
+                                    .is_none_or(|date| *date <= close)
                         });
                 if let Some(delta) = delta.filter(|_| {
                     fresh_closes
