@@ -13,7 +13,8 @@ use super::tracked_fund;
 use crate::db::{self, DbExec, DbFromRow};
 use crate::error::AppResult;
 use crate::ledger::model::{
-    Account, AccountDisplayPref, AccountType, CardNature, Debt, RecurringCadence, ValuationMode,
+    Account, AccountDisplayPref, AccountType, CardNature, Debt, InsuranceMode, RecurringCadence,
+    RepaymentKind, ValuationMode,
 };
 use crate::ledger::prices::PriceRead;
 use crate::ledger::{accounts, liabilities, valuation};
@@ -207,6 +208,54 @@ pub struct DebtResponse {
     pub insurance_monthly: Option<Decimal>,
     #[serde(with = "jdecimal::option")]
     pub file_fees: Option<Decimal>,
+    pub insurance_mode: Option<InsuranceMode>,
+    /// The member's repayment plan, left out when the instalment is level.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<DebtStepResponse>,
+    pub bank: Option<BankLoanTermsResponse>,
+}
+
+#[serde_with::skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DebtStepResponse {
+    pub kind: RepaymentKind,
+    pub installments: i32,
+    #[serde(with = "jdecimal::option")]
+    pub monthly_payment: Option<Decimal>,
+}
+
+/// What the bank reported about the whole loan on `observed_on`, as it reported it. A figure it
+/// did not give is left out; zero is a figure.
+#[serde_with::skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BankLoanTermsResponse {
+    pub observed_on: NaiveDate,
+    pub next_due_date: Option<NaiveDate>,
+    #[serde(with = "jdecimal::option")]
+    pub next_payment: Option<Decimal>,
+    pub remaining_installments: Option<i32>,
+    pub periodicity: Option<String>,
+    #[serde(with = "jdecimal::option")]
+    pub outstanding_capital: Option<Decimal>,
+    pub loan_type: Option<String>,
+    pub first_payout_date: Option<NaiveDate>,
+}
+
+impl BankLoanTermsResponse {
+    fn of(d: &Debt) -> Option<Self> {
+        Some(Self {
+            observed_on: d.bank_observed_on?,
+            next_due_date: d.bank_next_due_date,
+            next_payment: column_opt(d.bank_next_payment, 8),
+            remaining_installments: d.bank_remaining_installments,
+            periodicity: d.bank_periodicity.clone(),
+            outstanding_capital: column_opt(d.bank_outstanding_capital, 8),
+            loan_type: d.bank_loan_type.clone(),
+            first_payout_date: d.bank_first_payout_date,
+        })
+    }
 }
 
 impl DebtResponse {
@@ -242,6 +291,17 @@ impl DebtResponse {
             end_date: d.end_date,
             insurance_monthly: d.insurance_monthly,
             file_fees: d.file_fees,
+            insurance_mode: d.insurance_mode,
+            steps: d
+                .steps
+                .iter()
+                .map(|s| DebtStepResponse {
+                    kind: s.kind,
+                    installments: s.installments,
+                    monthly_payment: column_opt(s.monthly_payment, 8),
+                })
+                .collect(),
+            bank: BankLoanTermsResponse::of(d),
         }
     }
 }

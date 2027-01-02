@@ -252,20 +252,19 @@ pub async fn get_dashboard(
         }
         let (mut monthly, mut percent_paid) = (None, None);
         if let Some(debt) = debts.get(&a.id) {
-            if let Some(m) = loans::resolve_monthly_payment(debt) {
+            if let Some(m) = loans::resolve_monthly_payment(debt, today) {
                 let monthly_eur = prices
                     .to_eur(Some(m), &a.currency, a.ticker.as_deref(), today)
                     .await;
                 monthly = Some(access::weigh(monthly_eur, share));
             }
             if debt.borrowed_amount > Decimal::ZERO {
-                let remaining_native =
-                    if a.account_type == AccountType::Loan && loans::has_schedule(debt) {
-                        loans::compute_remaining_balance(debt, today)
-                    } else {
-                        a.current_balance
-                    }
-                    .abs();
+                let remaining_native = if a.account_type == AccountType::Loan {
+                    loans::outstanding(debt, a, today)
+                } else {
+                    a.current_balance
+                }
+                .abs();
                 let repaid = sub(debt.borrowed_amount, remaining_native);
                 let paid = divide(
                     repaid,

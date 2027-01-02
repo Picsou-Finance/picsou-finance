@@ -31,6 +31,9 @@ struct DebtData {
     loan_account: Option<Account>,
     linked_account: Option<Account>,
     schedule: LoanScheduleResponse,
+    /// The payment the terms state, and that one or else the computed annuity.
+    monthly_payment: Option<Decimal>,
+    resolved_payment: Option<Decimal>,
 }
 
 impl DebtData {
@@ -348,12 +351,22 @@ async fn debt_data(
         Some(id) => readable_account(conn, id, member_id).await?,
         None => None,
     };
-    let schedule = loans::compute(&debt, today);
+    let mut schedule = loans::compute(&debt, today);
+    if let Some(loan) = loan_account
+        .as_ref()
+        .filter(|a| !a.is_manual && !loans::follows_schedule(&debt, a))
+    {
+        schedule = schedule.with_bank_balance(loan.current_balance);
+    }
+    let monthly_payment = loans::stated_monthly_payment(&debt, today);
+    let resolved_payment = loans::resolve_monthly_payment(&debt, today);
     Ok(DebtData {
         debt,
         loan_account,
         linked_account,
         schedule,
+        monthly_payment,
+        resolved_payment,
     })
 }
 
@@ -794,7 +807,7 @@ fn write_debt_block(
     )?;
     c.field(
         labels.get(L::TotalMonthlyPayment),
-        sum(debts, |d| loans::resolve_monthly_payment(&d.debt)),
+        sum(debts, |d| d.resolved_payment),
     )?;
     c.blank();
     c.header_row(&[
@@ -814,7 +827,7 @@ fn write_debt_block(
         row.text(d.financed_account_name())?;
         row.money(Some(d.debt.borrowed_amount))?;
         row.money(d.outstanding())?;
-        row.money(d.debt.monthly_payment)?;
+        row.money(d.monthly_payment)?;
         row.percent(rate_percent(d.debt.interest_rate))?;
         row.date(d.debt.end_date)?;
     }
@@ -861,7 +874,7 @@ fn write_debt_sheet(
         row.money(Some(d.debt.borrowed_amount))?;
         row.money(d.outstanding())?;
         row.percent(rate_percent(d.debt.interest_rate))?;
-        row.money(d.debt.monthly_payment)?;
+        row.money(d.monthly_payment)?;
         row.money(d.debt.insurance_monthly)?;
         row.money(d.debt.file_fees)?;
         row.date(d.debt.start_date)?;
@@ -1045,7 +1058,7 @@ fn write_financing(
         row.text(d.debt.lender_name.as_deref())?;
         row.money(Some(d.debt.borrowed_amount))?;
         row.money(d.outstanding())?;
-        row.money(d.debt.monthly_payment)?;
+        row.money(d.monthly_payment)?;
         row.date(d.debt.end_date)?;
     }
     Ok(())
@@ -1061,7 +1074,7 @@ fn write_loan(c: &mut Cursor<'_>, labels: &SheetLabels, d: &DebtData) -> Result<
         labels.get(L::InterestRate),
         rate_percent(debt.interest_rate),
     )?;
-    c.field(labels.get(L::MonthlyPayment), debt.monthly_payment)?;
+    c.field(labels.get(L::MonthlyPayment), d.monthly_payment)?;
     c.field(labels.get(L::InsuranceMonthly), debt.insurance_monthly)?;
     c.field(labels.get(L::FileFees), debt.file_fees)?;
     c.field(labels.get(L::StartDate), debt.start_date)?;

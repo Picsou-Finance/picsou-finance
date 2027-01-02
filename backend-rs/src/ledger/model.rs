@@ -685,7 +685,24 @@ pub struct FamilyMember {
     pub created_at: DateTime<Utc>,
 }
 
-#[derive(Debug, Clone, PartialEq, crate::db::DbFromRow)]
+string_enum!(
+    /// Where a member says a loan's insurance is paid.
+    InsuranceMode {
+        Included = "INCLUDED",
+        External = "EXTERNAL",
+    }
+);
+
+string_enum!(
+    /// What the instalments of a repayment step pay.
+    RepaymentKind {
+        Deferred = "DEFERRED",
+        InterestOnly = "INTEREST_ONLY",
+        Payment = "PAYMENT",
+    }
+);
+
+#[derive(Debug, Clone, Default, PartialEq, crate::db::DbFromRow)]
 pub struct Debt {
     pub id: i64,
     pub member_id: i64,
@@ -699,6 +716,36 @@ pub struct Debt {
     pub end_date: Option<NaiveDate>,
     pub insurance_monthly: Option<Decimal>,
     pub file_fees: Option<Decimal>,
+    pub insurance_mode: Option<InsuranceMode>,
+    pub bank_observed_on: Option<NaiveDate>,
+    pub bank_next_due_date: Option<NaiveDate>,
+    pub bank_next_payment: Option<Decimal>,
+    pub bank_remaining_installments: Option<i32>,
+    pub bank_periodicity: Option<String>,
+    pub bank_outstanding_capital: Option<Decimal>,
+    pub bank_loan_type: Option<String>,
+    pub bank_first_payout_date: Option<NaiveDate>,
+    /// The member's repayment plan in order, empty for one level instalment. Filled by
+    /// `ledger::liabilities`, the only reader of the table.
+    #[sqlx(skip)]
+    pub steps: Vec<DebtStep>,
+}
+
+impl Debt {
+    /// The insurance is paid on top of the instalments instead of inside them.
+    pub fn insurance_is_external(&self) -> bool {
+        self.insurance_mode == Some(InsuranceMode::External)
+    }
+}
+
+/// Consecutive monthly instalments repaid the same way.
+#[derive(Debug, Clone, PartialEq, crate::db::DbFromRow)]
+pub struct DebtStep {
+    pub debt_id: i64,
+    pub kind: RepaymentKind,
+    pub installments: i32,
+    /// Only for [`RepaymentKind::Payment`].
+    pub monthly_payment: Option<Decimal>,
 }
 
 #[derive(Debug, Clone, PartialEq, crate::db::DbFromRow)]

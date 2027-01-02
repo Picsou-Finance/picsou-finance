@@ -1,8 +1,8 @@
 //! LoanAmortizationServiceTest, plus figures the Java service printed for the same inputs.
 
 use chrono::NaiveDate;
-use picsou::ledger::loans::{self, LoanInstallment};
-use picsou::ledger::model::Debt;
+use picsou::ledger::loans::{self, LoanInstallment, LoanScheduleError};
+use picsou::ledger::model::{Debt, DebtStep, InsuranceMode, RepaymentKind};
 use rust_decimal::Decimal;
 
 fn dec(s: &str) -> Decimal {
@@ -27,6 +27,7 @@ fn debt(borrowed: &str, rate: Option<&str>, monthly: Option<&str>, start: &str, 
         end_date: Some(day(end)),
         insurance_monthly: None,
         file_fees: None,
+        ..Debt::default()
     }
 }
 
@@ -209,7 +210,7 @@ fn resolve_monthly_payment_matches_the_computed_installment_insurance_included()
     let mut d = debt("200000", Some("0.036"), None, "2025-01-01", "2045-01-01");
     d.insurance_monthly = Some(dec("30"));
 
-    let resolved = loans::resolve_monthly_payment(&d).unwrap();
+    let resolved = loans::resolve_monthly_payment(&d, day("2025-01-01")).unwrap();
 
     assert_eq!(resolved.to_string(), "1200.22");
     assert_eq!(
@@ -232,7 +233,9 @@ fn resolve_monthly_payment_returns_an_entered_payment_as_is() {
     d.insurance_monthly = Some(dec("30"));
 
     assert_eq!(
-        loans::resolve_monthly_payment(&d).unwrap().to_string(),
+        loans::resolve_monthly_payment(&d, day("2025-01-01"))
+            .unwrap()
+            .to_string(),
         "1500.00"
     );
 }
@@ -240,9 +243,9 @@ fn resolve_monthly_payment_returns_an_entered_payment_as_is() {
 #[test]
 fn resolve_monthly_payment_needs_dates_in_order() {
     let mut d = debt("200000", Some("0.036"), None, "2045-01-01", "2025-01-01");
-    assert_eq!(loans::resolve_monthly_payment(&d), None);
+    assert_eq!(loans::resolve_monthly_payment(&d, day("2025-01-01")), None);
     d.start_date = None;
-    assert_eq!(loans::resolve_monthly_payment(&d), None);
+    assert_eq!(loans::resolve_monthly_payment(&d, day("2025-01-01")), None);
 }
 
 #[test]
@@ -403,7 +406,9 @@ fn rate_at_the_column_ceiling_over_fifty_years_matches_java() {
     assert_eq!(out.schedule[0].capital.to_string(), "0.00");
     assert_eq!(out.schedule[0].interest.to_string(), "8333.25");
     assert_eq!(
-        loans::resolve_monthly_payment(&d).unwrap().to_string(),
+        loans::resolve_monthly_payment(&d, day("2025-01-01"))
+            .unwrap()
+            .to_string(),
         "8333.25"
     );
 }
@@ -513,4 +518,143 @@ fn weigh_scales_money_fields_and_keeps_counts_dates_and_percentages() {
     assert_eq!(zero.summary.remaining_balance.to_string(), "0.00");
     assert_eq!(zero.schedule[0].date, full.schedule[0].date);
     assert_eq!(zero.schedule[0].total_payment.to_string(), "0.00");
+}
+
+fn step(kind: RepaymentKind, installments: i32, monthly_payment: Option<&str>) -> DebtStep {
+    DebtStep {
+        debt_id: 1,
+        kind,
+        installments,
+        monthly_payment: monthly_payment.map(dec),
+    }
+}
+
+/// 1 000 borrowed at 12 % over six months: two deferred, two of interest alone, two of 500.
+fn stepped() -> Debt {
+    let mut d = debt("1000", Some("0.12"), None, "2030-01-10", "2030-07-10");
+    d.insurance_monthly = Some(dec("5"));
+    d.steps = vec![
+        step(RepaymentKind::Deferred, 2, None),
+        step(RepaymentKind::InterestOnly, 2, None),
+        step(RepaymentKind::Payment, 2, Some("500")),
+    ];
+    d
+}
+
+fn rows(d: &Debt) -> Vec<[String; 5]> {
+    loans::try_compute(d, day("2030-01-10"))
+        .unwrap()
+        .schedule
+        .iter()
+        .map(|r| {
+            [
+                r.capital,
+                r.interest,
+                r.insurance,
+                r.total_payment,
+                r.remaining_balance,
+            ]
+            .map(|v| v.to_string())
+        })
+        .collect()
+}
+
+#[test]
+fn a_plan_adds_deferred_interest_to_the_capital_then_repays_it() {
+    assert_eq!(
+        rows(&stepped()),
+        [
+            // Nothing is paid, the insurance a payment would contain included.
+            ["-10.00", "10.00", "0.00", "0.00", "1010.00"],
+            ["-10.10", "10.10", "0.00", "0.00", "1020.10"],
+            ["0.00", "10.20", "5.00", "15.20", "1020.10"],
+            ["0.00", "10.20", "5.00", "15.20", "1020.10"],
+            ["484.80", "10.20", "5.00", "500.00", "535.30"],
+            ["535.30", "5.35", "5.00", "545.65", "0.00"],
+        ]
+    );
+}
+
+#[test]
+fn an_insurance_paid_separately_is_due_on_top_of_every_payment_of_the_plan() {
+    let mut d = stepped();
+    d.insurance_mode = Some(InsuranceMode::External);
+    let rows = rows(&d);
+    assert_eq!(rows[0], ["-10.00", "10.00", "5.00", "5.00", "1010.00"]);
+    assert_eq!(rows[4], ["489.80", "10.20", "5.00", "505.00", "530.30"]);
+}
+
+#[test]
+fn an_insurance_paid_separately_leaves_a_level_payment_to_the_capital() {
+    let mut d = debt("1200", Some("0"), Some("100"), "2030-01-10", "2031-01-10");
+    d.insurance_monthly = Some(dec("7"));
+    let today = day("2030-03-10");
+    assert_eq!(
+        loans::compute_remaining_balance(&d, today).to_string(),
+        "1014.00"
+    );
+    assert_eq!(loans::stated_monthly_payment(&d, today), Some(dec("100")));
+
+    d.insurance_mode = Some(InsuranceMode::External);
+    assert_eq!(
+        loans::compute_remaining_balance(&d, today).to_string(),
+        "1000.00"
+    );
+    assert_eq!(loans::stated_monthly_payment(&d, today), Some(dec("107")));
+    assert_eq!(
+        loans::resolve_monthly_payment(&d, today),
+        Some(dec("107.00"))
+    );
+}
+
+#[test]
+fn a_plan_shows_the_next_payment_due_and_no_capital_repaid_while_interest_accrues() {
+    let d = stepped();
+    let deferred = loans::compute(&d, day("2030-02-10")).summary;
+    assert_eq!(deferred.monthly_payment.to_string(), "0.00");
+    assert_eq!(deferred.monthly_interest.to_string(), "0.00");
+    assert_eq!(deferred.capital_repaid, Decimal::ZERO);
+    assert_eq!(deferred.total_repaid.to_string(), "0.00");
+    assert_eq!(deferred.remaining_balance.to_string(), "1010.00");
+
+    for (today, payment) in [
+        ("2030-03-10", "15.20"),
+        ("2030-05-10", "500.00"),
+        ("2030-07-10", "545.65"),
+    ] {
+        assert_eq!(
+            loans::resolve_monthly_payment(&d, day(today))
+                .unwrap()
+                .to_string(),
+            payment,
+            "{today}"
+        );
+    }
+}
+
+#[test]
+fn a_plan_of_another_length_than_the_dates_gives_no_schedule() {
+    let mut d = stepped();
+    d.steps.pop();
+    assert!(!loans::has_schedule(&d));
+    assert_eq!(
+        loans::try_compute(&d, day("2030-01-10")),
+        Err(LoanScheduleError::PlanLength {
+            planned: 4,
+            expected: 6
+        })
+    );
+}
+
+#[test]
+fn the_bank_balance_replaces_the_estimated_one_and_still_adds_up() {
+    let mut d = debt("1200", Some("0"), None, "2030-01-10", "2031-01-10");
+    d.insurance_monthly = Some(dec("5"));
+    let s = loans::compute(&d, day("2030-03-10"))
+        .with_bank_balance(dec("900"))
+        .summary;
+    assert_eq!(s.remaining_balance, dec("900"));
+    assert_eq!(s.capital_repaid, dec("300"));
+    assert_eq!(s.capital_repaid_pct, dec("25"));
+    assert_eq!(s.total_repaid, dec("310"));
 }

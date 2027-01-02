@@ -1319,3 +1319,111 @@ async fn dashboard_converts_foreign_currency_loans_and_computes_repaid_percentag
         d("113400")
     );
 }
+
+#[tokio::test]
+async fn a_manual_loan_follows_its_repayment_plan_until_it_is_removed() {
+    let app = TestApp::with_admin().await;
+    let me = admin_member(&app).await;
+    let (_, _bob) = app.create_member("bob", PASSWORD).await;
+    let loan = account(&app, me, "Mortgage", "LOAN", "1200").await;
+    let admin = app.login_admin().await;
+    let bob = app.login("bob", PASSWORD).await;
+    let url = format!("/api/accounts/{loan}/debt");
+    let mut terms = json!({
+        "borrowedAmount": 1200, "interestRate": 0, "startDate": "2025-10-10",
+        "steps": [
+            {"kind": "DEFERRED", "installments": 2},
+            {"kind": "PAYMENT", "installments": 4, "monthlyPayment": 300}
+        ]
+    });
+    let refused = bob.put(&url).json(&terms).send().await;
+    assert_eq!(refused.status, StatusCode::NOT_FOUND);
+    let saved = admin.put(&url).json(&terms).send().await;
+    assert_eq!(saved.status, StatusCode::OK, "{}", saved.text());
+    assert_eq!(saved.json()["endDate"], "2026-04-10", "the plan's length");
+
+    // 2026-01-15: two deferred months and one payment.
+    let owed = async || {
+        let account = admin
+            .get(&format!("/api/accounts/{loan}"))
+            .send()
+            .await
+            .json();
+        account["currentBalanceEur"].as_f64()
+    };
+    assert_eq!(owed().await, Some(900.0));
+
+    terms["steps"] = json!([]);
+    terms["endDate"] = json!("2026-04-10");
+    let level = admin.put(&url).json(&terms).send().await;
+    assert_eq!(level.status, StatusCode::OK, "{}", level.text());
+    assert!(level.json().get("steps").is_none());
+    assert_eq!(owed().await, Some(600.0));
+    let left: i64 = picsou::db::query_scalar("SELECT count(*) FROM debt_step")
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
+}
+
+#[tokio::test]
+async fn a_repayment_plan_that_makes_no_schedule_is_refused() {
+    let app = TestApp::with_admin().await;
+    let me = admin_member(&app).await;
+    let loan = account(&app, me, "Mortgage", "LOAN", "1200").await;
+    let admin = app.login_admin().await;
+    let payment = |n: u32, amount: Value| json!([{"kind": "PAYMENT", "installments": n, "monthlyPayment": amount}]);
+    for (case, steps, extra) in [
+        ("no amount", payment(6, json!(null)), json!({})),
+        ("zero amount", payment(6, json!(0)), json!({})),
+        ("negative amount", payment(6, json!(-1)), json!({})),
+        ("no payment", payment(0, json!(10)), json!({})),
+        ("too long", payment(1201, json!(10)), json!({})),
+        (
+            "other length",
+            payment(5, json!(10)),
+            json!({"endDate": "2026-04-10"}),
+        ),
+        (
+            "no start",
+            payment(6, json!(10)),
+            json!({"startDate": null}),
+        ),
+        (
+            "below its insurance",
+            payment(6, json!(10)),
+            json!({"insuranceMonthly": 11}),
+        ),
+        (
+            "unknown kind",
+            json!([{"kind": "BALLOON", "installments": 6}]),
+            json!({}),
+        ),
+        (
+            "an amount nothing pays",
+            json!([{"kind": "DEFERRED", "installments": 6, "monthlyPayment": 10}]),
+            json!({}),
+        ),
+        (
+            "too many steps",
+            json!(vec![json!({"kind": "DEFERRED", "installments": 1}); 61]),
+            json!({}),
+        ),
+    ] {
+        let mut body = json!({"borrowedAmount": 1200, "startDate": "2025-10-10", "steps": steps});
+        for (key, value) in extra.as_object().unwrap() {
+            body[key] = value.clone();
+        }
+        let refused = admin
+            .put(&format!("/api/accounts/{loan}/debt"))
+            .json(&body)
+            .send()
+            .await;
+        assert_eq!(refused.status, StatusCode::BAD_REQUEST, "{case}");
+    }
+    let stored: i64 = picsou::db::query_scalar("SELECT count(*) FROM debt")
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap();
+    assert_eq!(stored, 0);
+}

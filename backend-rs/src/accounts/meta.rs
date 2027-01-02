@@ -21,7 +21,9 @@ use crate::auth::Auth;
 use crate::db::{self, AsDbHandle, DbExec, DbHandle};
 use crate::error::{AppError, AppResult};
 use crate::http::json::Path;
-use crate::ledger::model::{AccountType, Debt, ValuationMode};
+use crate::ledger::model::{
+    AccountType, Debt, DebtStep, InsuranceMode, RepaymentKind, ValuationMode,
+};
 use crate::ledger::prices::PriceNeeds;
 use crate::ledger::{access, accounts, liabilities, loans, members, purchase_history, valuation};
 
@@ -372,6 +374,68 @@ pub struct DebtRequest {
     end_date: Option<NaiveDate>,
     insurance_monthly: Option<Decimal>,
     file_fees: Option<Decimal>,
+    insurance_mode: Option<InsuranceMode>,
+    steps: Option<Vec<DebtStepRequest>>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DebtStepRequest {
+    kind: RepaymentKind,
+    installments: u32,
+    monthly_payment: Option<Decimal>,
+}
+
+/// More changes of payment than any loan offer has.
+const MAX_STEPS: usize = 60;
+
+impl DebtRequest {
+    /// The repayment plan, every step usable by the schedule.
+    fn repayment_steps(&self) -> AppResult<Vec<DebtStep>> {
+        let bad = |message: &str| AppError::BadRequest(message.to_owned());
+        let steps = self.steps.as_deref().unwrap_or_default();
+        if steps.len() > MAX_STEPS {
+            return Err(bad("A repayment plan has at most 60 steps"));
+        }
+        if !steps.is_empty() && self.start_date.is_none() {
+            return Err(bad("A repayment plan needs the loan's start date"));
+        }
+        // The least a payment can be: what it contains besides capital and interest.
+        let included = match self.insurance_mode {
+            Some(InsuranceMode::External) => Decimal::ZERO,
+            _ => self.insurance_monthly.unwrap_or_default(),
+        };
+        let mut planned = 0;
+        steps
+            .iter()
+            .map(|step| {
+                if step.installments == 0 || step.installments > loans::MAX_INSTALLMENTS {
+                    return Err(bad("A repayment step has 1 to 1200 payments"));
+                }
+                planned += step.installments;
+                if planned > loans::MAX_INSTALLMENTS {
+                    return Err(bad("A repayment plan has at most 1200 payments"));
+                }
+                let amount = step.monthly_payment;
+                if step.kind != RepaymentKind::Payment && amount.is_some() {
+                    return Err(bad("Only a PAYMENT step has an amount"));
+                }
+                if step.kind == RepaymentKind::Payment
+                    && !amount.is_some_and(|a| a > Decimal::ZERO && a >= included)
+                {
+                    return Err(bad(
+                        "A PAYMENT step needs an amount above zero that covers the included insurance",
+                    ));
+                }
+                Ok(DebtStep {
+                    debt_id: 0,
+                    kind: step.kind,
+                    installments: step.installments as i32,
+                    monthly_payment: amount,
+                })
+            })
+            .collect()
+    }
 }
 
 impl ValidateAt for DebtRequest {
@@ -396,6 +460,7 @@ pub async fn update_debt(
     Path(id): Path<i64>,
     ValidJson(req): ValidJson<DebtRequest>,
 ) -> AppResult<axum::Json<DebtResponse>> {
+    let steps = req.repayment_steps()?;
     let prices = &*state.ledger.prices;
     let today = state.clock.today();
     let mut conn = state.db.pool_handle();
@@ -406,17 +471,31 @@ pub async fn update_debt(
     prefetch_rate(&state, id, auth.member_id).await?;
     let mut tx = state.db.begin().await?;
     // Only a first save inserts: a sync may hold the account of a known loan, then want the member.
-    if liabilities::debt_of_account(&mut tx, id).await?.is_none() {
+    if liabilities::debt_of_account(&mut tx.as_handle(), id)
+        .await?
+        .is_none()
+    {
         members::lock_shared(&mut tx, auth.member_id).await?;
     }
     let account = super::scale::fixed(accounts::lock_or_throw(&mut tx, id, auth.member_id).await?);
-    let existing = liabilities::debt_of_account(&mut tx, id).await?;
+    let existing = liabilities::debt_of_account(&mut tx.as_handle(), id).await?;
     // Member-scoped like every lookup here: a request-supplied id never escapes the member.
     let linked = match req.linked_account_id {
         Some(linked_id) => Some(super::scale::fixed(
             accounts::get_or_throw(&mut tx, linked_id, auth.member_id).await?,
         )),
         None => None,
+    };
+    let end_date = match (req.end_date, req.start_date) {
+        // The plan says how long the loan runs.
+        (None, Some(start)) if !steps.is_empty() => {
+            let planned = steps.iter().map(|s| s.installments.unsigned_abs()).sum();
+            Some(
+                loans::last_installment_date(start, planned)
+                    .map_err(|e| AppError::BadRequest(e.to_string()))?,
+            )
+        }
+        (end, _) => end,
     };
     let debt = Debt {
         id: existing.as_ref().map_or(0, |d| d.id),
@@ -428,20 +507,26 @@ pub async fn update_debt(
         monthly_payment: req.monthly_payment,
         lender_name: req.lender_name.clone(),
         start_date: req.start_date,
-        end_date: req.end_date,
+        end_date,
         insurance_monthly: req.insurance_monthly,
         file_fees: req.file_fees,
+        insurance_mode: req.insurance_mode,
+        steps,
+        // What the bank reported is not the member's to edit.
+        ..existing.unwrap_or_default()
     };
     loans::try_compute(&debt, state.clock.today())
         .map_err(|e| AppError::BadRequest(e.to_string()))?;
-    db::query(
+    let debt_id: i64 = db::query_scalar(
         "INSERT INTO debt (account_id, member_id, linked_account_id, borrowed_amount, interest_rate, \
-         monthly_payment, lender_name, start_date, end_date, insurance_monthly, file_fees, created_at, updated_at) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $12) ON CONFLICT (account_id) DO UPDATE SET \
+         monthly_payment, lender_name, start_date, end_date, insurance_monthly, file_fees, insurance_mode, \
+         created_at, updated_at) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $13) ON CONFLICT (account_id) DO UPDATE SET \
          linked_account_id = EXCLUDED.linked_account_id, borrowed_amount = EXCLUDED.borrowed_amount, \
          interest_rate = EXCLUDED.interest_rate, monthly_payment = EXCLUDED.monthly_payment, \
          lender_name = EXCLUDED.lender_name, start_date = EXCLUDED.start_date, end_date = EXCLUDED.end_date, \
-         insurance_monthly = EXCLUDED.insurance_monthly, file_fees = EXCLUDED.file_fees, updated_at = EXCLUDED.updated_at",
+         insurance_monthly = EXCLUDED.insurance_monthly, file_fees = EXCLUDED.file_fees, \
+         insurance_mode = EXCLUDED.insurance_mode, updated_at = EXCLUDED.updated_at RETURNING id",
     )
     .bind(debt.account_id)
     .bind(debt.member_id)
@@ -454,9 +539,11 @@ pub async fn update_debt(
     .bind(debt.end_date)
     .bind(debt.insurance_monthly)
     .bind(debt.file_fees)
+    .bind(debt.insurance_mode)
     .bind(state.clock.now())
-    .execute(&mut tx)
+    .fetch_one(&mut tx)
     .await?;
+    liabilities::replace_steps(&mut tx.as_handle(), debt_id, &debt.steps).await?;
     // A synced loan's point is the bank's own figure.
     if account.account_type == AccountType::Loan && account.is_manual {
         valuation::refresh_today_point(&mut tx.as_handle(), prices, &account, today).await?;
@@ -493,9 +580,8 @@ pub async fn loan_summary(
     let share = access::share_for(&mut conn, &account, auth.member_id).await?;
     let mut schedule = loans::try_compute(&debt, state.clock.today())
         .map_err(|e| AppError::BadRequest(e.to_string()))?;
-    if schedule.schedule.is_empty() && !account.is_manual {
-        // The outstanding balance alone cannot establish the history of payments.
-        schedule.summary.remaining_balance = account.current_balance;
+    if !account.is_manual && !loans::follows_schedule(&debt, &account) {
+        schedule = schedule.with_bank_balance(account.current_balance);
     }
     Ok(axum::Json(schedule.weigh(share)))
 }

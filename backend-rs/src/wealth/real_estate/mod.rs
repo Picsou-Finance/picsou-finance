@@ -415,17 +415,13 @@ async fn loans_for(
         if share <= Decimal::ZERO {
             continue;
         }
-        let remaining = if loans::has_schedule(debt) {
-            loans::compute_remaining_balance(debt, today)
-        } else {
-            loan.current_balance
-        };
+        let remaining = loans::outstanding(debt, loan, today);
         let remaining_eur = prices
             .to_eur(Some(remaining), &loan.currency, None, today)
             .await;
         let outstanding = access::weigh(remaining_eur, share);
         total += outstanding;
-        let monthly_payment = match debt.monthly_payment {
+        let monthly_payment = match loans::stated_monthly_payment(debt, today) {
             Some(m) => {
                 let m_eur = prices.to_eur(Some(m), &loan.currency, None, today).await;
                 Some(scale(access::weigh(m_eur, share)))
