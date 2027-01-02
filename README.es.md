@@ -137,4 +137,5 @@ en una sola imagen Docker o en una aplicación de escritorio [Tauri](https://tau
 
 ## Licencia
 
-[Apache 2.0 con la Commons Clause](LICENSE): libre para uso personal y para alojamiento gestionado. Un uso SaaS comercial necesita permiso.
+[AGPL-3.0](LICENSE): libre para usar, modificar y compartir, siempre que las versiones que compartas o alojes para otros
+sigan siendo abiertas. Un producto de código cerrado necesita una [licencia comercial](LICENSING.md).

@@ -135,4 +135,5 @@ in one Docker image or in a [Tauri](https://tauri.app) desktop app.
 
 ## License
 
-[Apache 2.0 with the Commons Clause](LICENSE): free for personal use and managed hosting. Commercial SaaS use needs permission.
+[AGPL-3.0](LICENSE): free to use, change and share, as long as the versions you share or host for others stay open too.
+A closed-source product needs a [commercial license](LICENSING.md).
