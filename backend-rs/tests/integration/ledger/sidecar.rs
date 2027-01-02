@@ -266,6 +266,8 @@ fn sync_exception_status_recognizes_only_exact_connector_authentication_codes() 
         ("sg", SessionExpired),
         ("sg", InvalidCredentials),
         ("sg", InvalidSessionState),
+        ("xtb", SessionExpired),
+        ("xtb", InvalidCredentials),
     ] {
         assert_eq!(
             coded(source, code),
@@ -339,6 +341,7 @@ fn sync_exception_status_keeps_transient_unknown_and_non_auth_errors_failed() {
         "lbp",
         "bricks",
         "sg",
+        "xtb",
     ] {
         assert_eq!(
             status(source, None, "temporary provider outage"),

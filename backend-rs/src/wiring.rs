@@ -569,6 +569,7 @@ impl ConnectionRemoval for SyncConnectionRemoval {
                 | ConnectionKind::Natixis
                 | ConnectionKind::SocieteGenerale
                 | ConnectionKind::TradeRepublic
+                | ConnectionKind::Xtb
         )
     }
 
@@ -580,6 +581,7 @@ impl ConnectionRemoval for SyncConnectionRemoval {
         match kind {
             K::Bnp => RemovalLock::new(kind, connectors::bnp::write_lock_owned(&state).await),
             K::Lbp => RemovalLock::new(kind, connectors::lbp::write_lock_owned(&state).await),
+            K::Xtb => RemovalLock::new(kind, connectors::xtb::write_lock_owned(&state).await),
             K::Cmes => {
                 RemovalLock::new(kind, state.connectors.cmes_logins.write_lock_owned().await)
             }
@@ -760,6 +762,21 @@ impl ConnectionRemoval for SyncConnectionRemoval {
                 state.connectors.sg_logins.forget_member(member_id);
                 delete_sidecar(&state, &mut *conn, SidecarBank::SocieteGenerale, member_id).await?
             }
+            K::Xtb => {
+                debug_assert!(lock.covers(K::Xtb));
+                let open = connectors::xtb::forget_member(&state, member_id);
+                let removed =
+                    delete_sidecar(&state, &mut *conn, SidecarBank::Xtb, member_id).await?;
+                let state = state.clone();
+                return Ok(RemovedConnection {
+                    removed,
+                    after_commit: Some(Box::new(move || {
+                        tokio::spawn(async move {
+                            connectors::xtb::close_logins(&state, member_id, open).await;
+                        });
+                    })),
+                });
+            }
             K::Degiro => connectors::degiro::remove_session(&state, &mut *conn, member_id).await?,
             K::Lbp => {
                 debug_assert!(lock.covers(K::Lbp));
@@ -826,6 +843,7 @@ fn sidecar_bank(kind: ConnectionKind) -> Option<SidecarBank> {
         K::PremiereBrique => Some(SidecarBank::PremiereBrique),
         K::SocieteGenerale => Some(SidecarBank::SocieteGenerale),
         K::TradeRepublic => Some(SidecarBank::TradeRepublic),
+        K::Xtb => Some(SidecarBank::Xtb),
         K::Degiro
         | K::EnableBanking
         | K::Exchange
@@ -1546,6 +1564,7 @@ impl SidecarSources for ConnectorSidecars {
             }
             Some(Bank::SocieteGenerale) => connectors::sg::resync_reporting(state, member_id).await,
             Some(Bank::Sofidy) => connectors::sofidy::resync_reporting(state, member_id).await,
+            Some(Bank::Xtb) => connectors::xtb::resync_reporting(state, member_id).await,
             Some(Bank::TradeRepublic) => {
                 connectors::trade_republic::resync_reporting(state, member_id).await
             }

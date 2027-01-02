@@ -1364,7 +1364,8 @@
       "banquePopulaire": "Girokonto, Livret A, Livret Jeune, LDDS, Compte sur Livret, PEL, LEP, Festgeld, Genossenschaftsanteile, PER sowie Privat- und Immobilienkredite bei der Banque Populaire",
       "lbp": "Girokonto, Livret A und LEP bei La Banque Postale",
       "bnp": "Girokonten, Sparprodukte, Wertpapiere und Lebensversicherung bei BNP Paribas oder Hello bank!",
-      "sg": "Girokonten, Livret A und LDDS bei Société Générale"
+      "sg": "Girokonten, Livret A und LDDS bei Société Générale",
+      "xtb": "PEA und Wertpapierdepots bei XTB"
     },
     "manualSource": "Manuelle Eingabe",
     "otherWays": "Weitere Möglichkeiten",
@@ -2720,6 +2721,37 @@
       "termsWarning": "Die Nutzungsbedingungen von Société Générale schränken den automatisierten Zugriff auf das Online-Banking ein. Sie entscheiden selbst über die Verbindung; die Bank kann den Online-Zugang sperren.",
       "termsConfirm": "Ich verstehe diese Bedingungen und verbinde mein Société-Générale-Konto aus eigener Entscheidung",
       "termsRequired": "Bitte bestätigen Sie die Bedingungen vor dem Verbinden."
+    },
+    "xtb": {
+      "title": "XTB",
+      "login": "E-Mail",
+      "password": "Passwort",
+      "remember": "Meine Zugangsdaten speichern (verschlüsselt)",
+      "credentialsRemembered": "Zugangsdaten gespeichert (verschlüsselt): Picsou meldet sich selbst neu an, wenn die Sitzung abläuft. Trennen, um sie zu löschen.",
+      "connect": "Verbinden",
+      "connecting": "Verbindung wird hergestellt…",
+      "otpCode": "Bestätigungscode",
+      "otpPrompt": "Geben Sie den Code ein, den XTB Ihnen per SMS geschickt hat.",
+      "validate": "Code bestätigen",
+      "validating": "Wird geprüft…",
+      "sync": "Synchronisieren",
+      "queued": "Synchronisierung in Warteschlange…",
+      "syncing": "Synchronisierung läuft…",
+      "syncSuccess": "XTB-Konten synchronisiert.",
+      "clearSession": "Trennen",
+      "sessionActive": "Sitzung aktiv",
+      "scope": "Synchronisiert Ihr PEA und Ihre Wertpapierdepots bei XTB mit ihren Positionen (nur lesend). Eine XTB-Sitzung hält nur wenige Stunden. Speichern Sie Ihre Zugangsdaten, damit Picsou sich selbst neu anmeldet: Es fügt dann seinen Browser namens „Picsou“ Ihren vertrauenswürdigen Browsern bei XTB hinzu.",
+      "errors": {
+        "tooManyAttempts": "Zu viele Versuche. Bitte warten Sie.",
+        "invalidCredentials": "XTB hat die E-Mail oder das Passwort abgelehnt.",
+        "invalidCode": "Falscher Bestätigungscode. Prüfen Sie ihn und geben Sie ihn erneut ein.",
+        "authAttemptExpired": "Der Anmeldeversuch ist abgelaufen. Bitte neu beginnen.",
+        "sessionExpired": "Die XTB-Sitzung ist abgelaufen. Bitte erneut verbinden.",
+        "portfolioIncomplete": "XTB hat ein unvollständiges Portfolio geliefert. Ihre Daten wurden behalten.",
+        "formatChanged": "XTB hat sein Datenformat geändert. Ihre Daten wurden behalten.",
+        "invalidData": "XTB hat widersprüchliche Daten geliefert. Ihre Daten wurden behalten.",
+        "serverError": "XTB ist nicht erreichbar. Bitte versuchen Sie es erneut."
+      }
     }
   },
   "settings": {

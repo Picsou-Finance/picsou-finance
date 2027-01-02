@@ -50,7 +50,7 @@ The modal and the `/sync` tabs render the same components, so a fix lands on bot
 |---|---|---|
 | `features/sync/connector-catalog.ts` (`CONNECTOR_CATALOG`, `ADD_ACCOUNT_SOURCES`, `ADD_ACCOUNT_GROUPS`, `matchesConnectorSearch`) | grouped source list + search | grouped connector list + search |
 | `components/sync/ChooseAccounts.tsx` | the Accounts step | `BankSyncTab` after `/sync/callback` |
-| `components/sync/connector-panels.ts` (`CONNECTOR_PANELS`: IBKR, SimpleFIN, Wise, Yomoni, Louve, Bourso, BNP Paribas, La Banque Postale, Caisse d'Epargne, Banque Populaire, CIC, Natixis, Bourse Direct, DEGIRO, Amundi, Fortuneo, Amex, CORUM, Sofidy) | `PANEL_STEPS` | the matching `*Tab`, in a card |
+| `components/sync/connector-panels.ts` (`CONNECTOR_PANELS`: IBKR, SimpleFIN, Wise, Yomoni, Louve, Bourso, BNP Paribas, La Banque Postale, Caisse d'Epargne, Banque Populaire, CIC, Natixis, Bourse Direct, DEGIRO, XTB, Amundi, Fortuneo, Amex, CORUM, Sofidy) | `PANEL_STEPS` | the matching `*Tab`, in a card |
 | `components/sync/InstitutionSearch.tsx` | `BankWizard` (`layout="modal"`) | `BankSyncTab` (`layout="page"`) |
 | `components/sync/CryptoExchangeForm.tsx` (Astryx: exchange list, region list, secret with an eye) | `ExchangeWizard` | `CryptoExchangeTab` |
 | `components/sync/CryptoWalletForm.tsx` (Astryx: network segments, address, optional label) | `WalletWizard` | `CryptoWalletTab` |

@@ -21,15 +21,12 @@ from urllib.parse import urlsplit
 
 import httpx
 from fastapi import APIRouter
-from picsou_sidecar.remote_browser import attempts as shared
-from picsou_sidecar.remote_browser import firefox_profile
+from picsou_sidecar.remote_browser import a11y, attempts as shared, firefox_profile, rfb
 from picsou_sidecar.remote_browser.models import PROFILE_KEY_PATTERN, StartResponse
 from picsou_sidecar.remote_browser.routes import make_router
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-import a11y
 import relogin
-import rfb
 import session
 
 log = logging.getLogger("amex-auth")

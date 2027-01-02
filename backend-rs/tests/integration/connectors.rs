@@ -28,3 +28,4 @@ mod sg;
 mod sidecar;
 mod sofidy;
 mod trade_republic;
+mod xtb;

@@ -440,6 +440,25 @@ sidecars:
       accessModes:
         - ReadWriteOnce
       size: 1Gi
+  xtb-auth:
+    enabled: true
+    urlEnv: XTB_AUTH_URL
+    port: 8001
+    # Xvnc + Firefox like amex-auth, for the same reasons: orphan reaping, /dev/shm, profiles.
+    shareProcessNamespace: true
+    shm:
+      sizeLimit: 512Mi
+    podSecurityContext:
+      fsGroup: 1000
+    # Firefox profiles: they keep the devices XTB trusts between logins.
+    persistence:
+      enabled: true
+      mountPath: /data
+      existingClaim: ""
+      storageClass: ""
+      accessModes:
+        - ReadWriteOnce
+      size: 1Gi
   degiro-auth:
     enabled: true
     urlEnv: DEGIRO_AUTH_URL
@@ -522,7 +541,7 @@ externalDatabase:
 #
 # Mirrors the Compose isolation: only the app may reach the sidecars and the
 # database. Sidecars keep unrestricted egress, they talk to the providers,
-# except amex-auth and revolut-auth (see amexEgress, revolutEgress).
+# except amex-auth, revolut-auth and xtb-auth (see amexEgress, revolutEgress, xtbEgress).
 networkPolicy:
   enabled: true
   # amex-auth runs a Firefox a card member drives: it gets DNS and public HTTPS
@@ -536,6 +555,11 @@ networkPolicy:
     extraBlockedCidrs: []
   # revolut-auth runs a Firefox a member drives too: same policy as amexEgress.
   revolutEgress:
+    enabled: true
+    dnsNamespace: kube-system
+    extraBlockedCidrs: []
+  # xtb-auth signs in through a Firefox too: same policy as amexEgress.
+  xtbEgress:
     enabled: true
     dnsNamespace: kube-system
     extraBlockedCidrs: []

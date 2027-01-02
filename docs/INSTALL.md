@@ -70,6 +70,7 @@ separated by commas:
 | Revolut | `revolut` | Firefox, which you drive from Picsou |
 | Société Générale (from the release after 1.3.17) | `sg` | Chromium |
 | Trade Republic | `tr` | Chromium |
+| XTB (from the release after 1.3.18) | `xtb` | Firefox |
 | All of them | `all-connectors` | |
 
 A container with a browser may use up to 1 GB of memory, or 2 GB with Camoufox. One without uses up to 256 MB.

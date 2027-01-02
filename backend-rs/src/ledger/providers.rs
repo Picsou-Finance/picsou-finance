@@ -17,6 +17,7 @@ pub const CIC: &str = "CIC";
 /// Crédit Mutuel accounts the CIC connector imports; Enable Banking names its own the same.
 pub const CREDIT_MUTUEL: &str = "Crédit Mutuel";
 pub const SOCIETE_GENERALE: &str = "Société Générale";
+pub const XTB: &str = "XTB";
 pub const CAISSE_EPARGNE: &str = "Caisse d'Epargne";
 /// The externalAccountId prefix of Caisse d'Epargne accounts.
 pub const CAISSE_EPARGNE_ID_PREFIX: &str = "ce_";
@@ -72,6 +73,7 @@ pub const PROVIDER_VALUED: &[&str] = &[
     FORTUNEO,
     BNP,
     HELLO_BANK,
+    XTB,
 ];
 
 /// Accounts never priced from market quotes: Natixis and CMES employer funds (provider-valued)
@@ -142,6 +144,7 @@ const BUILT_IN_NAMES: &[&str] = &[
     BANQUE_POPULAIRE,
     PREMIERE_BRIQUE,
     SOCIETE_GENERALE,
+    XTB,
     "American Express",
     "Amex",
     "Binance",

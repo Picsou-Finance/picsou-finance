@@ -172,6 +172,7 @@ const ProviderIcon: Record<SyncConnection['providerType'], React.ComponentType<{
   lbp: Bank,
   bnp: Bank,
   sg: Bank,
+  xtb: ChartLineUp,
   cmes: PiggyBank,
   natixis: PiggyBank,
   cic: PiggyBank,
@@ -378,6 +379,7 @@ export function SyncAllModal({ open, onOpenChange, onActiveSyncChange }: SyncAll
       a => !a.isManual && a.externalAccountId?.startsWith('sg_') === true,
     ),
     useSidecarRow('bourseDirect', 'Bourse Direct'),
+    useSidecarRow('xtb', 'XTB'),
     {
       type: 'degiro' as const, name: 'DEGIRO', provider: 'DEGIRO',
       active: degiroStatus?.isActive ?? false, lastSyncedAt: degiroStatus?.lastSyncedAt ?? null,

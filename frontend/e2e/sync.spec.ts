@@ -23,6 +23,7 @@ test.describe('Connections page', () => {
       'Banque Populaire',
       'Société Générale',
       'Bourse Direct',
+      'XTB',
       'DEGIRO',
       'Interactive Brokers',
       'SimpleFIN',

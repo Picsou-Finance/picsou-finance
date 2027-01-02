@@ -57,6 +57,7 @@ const PANELS: Record<Exclude<SyncConnectorId, 'banks'>, LazyExoticComponent<Comp
   lbp: lazyWithRetry(() => import('./LbpTab').then((m) => ({ default: m.LbpTab }))),
   bnp: lazyWithRetry(() => import('./BnpTab').then((m) => ({ default: m.BnpTab }))),
   sg: lazyWithRetry(() => import('./SgTab').then((m) => ({ default: m.SgTab }))),
+  xtb: lazyWithRetry(() => import('./XtbTab').then((m) => ({ default: m.XtbTab }))),
   fortuneo: lazyWithRetry(() => import('./FortuneoTab').then((m) => ({ default: m.FortuneoTab }))),
   actual: lazyWithRetry(() => import('./ActualBudgetTab').then((m) => ({ default: m.ActualBudgetTab }))),
 }
@@ -69,7 +70,7 @@ const PANELS: Record<Exclude<SyncConnectorId, 'banks'>, LazyExoticComponent<Comp
 const SIGN_IN_PANELS = new Set<SyncConnectorId>([
   'actual', 'amex', 'amundi', 'banque-populaire', 'bnp', 'bourse-direct', 'bourso', 'caisse-epargne', 'cic', 'cmes',
   'corum', 'degiro', 'finary', 'fortuneo', 'homebank', 'ibkr', 'lbp', 'louve', 'natixis', 'premiere-brique', 'revolut',
-  'simplefin', 'sg', 'sofidy', 'tr', 'wise', 'yomoni',
+  'simplefin', 'sg', 'sofidy', 'tr', 'wise', 'xtb', 'yomoni',
 ])
 
 const BY_ID = new Map<string, SyncConnectorEntry>(CONNECTOR_CATALOG.map((c) => [c.id, c]))

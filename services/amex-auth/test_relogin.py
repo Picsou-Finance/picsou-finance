@@ -15,12 +15,11 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from picsou_sidecar import KEY_HEADER
+from picsou_sidecar.remote_browser import a11y, rfb
 
-import a11y
 import main
 import relogin
 import remote
-import rfb
 from test_remote import FakeLauncher, KEY, AttemptTestCase
 
 LOGIN = "member.login"

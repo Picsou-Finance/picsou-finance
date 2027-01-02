@@ -1750,7 +1750,8 @@
       "banquePopulaire": "Compte courant, Livret A, Livret Jeune, LDDS, Compte sur Livret, PEL, LEP, compte à terme, parts sociales, PER et prêts personnels et immobiliers à la Banque Populaire",
       "lbp": "Compte courant, Livret A et LEP à La Banque Postale",
       "bnp": "Synchronisez vos comptes courants, votre épargne et vos placements BNP Paribas ou Hello bank!.",
-      "sg": "Comptes courants, Livret A et LDDS chez Société Générale"
+      "sg": "Comptes courants, Livret A et LDDS chez Société Générale",
+      "xtb": "PEA et compte-titres chez XTB"
     },
     "manualSource": "Saisie manuelle",
     "otherWays": "Autres façons d'ajouter",
@@ -3106,6 +3107,37 @@
       "termsWarning": "Les conditions générales de Société Générale restreignent l’accès automatisé à l’espace client. Vous choisissez librement de connecter ce compte\u00a0; la banque peut bloquer votre accès en ligne.",
       "termsConfirm": "Je comprends ces conditions et je choisis de connecter mon compte Société Générale",
       "termsRequired": "Confirmez que vous acceptez ces conditions avant de vous connecter."
+    },
+    "xtb": {
+      "title": "XTB",
+      "login": "E-mail",
+      "password": "Mot de passe",
+      "remember": "Mémoriser mes identifiants (chiffrés)",
+      "credentialsRemembered": "Identifiants mémorisés (chiffrés)\u00a0: Picsou se reconnecte seul quand la session expire. Déconnectez pour les oublier.",
+      "connect": "Se connecter",
+      "connecting": "Connexion en cours…",
+      "otpCode": "Code de vérification",
+      "otpPrompt": "Saisissez le code que XTB vous a envoyé par SMS.",
+      "validate": "Valider le code",
+      "validating": "Validation en cours…",
+      "sync": "Synchroniser",
+      "queued": "Synchronisation en attente…",
+      "syncing": "Synchronisation en cours…",
+      "syncSuccess": "Comptes XTB synchronisés.",
+      "clearSession": "Déconnecter",
+      "sessionActive": "Session active",
+      "scope": "Synchronise votre PEA et vos comptes-titres XTB avec leurs positions (lecture seule). Une session XTB ne dure que quelques heures. Mémorisez vos identifiants pour que Picsou se reconnecte seul\u00a0: il ajoute alors son navigateur, nommé «\u00a0Picsou\u00a0», à vos navigateurs de confiance chez XTB.",
+      "errors": {
+        "tooManyAttempts": "Trop de tentatives. Veuillez patienter.",
+        "invalidCredentials": "XTB a refusé l’e-mail ou le mot de passe.",
+        "invalidCode": "Code de vérification incorrect. Vérifiez-le et saisissez-le à nouveau.",
+        "authAttemptExpired": "La tentative de connexion a expiré. Recommencez.",
+        "sessionExpired": "La session XTB a expiré. Reconnectez-vous.",
+        "portfolioIncomplete": "XTB a renvoyé un portefeuille incomplet. Vos données ont été conservées.",
+        "formatChanged": "XTB a changé le format de ses données. Vos données ont été conservées.",
+        "invalidData": "XTB a renvoyé des données incohérentes. Vos données ont été conservées.",
+        "serverError": "Impossible de joindre XTB. Veuillez réessayer."
+      }
     }
   },
   "settings": {

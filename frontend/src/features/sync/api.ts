@@ -616,6 +616,14 @@ export const cicApi = {
     api.post<CicAuthInitResponse>('/cic/auth/reconnect').then(r => r.data),
 }
 
+// --- XTB (e-mail and password, then the code XTB sends by SMS) ---
+
+export const xtbApi = {
+  ...sidecarApi<SidecarSessionStatus, SidecarAuthInitResponse>('/xtb'),
+  initiateAuth: (login: string, password: string, remember = false) =>
+    api.post<SidecarAuthInitResponse>('/xtb/auth/initiate', { login, password, remember }).then(r => r.data),
+}
+
 // --- American Express ---
 
 export const amexApi = {

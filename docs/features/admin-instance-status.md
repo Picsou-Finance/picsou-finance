@@ -47,7 +47,7 @@ the check starts no counts and reports no sidecar issue.
   base images set `PICSOU_SIDECAR_BASE` (`services/base/Dockerfile`) and every base-built
   sidecar echoes it in `/health`. An image from before the base images answers
   `{"status":"ok"}` only, so it is caught.
-- amex-auth and revolut-auth report `sidecar-python`: both run a plain Firefox over VNC, with no
+- amex-auth, revolut-auth and xtb-auth report `sidecar-python`: they run a plain Firefox over VNC, with no
   Camoufox. An image from before that switch reports `sidecar-camoufox` and is caught.
 
 **Update check.** `ReleaseCheckService` reads `tag_name` from

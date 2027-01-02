@@ -1,5 +1,5 @@
 import type { ComponentType } from 'react'
-import { Bank, Buildings, Eye, HouseLine, PencilSimpleLine } from '@phosphor-icons/react'
+import { Bank, Buildings, ChartLineUp, Eye, HouseLine, PencilSimpleLine } from '@phosphor-icons/react'
 import {
   ActualBudgetLogo,
   AmexLogo,
@@ -52,12 +52,12 @@ export type SyncConnectorId =
   | 'banks' | 'sg' | 'bnp' | 'bourso' | 'fortuneo' | 'lbp' | 'caisse-epargne' | 'banque-populaire' | 'cic'
   | 'revolut' | 'amex' | 'wise' | 'simplefin' | 'tr' | 'bourse-direct' | 'degiro' | 'ibkr' | 'amundi'
   | 'cmes' | 'natixis' | 'exchanges' | 'wallets' | 'corum' | 'sofidy' | 'premiere-brique' | 'louve' | 'finary' | 'actual'
-  | 'homebank' | 'visibility' | 'yomoni'
+  | 'homebank' | 'visibility' | 'yomoni' | 'xtb'
 
 export type AddAccountSourceKey =
   | 'banks' | 'sg' | 'bnp' | 'bourso' | 'fortuneo' | 'lbp' | 'caisseEpargne' | 'banquePopulaire' | 'revolut'
   | 'amex' | 'wise' | 'simplefin' | 'yomoni' | 'tr' | 'bourseDirect' | 'degiro' | 'ibkr' | 'amundi' | 'natixis'
-  | 'corum' | 'sofidy' | 'premiereBrique' | 'louve' | 'exchanges' | 'wallets' | 'finary' | 'property' | 'manual'
+  | 'corum' | 'sofidy' | 'premiereBrique' | 'louve' | 'exchanges' | 'wallets' | 'finary' | 'property' | 'manual' | 'xtb'
 
 /** A connector's own page on the Connections page. */
 export function connectorPath(id: SyncConnectorId): string {
@@ -120,6 +120,7 @@ export const CONNECTOR_CATALOG: SyncConnectorEntry[] = [
   { id: 'yomoni', syncCategory: 'investing', labelKey: 'sync.yomoni.title', descKey: 'addAccount.desc.yomoni', icon: YomoniLogo, keywords: 'yomoni suravenir assurance vie gestion pilotee', addAccount: { key: 'yomoni' } },
   { id: 'tr', syncCategory: 'investing', labelKey: 'sync.tr.title', descKey: 'addAccount.desc.tr', icon: TradeRepublicLogo, keywords: 'trade republic etf', addAccount: { key: 'tr' } },
   { id: 'bourse-direct', syncCategory: 'investing', labelKey: 'sync.bourseDirect.title', descKey: 'addAccount.desc.bourseDirect', icon: BourseDirectLogo, keywords: 'bourse direct pea cto', addAccount: { key: 'bourseDirect' } },
+  { id: 'xtb', syncCategory: 'investing', labelKey: 'sync.xtb.title', descKey: 'addAccount.desc.xtb', icon: ChartLineUp, keywords: 'xtb xstation pea cto courtier', addAccount: { key: 'xtb' } },
   { id: 'degiro', syncCategory: 'investing', labelKey: 'sync.degiro.title', descKey: 'addAccount.desc.degiro', icon: DegiroLogo, keywords: 'degiro courtier', addAccount: { key: 'degiro' } },
   { id: 'ibkr', syncCategory: 'investing', labelKey: 'sync.ibkr.title', descKey: 'addAccount.desc.ibkr', icon: IbkrLogo, keywords: 'ibkr interactive brokers flex', addAccount: { key: 'ibkr' } },
   { id: 'amundi', syncCategory: 'investing', labelKey: 'sync.amundi.title', descKey: 'addAccount.desc.amundi', icon: AmundiLogo, keywords: 'amundi epargne salariale pee per', addAccount: { key: 'amundi' } },

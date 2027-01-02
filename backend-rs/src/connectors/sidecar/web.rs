@@ -29,6 +29,8 @@ pub struct SessionStatusResponse {
     /// AMEX on server and Docker installs only: whether the member stored a login that lets the
     /// sync log in again by itself. Never the login or the password.
     pub auto_reconnect: Option<bool>,
+    /// XTB only: whether the login is stored, so that a sync can sign in again by itself.
+    pub credentials_remembered: Option<bool>,
 }
 
 impl SessionStatusResponse {
@@ -43,6 +45,7 @@ impl SessionStatusResponse {
             last_sync_error: None,
             webview_login_supported: None,
             auto_reconnect: None,
+            credentials_remembered: None,
         }
     }
 
@@ -57,6 +60,7 @@ impl SessionStatusResponse {
             last_sync_error: session.last_sync_error,
             webview_login_supported: None,
             auto_reconnect: None,
+            credentials_remembered: None,
         }
     }
 

@@ -11,6 +11,7 @@ import {
   natixisApi,
   premiereBriqueApi,
   sgApi,
+  xtbApi,
   corumApi,
   fortuneoApi,
   lbpApi,
@@ -325,6 +326,12 @@ export const sidecarProviders = {
     sync: () => sgApi.sync(),
     clear: () => sgApi.clearSession(),
   },
+  xtb: {
+    queryKey: syncKeys.xtb(),
+    refreshOnSuccess: PORTFOLIO_VIEWS,
+    ...loginFlow(xtbApi),
+    initiate: ({ login, password, remember }: Credentials) => xtbApi.initiateAuth(login, password, remember === true),
+  },
 } as const satisfies Record<string, SidecarProviderEntry>
 
 type Providers = typeof sidecarProviders
@@ -351,6 +358,7 @@ export const panelFields = {
   corum: {},
   premiereBrique: {},
   sg: { loginDigits: 8 },
+  xtb: { otp: [4, 8] },
 } satisfies Record<PanelProviderId, { otp?: [number, number]; loginDigits?: number }>
 
 /** What `SidecarSessionPanel` reads from an entry: a login answer, then session statuses. */

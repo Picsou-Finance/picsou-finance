@@ -1750,7 +1750,8 @@
       "banquePopulaire": "Current account, Livret A, Livret Jeune, LDDS, Compte sur Livret, PEL, LEP, term deposit, cooperative shares, PER, and personal and home loans at Banque Populaire",
       "lbp": "Current account, Livret A and LEP at La Banque Postale",
       "bnp": "Current accounts, savings, securities and life insurance at BNP Paribas or Hello bank!",
-      "sg": "Current accounts, Livret A and LDDS at Société Générale"
+      "sg": "Current accounts, Livret A and LDDS at Société Générale",
+      "xtb": "PEA and brokerage accounts at XTB"
     },
     "manualSource": "Manual entry",
     "otherWays": "Other ways to add",
@@ -3106,6 +3107,37 @@
       "termsWarning": "Société Générale’s terms of use restrict automated access to online banking. Connecting is your own choice; the bank may block your online access.",
       "termsConfirm": "I understand these terms and choose to connect my Société Générale account",
       "termsRequired": "Confirm that you understand the terms before connecting."
+    },
+    "xtb": {
+      "title": "XTB",
+      "login": "E-mail",
+      "password": "Password",
+      "remember": "Remember my credentials (encrypted)",
+      "credentialsRemembered": "Credentials remembered (encrypted): Picsou signs in again by itself when the session expires. Disconnect to forget them.",
+      "connect": "Connect",
+      "connecting": "Connecting…",
+      "otpCode": "Verification code",
+      "otpPrompt": "Enter the code XTB sent you by SMS.",
+      "validate": "Submit code",
+      "validating": "Validating…",
+      "sync": "Sync",
+      "queued": "Sync queued…",
+      "syncing": "Syncing…",
+      "syncSuccess": "XTB accounts synced.",
+      "clearSession": "Disconnect",
+      "sessionActive": "Session active",
+      "scope": "Syncs your XTB PEA and brokerage accounts with their positions (read-only). An XTB session only lasts a few hours. Remember your credentials so that Picsou signs in again by itself: it then adds its browser, named “Picsou”, to your trusted browsers at XTB.",
+      "errors": {
+        "tooManyAttempts": "Too many attempts. Please wait.",
+        "invalidCredentials": "XTB rejected the e-mail or the password.",
+        "invalidCode": "Wrong verification code. Check it and type it again.",
+        "authAttemptExpired": "The sign-in attempt expired. Please start over.",
+        "sessionExpired": "The XTB session expired. Please reconnect.",
+        "portfolioIncomplete": "XTB returned an incomplete portfolio. Your existing data was kept.",
+        "formatChanged": "XTB changed its data format. Your existing data was kept.",
+        "invalidData": "XTB returned inconsistent data. Your existing data was kept.",
+        "serverError": "Could not reach XTB. Please try again."
+      }
     }
   },
   "settings": {

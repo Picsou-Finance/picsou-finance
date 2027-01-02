@@ -26,6 +26,7 @@ pub mod sidecar;
 pub mod snapshot;
 pub mod sofidy;
 pub mod trade_republic;
+pub mod xtb;
 
 use std::collections::HashMap;
 
@@ -63,6 +64,7 @@ pub fn register(routes: &mut Routes) {
     sg::register(routes);
     sofidy::register(routes);
     trade_republic::register(routes);
+    xtb::register(routes);
 }
 
 /// The connectors' shared state, held by AppState as state.connectors.
@@ -200,6 +202,9 @@ pub async fn recover_interrupted_syncs(state: &AppState) -> anyhow::Result<()> {
     sg::recover_interrupted_syncs(state)
         .await
         .map_err(|e| recovery_failed("sg", e))?;
+    xtb::recover_interrupted_syncs(state)
+        .await
+        .map_err(|e| recovery_failed("xtb", e))?;
     Ok(())
 }
 

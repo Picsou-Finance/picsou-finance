@@ -16,7 +16,7 @@ import time
 from typing import Any, Awaitable, Callable
 from urllib.parse import urlsplit
 
-import rfb
+from picsou_sidecar.remote_browser import rfb
 
 log = logging.getLogger("amex-auth")
 

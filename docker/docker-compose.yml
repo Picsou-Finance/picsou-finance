@@ -71,6 +71,7 @@ services:
       fortuneo-auth-net:
       amex-auth-net:
       revolut-auth-net:
+      xtb-auth-net:
       tls-proxy:
         aliases:
           - app-tls
@@ -137,7 +138,7 @@ services:
   # `--build` builds them before the sidecars (Compose v2.33+).
   sidecar-python:
     image: ghcr.io/picsou-finance/picsou-finance/sidecar-python:${PICSOU_TAG:-latest}
-    profiles: ["amex", "bourso", "cic", "cmes", "credit-agricole", "degiro", "natixis", "revolut", "all-connectors"]
+    profiles: ["amex", "bourso", "cic", "cmes", "credit-agricole", "degiro", "natixis", "revolut", "xtb", "all-connectors"]
     build:
       context: ../services/base
       target: python
@@ -466,6 +467,33 @@ services:
       - amex-auth-net
       - amex-egress
 
+  xtb-auth:
+    image: ghcr.io/picsou-finance/picsou-finance/xtb-auth:${PICSOU_TAG:-latest}
+    profiles: ["xtb", "all-connectors"]
+    build:
+      context: ../services/xtb-auth
+      dockerfile: Dockerfile
+      args:
+        SIDECAR_BASE: sidecar-python
+      additional_contexts:
+        sidecar-python: service:sidecar-python
+    restart: unless-stopped
+    # Reaps the Firefox processes the login leaves behind.
+    init: true
+    mem_limit: 1g
+    # As amex-auth: Firefox needs more than Docker's 64 MB default.
+    shm_size: 512m
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      APP_SIDECAR_API_KEY: ${APP_SIDECAR_API_KEY:-}
+    volumes:
+      # Firefox profiles: they keep the devices XTB trusts between logins.
+      - xtb-profiles:/data
+    networks:
+      - xtb-auth-net
+      - xtb-egress
+
   # Deprecated: used only with APP_NATIVE_SIDECARS=false, and removed in the next release.
   degiro-auth:
     image: ghcr.io/picsou-finance/picsou-finance/degiro-auth:${PICSOU_TAG:-latest}
@@ -575,6 +603,7 @@ volumes:
   ollama_models:
   revolut_profiles:
   amex-profiles:
+  xtb-profiles:
   caddy_data:
   caddy_config:
 
@@ -610,4 +639,10 @@ networks:
     driver: bridge
     internal: true
   revolut-egress:
+    driver: bridge
+  # xtb-auth: same isolation as amex-auth (docs/decisions/2026-12-30-xtb-remote-browser-login.md).
+  xtb-auth-net:
+    driver: bridge
+    internal: true
+  xtb-egress:
     driver: bridge

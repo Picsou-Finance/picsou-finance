@@ -29,6 +29,7 @@ export const BANK_CONNECTOR_IDS = [
   'sg',
   'sofidy',
   'trade-republic',
+  'xtb',
 ] as const
 
 export type BankConnectorId = (typeof BANK_CONNECTOR_IDS)[number]
@@ -53,6 +54,7 @@ export const SIDECAR_PROVIDER_TO_CONNECTOR_ID = {
   premiereBrique: 'premiere-brique',
   sg: 'sg',
   sofidy: 'sofidy',
+  xtb: 'xtb',
 } as const satisfies Record<SidecarProviderId, BankConnectorId>
 
 /**

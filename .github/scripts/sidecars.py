@@ -96,8 +96,8 @@ DESKTOP_EXCLUDED_BASES = {"camoufox"}
 # amex-auth and revolut-auth are on the python base but need Firefox, Xvnc and POSIX process groups.
 # The desktop app serves AMEX and Revolut natively through its WebView bridge
 # (`webview_bank::PROVIDED_SERVICES`), so it never bundles or runs these sidecars, and the macOS and
-# Windows runs skip them.
-DESKTOP_EXCLUDED_SERVICES = {"amex-auth", "revolut-auth"}
+# Windows runs skip them. xtb-auth needs the same three and has no WebView login: it is unavailable there.
+DESKTOP_EXCLUDED_SERVICES = {"amex-auth", "revolut-auth", "xtb-auth"}
 
 
 def desktop_served(sidecar):

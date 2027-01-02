@@ -28,6 +28,7 @@ BROWSER_AND_OTHER_SIDECARS = {
     "amex-auth": "AMEX_AUTH_URL",
     "revolut-auth": "REVOLUT_AUTH_URL",
     "tr-auth": "TR_AUTH_URL",
+    "xtb-auth": "XTB_AUTH_URL",
     "fortuneo-auth": "FORTUNEO_AUTH_URL",
 }
 
@@ -209,6 +210,9 @@ class NativeSidecarsRenderTest(unittest.TestCase):
     def test_revolut_auth_egress_is_limited_to_dns_and_public_https(self):
         self._assert_dns_and_public_https_only(self._revolut_policy())
 
+    def test_xtb_auth_egress_is_limited_to_dns_and_public_https(self):
+        self._assert_dns_and_public_https_only(self._egress_policy("xtb-auth"))
+
     def test_amex_auth_egress_extra_blocked_cidrs_are_appended(self):
         policy = self._amex_policy("--set", "networkPolicy.amexEgress.extraBlockedCidrs={198.51.100.0/24}")
         internet = policy["spec"]["egress"][1]
@@ -230,7 +234,7 @@ class NativeSidecarsRenderTest(unittest.TestCase):
         self.assertNotIn("198.51.100.0/24", amex_v4["except"])
 
     def test_other_sidecars_keep_unrestricted_egress(self):
-        restricted = {"picsou-amex-auth", "picsou-revolut-auth"}
+        restricted = {"picsou-amex-auth", "picsou-revolut-auth", "picsou-xtb-auth"}
         for r in self.resources():
             if r["kind"] == "NetworkPolicy" and r["metadata"]["name"] not in restricted:
                 with self.subTest(policy=r["metadata"]["name"]):

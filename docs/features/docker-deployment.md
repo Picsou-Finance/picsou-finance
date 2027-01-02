@@ -25,6 +25,7 @@ Picsou deploys with Docker Compose using either `docker/docker-compose.yml` (Pos
 - **`cic-auth`** — browserless CIC online-banking login/2FA and account sidecar, on the shared `sidecar-python` base, published as `ghcr.io/picsou-finance/picsou-finance/cic-auth`. The backend reaches it at `CIC_AUTH_URL` (`sidecars.tsv` defaults to `http://cic-auth:8001`); see [`cic-banking.md`](cic-banking.md).
 - **`credit-agricole-auth`** — browserless Crédit Agricole login (regional bank, keypad, SécuriPass or SMS) and balances sidecar, on the shared `sidecar-python` base, published as `ghcr.io/picsou-finance/picsou-finance/credit-agricole-auth`. Opt-in through the Compose profile `credit-agricole` (or `all-connectors`); `sidecars.tsv` reserves `CREDIT_AGRICOLE_AUTH_URL` (`http://credit-agricole-auth:8001`) for the backend connector that comes next. Off in the Helm chart until then; see [`credit-agricole.md`](credit-agricole.md).
 - **`amex-auth`** — American Express login and account sidecar, on the shared `sidecar-python` base plus Mozilla's `firefox` release and `tigervnc-standalone-server`, published as `ghcr.io/picsou-finance/picsou-finance/amex-auth`. The card member logs in in a Firefox shown through VNC; the `amex-profiles` volume mounted on `/data` keeps the Firefox profiles; see [`amex-sidecar.md`](amex-sidecar.md).
+- **`xtb-auth`** — XTB login and account sidecar, built like `amex-auth` (`sidecar-python`, Firefox, TigerVNC), published as `ghcr.io/picsou-finance/picsou-finance/xtb-auth`. The `xtb-profiles` volume mounted on `/data` keeps the Firefox profiles; see [`xtb.md`](xtb.md).
 - **`degiro-auth`** — browserless DEGIRO authentication and portfolio sidecar, published as `ghcr.io/picsou-finance/picsou-finance/degiro-auth`.
 
 All sidecars use the Docker workflow's shared `linux/amd64,linux/arm64` platforms
@@ -228,14 +229,14 @@ remote sidecar URLs must use HTTPS; HTTP is accepted only for a single-label
 Compose service name or loopback development, the rule every sidecar adapter
 applies through `SidecarBaseUrl`.
 
-### AMEX and Revolut sidecar networks
+### AMEX, Revolut and XTB sidecar networks
 
-`amex-auth` and `revolut-auth` run a Firefox a member drives, so each is isolated like Fortuneo: its
-API is on its own internal network (`amex-auth-net`, `revolut-auth-net`), shared only with the
-application, and an egress network (`amex-egress`, `revolut-egress`) gives it outbound access to
-AMEX or Revolut. No other container joins these networks, and the two sidecars do not share one.
-Both Compose files declare them. The Helm chart cannot split networks; its `picsou-amex-auth` and
-`picsou-revolut-auth` NetworkPolicies have an Egress rule instead (DNS, then TCP 443 to the public
+`amex-auth`, `revolut-auth` and `xtb-auth` sign in through a Firefox on the bank's site, so each is isolated like Fortuneo: its
+API is on its own internal network (`amex-auth-net`, `revolut-auth-net`, `xtb-auth-net`), shared only with the
+application, and an egress network (`amex-egress`, `revolut-egress`, `xtb-egress`) gives it outbound access to
+its provider. No other container joins these networks, and the sidecars do not share one.
+Both Compose files declare them. The Helm chart cannot split networks; its `picsou-amex-auth`,
+`picsou-revolut-auth` and `picsou-xtb-auth` NetworkPolicies have an Egress rule instead (DNS, then TCP 443 to the public
 internet, with private, link-local, CGNAT and loopback ranges excluded).
 
 ### Opt-in connectors — Compose profiles
@@ -283,10 +284,10 @@ release and serve only with `APP_NATIVE_SIDECARS=false`.
 `docker/compose.sqlite.yml` has no service for the five connectors that run inside `app`. To sync a browser-based connector on SQLite, Trade Republic (`tr-auth`, Chromium) included, enable its Compose profile in `COMPOSE_PROFILES` (or `all-connectors`) and set `APP_SIDECAR_API_KEY` in `docker/.env`:
 
 - **Chromium profiles (8):** `amundi`, `banque-populaire`, `bourse-direct`, `caisse-epargne`, `corum`, `fortuneo`, `lbp`, `tr` (Trade Republic)
-- **Remote Firefox profiles (2):** `amex`, `revolut`
+- **Remote Firefox profiles (3):** `amex`, `revolut`, `xtb`
 - **Camoufox profile (1):** `bnp`
 
-With no profile set, `docker compose -f docker/compose.sqlite.yml up -d` starts only the `app` container. Sidecar URLs still come from `backend-rs/src/sidecars.tsv` (for example `TR_AUTH_URL` defaults to `http://tr-auth:8001` on the Compose `default` network). Compose passes `APP_SIDECAR_API_KEY` to `app` and to each sidecar, and `app` sends it in the `X-Picsou-Sidecar-Key` header. Unlike `docker/docker-compose.yml`, `docker/compose.sqlite.yml` has no `fortuneo-auth-net` / `fortuneo-egress` split, and its `app` declares only `default`, `amex-auth-net` and `revolut-auth-net` under `networks:`: `fortuneo-auth` stays on the Compose `default` network like the other browser sidecars, `amex-auth` and `revolut-auth` are the exceptions (each has its own `*-auth-net` / `*-egress` pair: `amex-auth-net` / `amex-egress`, `revolut-auth-net` / `revolut-egress`), and `revolut-auth` keeps the `revolut_profiles` volume. If a Compose override places `app` on an external reverse-proxy network (such as `proxy`) and enables a browser connector profile, keep `default`, `amex-auth-net` and `revolut-auth-net` in the override (`networks: [default, amex-auth-net, revolut-auth-net, proxy]`) so `app` can still reach the sidecars, and point the proxy at the right network (for Traefik, the `traefik.docker.network` label), since `app` is then on four.
+With no profile set, `docker compose -f docker/compose.sqlite.yml up -d` starts only the `app` container. Sidecar URLs still come from `backend-rs/src/sidecars.tsv` (for example `TR_AUTH_URL` defaults to `http://tr-auth:8001` on the Compose `default` network). Compose passes `APP_SIDECAR_API_KEY` to `app` and to each sidecar, and `app` sends it in the `X-Picsou-Sidecar-Key` header. Unlike `docker/docker-compose.yml`, `docker/compose.sqlite.yml` has no `fortuneo-auth-net` / `fortuneo-egress` split, and its `app` declares only `default`, `amex-auth-net`, `revolut-auth-net` and `xtb-auth-net` under `networks:`: `fortuneo-auth` stays on the Compose `default` network like the other browser sidecars, `amex-auth`, `revolut-auth` and `xtb-auth` are the exceptions (each has its own `*-auth-net` / `*-egress` pair: `amex-auth-net` / `amex-egress`, `revolut-auth-net` / `revolut-egress`, `xtb-auth-net` / `xtb-egress`), and `revolut-auth` keeps the `revolut_profiles` volume. If a Compose override places `app` on an external reverse-proxy network (such as `proxy`) and enables a browser connector profile, keep `default`, `amex-auth-net` and `revolut-auth-net` in the override (`networks: [default, amex-auth-net, revolut-auth-net, proxy]`) so `app` can still reach the sidecars, and point the proxy at the right network (for Traefik, the `traefik.docker.network` label), since `app` is then on four.
 
 ### Sidecar shared secret — `APP_SIDECAR_API_KEY`
 

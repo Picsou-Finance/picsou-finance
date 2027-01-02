@@ -516,8 +516,8 @@ adapters use `NativeSidecarError::unavailable` or `request_failed`. Keep the
 delay unknown when a browser hides response headers. A rate limit, unknown
 delay or unmarked error response cannot trigger the extra read.
 
-Amex, Amundi, Bourse Direct, BoursoBank, CIC, CMES, CORUM, Fortuneo and
-Sofidy opt in. BNP, Bricks, Natixis, Première Brique and Trade Republic can renew or
+Amex, Amundi, Bourse Direct, BoursoBank, CIC, CMES, CORUM, Fortuneo,
+Sofidy and XTB opt in. BNP, Bricks, Natixis, Première Brique and Trade Republic can renew or
 open a session during a fetch. They keep a single attempt in the template.
 La Banque Postale and Revolut have separate sync paths. Enable Banking keeps
 its own policy.
@@ -545,7 +545,7 @@ cookie values and expiry dates within the same scope. The job reports the
 error without importing a portfolio. Yomoni commits a rotated token directly
 against the member's connection revision before requesting the portfolio.
 
-BoursoBank, CIC, CMES and CORUM also use `SyncTemplate::save_renewal` after
+BoursoBank, CIC, CMES, CORUM and XTB also use `SyncTemplate::save_renewal` after
 their existing authorised sign-in flow. The write requires the same member,
 bank and active running session. If stale recovery has already queued the
 next attempt, the previous worker cannot fail that attempt. Neither path

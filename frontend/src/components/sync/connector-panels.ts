@@ -22,6 +22,7 @@ import { SgPanel } from './SgPanel'
 import { SimplefinPanel } from './SimplefinPanel'
 import { SofidyPanel } from './SofidyPanel'
 import { WisePanel } from './WisePanel'
+import { XtbPanel } from './XtbPanel'
 import { YomoniPanel } from './YomoniPanel'
 
 /**
@@ -51,6 +52,7 @@ export const CONNECTOR_PANELS = {
   simplefin: SimplefinPanel,
   sofidy: SofidyPanel,
   wise: WisePanel,
+  xtb: XtbPanel,
   yomoni: YomoniPanel,
 } satisfies Partial<Record<SyncConnectorId, ComponentType<{ onConnected?: () => void }>>>
 
