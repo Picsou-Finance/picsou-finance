@@ -72,14 +72,28 @@ terms): ordered steps, each a number of monthly payments of one kind.
   steps must cover the months up to `endDate` (`400` otherwise); without an end date, the plan
   sets it. The last payment absorbs what is left, so a loan repaid at the end is an
   `INTEREST_ONLY` plan.
+- **Interest paid.** A deferred month pays nothing: its interest joins the balance, not what was
+  paid. The next payments cover their own interest, then that one, then the amount borrowed, so
+  capital, interest and insurance paid always add up to the money that left the account, and the
+  interest left to pay includes what the deferral added. Against the bank's balance, the capital
+  repaid is what is missing from the amount borrowed, whether or not the bank counts that interest.
 - **Insurance** (`insuranceMode`). `INCLUDED`: the payments contain it, except a deferred one,
-  which pays nothing. `EXTERNAL`: it is due on top of every payment, deferred ones included.
-  Unset is the former behaviour, included. The mode also applies without a plan.
+  which pays nothing (unless it is the last payment, which settles the loan). `EXTERNAL`: it is
+  due on top of every payment, deferred ones included. Unset is the former behaviour, included.
+  The mode also applies without a plan.
 - **Syncs never overwrite it.** A BPCE sync leaves every term of a debt that has steps (rate,
   amount, dates, insurance), since the bank's next rate or payment may be that of one step; only
   the `bank_*` figures and a debit account the bank names are updated. Without steps, a stated
-  `insuranceMode` keeps the insurance amount, and the other terms follow the bank. Removing the
-  plan hands the terms back to the next sync.
+  `insuranceMode` keeps the insurance amount, and the other terms follow the bank. Changing the
+  insurance of a loan a sync described to an amount above zero needs a mode (`400` otherwise): the
+  next sync would erase it, and where it is paid cannot be guessed.
+- **Removing the plan** hands the terms back to the next sync. Until then, and as long as the
+  bank's terms make no schedule (`debt.schedule_unavailable`, remembered under a plan too), the
+  loan keeps the bank's balance and draws no schedule, whatever dates it has. The first sync that
+  gives a reliable schedule restores it.
+- **Clients that do not know the plan.** In `PUT /debt`, `steps` or `insuranceMode` left out keeps
+  the stored value; `null` clears it, as `[]` does for `steps`. Dates that contradict the plan kept
+  are refused (`400`).
 - **The bank keeps the balance.** A synced loan with a plan is worth the bank's outstanding
   balance everywhere: account, net worth, dashboard, property equity, loan page, export
   (`loans::outstanding`). Its dated points are never replaced by the plan, which draws the

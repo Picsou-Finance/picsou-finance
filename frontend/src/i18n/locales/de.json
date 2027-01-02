@@ -1053,7 +1053,8 @@
       "unset": "Nicht angegeben",
       "included": "In der Monatsrate enthalten",
       "external": "Separat bezahlt",
-      "syncHint": "Nach dieser Auswahl behalten Synchronisierungen den eingegebenen Versicherungsbetrag bei."
+      "syncHint": "Nach dieser Auswahl behalten Synchronisierungen den eingegebenen Versicherungsbetrag bei.",
+      "required": "Geben Sie an, wie die Versicherung bezahlt wird: Ohne diese Angabe würde die nächste Synchronisierung den eingegebenen Betrag löschen."
     },
     "plan": {
       "title": "Aufschub und Stufen",

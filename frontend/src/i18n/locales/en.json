@@ -1063,7 +1063,8 @@
       "unset": "Not specified",
       "included": "Included in the monthly payment",
       "external": "Paid separately",
-      "syncHint": "Once you choose, bank syncs keep the insurance amount you typed."
+      "syncHint": "Once you choose, bank syncs keep the insurance amount you typed.",
+      "required": "Say how the insurance is paid: without it, the next bank sync would erase the amount you typed."
     },
     "plan": {
       "title": "Deferral and steps",

@@ -151,6 +151,7 @@ const DEBTS: Table = Table {
         ("insurance_monthly", Dec),
         ("file_fees", Dec),
         ("insurance_mode", Text),
+        ("schedule_unavailable", Bool),
         ("bank_observed_on", Date),
         ("bank_next_due_date", Date),
         ("bank_next_payment", Dec),
@@ -165,7 +166,7 @@ const DEBTS: Table = Table {
     scope: Scope::Member,
     sql: "SELECT id, account_id, linked_account_id, borrowed_amount::text, interest_rate::text, monthly_payment::text, \
           lender_name, start_date, end_date, insurance_monthly::text, file_fees::text, \
-          insurance_mode, bank_observed_on, bank_next_due_date, bank_next_payment::text, bank_remaining_installments, \
+          insurance_mode, schedule_unavailable, bank_observed_on, bank_next_due_date, bank_next_payment::text, bank_remaining_installments, \
           bank_periodicity, bank_outstanding_capital::text, bank_loan_type, bank_first_payout_date, created_at, updated_at \
           FROM debt WHERE member_id = $1 ORDER BY id",
 };

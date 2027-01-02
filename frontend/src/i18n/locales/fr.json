@@ -1063,7 +1063,8 @@
       "unset": "Non précisé",
       "included": "Incluse dans la mensualité",
       "external": "Payée à part",
-      "syncHint": "Une fois ce choix fait, les synchronisations conservent le montant d'assurance saisi."
+      "syncHint": "Une fois ce choix fait, les synchronisations conservent le montant d'assurance saisi.",
+      "required": "Indiquez comment l'assurance est payée : sans ce choix, la prochaine synchronisation effacerait le montant saisi."
     },
     "plan": {
       "title": "Différé et paliers",

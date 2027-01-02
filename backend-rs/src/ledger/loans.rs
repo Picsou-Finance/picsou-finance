@@ -55,7 +55,8 @@ impl fmt::Display for LoanScheduleError {
 
 impl std::error::Error for LoanScheduleError {}
 
-/// One row of the amortisation table.
+/// One row of the amortisation table: what the payment pays. Interest a deferral adds to the
+/// capital is in the balance, then in the interest of the payments that pay it back.
 #[serde_with::skip_serializing_none]
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -121,6 +122,9 @@ pub struct LoanSummary {
 pub struct LoanScheduleResponse {
     pub summary: LoanSummary,
     pub schedule: Vec<LoanInstallment>,
+    /// Interest in the estimated balance that no payment has paid back yet.
+    #[serde(skip)]
+    pub capitalized_interest: Decimal,
 }
 
 impl LoanScheduleResponse {
@@ -198,11 +202,17 @@ impl LoanScheduleResponse {
                 }
             })
             .collect();
-        Self { summary, schedule }
+        Self {
+            summary,
+            schedule,
+            capitalized_interest: scale(self.capitalized_interest),
+        }
     }
 
-    /// The bank's outstanding capital in place of the estimated one. The capital repaid follows, so
-    /// both still add up to the amount borrowed; the interest and insurance stay estimates.
+    /// The bank's outstanding capital in place of the estimated one. The capital repaid follows:
+    /// what is missing from the amount borrowed, unless the estimate explains the gap by interest
+    /// added to the capital, which a bank may count or not. The interest and insurance paid stay
+    /// estimates.
     pub fn with_bank_balance(mut self, balance: Decimal) -> Self {
         let s = &mut self.summary;
         s.remaining_balance = balance;
@@ -210,12 +220,13 @@ impl LoanScheduleResponse {
             // The balance alone cannot establish the history of payments.
             return self;
         }
-        let repaid = s.total_capital_cost.saturating_sub(balance);
-        s.total_repaid = repaid
+        let least = s.total_capital_cost.saturating_sub(balance);
+        let most = least.saturating_add(self.capitalized_interest);
+        s.capital_repaid = s.capital_repaid.min(most).max(least).max(Decimal::ZERO);
+        s.total_repaid = s
+            .capital_repaid
             .saturating_add(s.interest_repaid)
-            .saturating_add(s.insurance_repaid)
-            .max(Decimal::ZERO);
-        s.capital_repaid = repaid.max(Decimal::ZERO);
+            .saturating_add(s.insurance_repaid);
         if let Ok(pct) = repaid_percent(s.capital_repaid, s.total_capital_cost) {
             s.capital_repaid_pct = pct;
         }
@@ -224,7 +235,8 @@ impl LoanScheduleResponse {
 }
 
 /// Whether the loan's balance is the one its schedule gives. A synced loan with a typed repayment
-/// plan keeps the bank's balance: the plan only estimates what the bank states.
+/// plan keeps the bank's balance: the plan only estimates what the bank states. So does one whose
+/// bank terms make no schedule, which [`has_schedule`] refuses.
 pub fn follows_schedule(debt: &Debt, account: &Account) -> bool {
     has_schedule(debt) && (account.is_manual || debt.steps.is_empty())
 }
@@ -261,19 +273,26 @@ pub fn try_compute(
     let mut capital_repaid = Decimal::ZERO;
     let mut interest_repaid = Decimal::ZERO;
     let mut insurance_repaid = Decimal::ZERO;
+    let mut capitalized_interest = Decimal::ZERO;
 
     if let Some((start, end, total)) = term {
         paid_installments = count_paid_installments(start, end, today, total)?;
         let mut remaining = principal;
+        let mut unpaid_interest = Decimal::ZERO;
         let mut steps = debt
             .steps
             .iter()
             .flat_map(|step| std::iter::repeat_n(step, step.installments.max(0) as usize));
         for i in 1..=total {
-            let interest_part =
+            let mut interest_part =
                 checked_set_scale(checked_multiply64(remaining, monthly_rate)?, 2, HALF_UP)?;
-            let (mut capital_part, insurance) =
-                split_installment(debt, steps.next(), monthly_payment, interest_part)?;
+            let (mut capital_part, insurance) = split_installment(
+                debt,
+                steps.next(),
+                monthly_payment,
+                interest_part,
+                i == total,
+            )?;
             // The last installment absorbs the rounding so the balance ends exactly at zero.
             if i == total || capital_part > remaining {
                 capital_part = remaining;
@@ -286,11 +305,23 @@ pub fn try_compute(
                 .checked_sub(capital_part)
                 .ok_or(LoanScheduleError::Overflow)?
                 .max(Decimal::ZERO);
+            if !debt.steps.is_empty() {
+                // What a payment leaves of the interest joins the capital; the next ones pay it
+                // back before the amount borrowed.
+                let paid_back = capital_part.min(unpaid_interest);
+                unpaid_interest = unpaid_interest
+                    .checked_sub(paid_back)
+                    .ok_or(LoanScheduleError::Overflow)?;
+                interest_part = interest_part
+                    .checked_add(paid_back)
+                    .ok_or(LoanScheduleError::Overflow)?;
+                capital_part -= paid_back;
+            }
             schedule.push(LoanInstallment {
                 number: i,
                 date: checked_installment_date(start, end, i)?,
                 capital: checked_set_scale(capital_part, 2, HALF_UP)?,
-                interest: interest_part,
+                interest: checked_set_scale(interest_part, 2, HALF_UP)?,
                 insurance: checked_set_scale(insurance, 2, HALF_UP)?,
                 total_payment: checked_set_scale(total_payment, 2, HALF_UP)?,
                 remaining_balance: checked_set_scale(new_remaining, 2, HALF_UP)?,
@@ -311,6 +342,7 @@ pub fn try_compute(
                 insurance_repaid = insurance_repaid
                     .checked_add(insurance)
                     .ok_or(LoanScheduleError::Overflow)?;
+                capitalized_interest = unpaid_interest;
             }
             remaining = new_remaining;
         }
@@ -340,9 +372,8 @@ pub fn try_compute(
     {
         monthly_payment = next.total_payment;
         monthly_insurance = next.insurance;
-        monthly_capital = next.capital.max(Decimal::ZERO);
-        // Interest added to the capital is not paid.
-        monthly_interest = next.interest + next.capital.min(Decimal::ZERO);
+        monthly_capital = next.capital;
+        monthly_interest = next.interest;
     }
 
     let total_cost_raw = principal
@@ -354,12 +385,6 @@ pub fn try_compute(
         .checked_add(interest_repaid)
         .and_then(|v| v.checked_add(insurance_repaid))
         .ok_or(LoanScheduleError::Overflow)?;
-    // Deferred interest makes the capital grow first: nothing is repaid until it is back down.
-    let capital_repaid = if debt.steps.is_empty() {
-        capital_repaid
-    } else {
-        capital_repaid.max(Decimal::ZERO)
-    };
     let capital_repaid_pct = repaid_percent(capital_repaid, principal)?;
 
     let summary = LoanSummary {
@@ -383,16 +408,22 @@ pub fn try_compute(
         remaining_balance,
         capital_repaid_pct,
     };
-    Ok(LoanScheduleResponse { summary, schedule })
+    Ok(LoanScheduleResponse {
+        summary,
+        schedule,
+        capitalized_interest,
+    })
 }
 
-/// The capital and the insurance one installment pays, its interest known. Negative capital is
-/// unpaid interest added to what is owed.
+/// By how much one installment lowers what is owed, and the insurance it pays, its interest known.
+/// Negative: unpaid interest is added to what is owed. The last one pays all that is left, so it
+/// is a payment like another even at the end of a deferral.
 fn split_installment(
     debt: &Debt,
     step: Option<&DebtStep>,
     level_payment: Decimal,
     interest: Decimal,
+    is_last: bool,
 ) -> Result<(Decimal, Decimal), LoanScheduleError> {
     let insurance = debt.insurance_monthly.unwrap_or_default();
     let payment = match step.map(|s| (s.kind, s.monthly_payment)) {
@@ -402,7 +433,7 @@ fn split_installment(
         }
         Some((RepaymentKind::InterestOnly, _)) => return Ok((Decimal::ZERO, insurance)),
         // Nothing is paid, so nothing contains the insurance either.
-        Some((RepaymentKind::Deferred, _)) if debt.insurance_is_external() => {
+        Some((RepaymentKind::Deferred, _)) if is_last || debt.insurance_is_external() => {
             return Ok((-interest, insurance));
         }
         Some((RepaymentKind::Deferred, _)) => return Ok((-interest, Decimal::ZERO)),
@@ -473,6 +504,7 @@ fn empty_schedule(debt: &Debt) -> LoanScheduleResponse {
             capital_repaid_pct: Decimal::ZERO,
         },
         schedule: Vec::new(),
+        capitalized_interest: Decimal::ZERO,
     }
 }
 
@@ -487,7 +519,7 @@ pub fn resolve_monthly_payment(debt: &Debt, today: NaiveDate) -> Option<Decimal>
         let whole = with_external_insurance(debt, entered).ok()?;
         return checked_set_scale(whole, 2, HALF_UP).ok();
     }
-    let (_, _, n) = checked_term(debt.start_date, debt.end_date).ok()??;
+    let (_, _, n) = schedule_term(debt).ok()??;
     let monthly_rate = divide64(debt.interest_rate.unwrap_or_default(), TWELVE);
     let installment = checked_whole_installment(debt, monthly_rate, n).ok()?;
     checked_set_scale(installment, 2, HALF_UP).ok()
@@ -507,15 +539,20 @@ pub fn compute_remaining_balance(debt: &Debt, today: NaiveDate) -> Decimal {
     try_compute(debt, today).map_or(debt.borrowed_amount, |out| out.summary.remaining_balance)
 }
 
-/// Whether the debt has a start and a later end date within the schedule cap. Without them the
-/// schedule is empty and compute_remaining_balance can only answer the borrowed amount, so
-/// [`outstanding`] uses the balance stored on the account instead.
+/// Whether the debt has a start and a later end date within the schedule cap, and a repayment plan
+/// when the bank's terms make no schedule. Otherwise the schedule is empty and
+/// compute_remaining_balance can only answer the borrowed amount, so [`outstanding`] uses the
+/// balance stored on the account instead.
 pub fn has_schedule(debt: &Debt) -> bool {
     matches!(schedule_term(debt), Ok(Some(_)))
 }
 
-/// [`checked_term`] of the debt, refused when its repayment plan has another length.
+/// [`checked_term`] of the debt, refused when its repayment plan has another length. None while the
+/// bank's terms make no schedule: dates left by a plan, or typed alone, do not change that.
 fn schedule_term(debt: &Debt) -> Result<Option<(NaiveDate, NaiveDate, u32)>, LoanScheduleError> {
+    if debt.steps.is_empty() && debt.schedule_unavailable == Some(true) {
+        return Ok(None);
+    }
     let term = checked_term(debt.start_date, debt.end_date)?;
     let planned: i64 = debt.steps.iter().map(|s| i64::from(s.installments)).sum();
     let expected = term.map_or(0, |(_, _, total)| total);
@@ -667,6 +704,10 @@ fn checked_set_scale(
     rounded.rescale(scale);
     if rounded.scale() != scale {
         return Err(LoanScheduleError::Overflow);
+    }
+    if rounded.is_zero() {
+        // A negated zero would read "-0.00".
+        rounded.set_sign_positive(true);
     }
     Ok(rounded)
 }

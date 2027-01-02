@@ -13,6 +13,7 @@ CREATE TABLE IF NOT EXISTS debt_step (
 );
 
 ALTER TABLE debt ADD COLUMN insurance_mode TEXT CHECK (insurance_mode IN ('INCLUDED', 'EXTERNAL'));
+ALTER TABLE debt ADD COLUMN schedule_unavailable INTEGER CHECK (schedule_unavailable IN (0, 1));
 ALTER TABLE debt ADD COLUMN bank_observed_on TEXT;
 ALTER TABLE debt ADD COLUMN bank_next_due_date TEXT;
 ALTER TABLE debt ADD COLUMN bank_next_payment TEXT;

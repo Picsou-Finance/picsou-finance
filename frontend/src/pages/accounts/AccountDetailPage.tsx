@@ -232,7 +232,7 @@ export function AccountDetailPage() {
             lenderName: data.provider || undefined,
             startDate: data.startDate || undefined,
             endDate: data.endDate || undefined,
-            insuranceMode: data.insuranceMode,
+            insuranceMode: data.insuranceMode ?? null,
             steps: savedLoanSteps(data.steps),
             linkedAccountId: data.linkedAccountId ?? null,
           },

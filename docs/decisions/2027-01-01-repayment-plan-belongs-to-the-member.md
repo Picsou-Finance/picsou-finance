@@ -47,5 +47,7 @@ Each figure has one owner, so a sync and an edit cannot undo each other.
 
 ## Consequences
 
+- `debt.schedule_unavailable` remembers that the stored terms make no schedule by themselves. It
+  outlives the plan, so removing one never swaps the bank's balance for an estimate.
 - `loans::outstanding` is the only place that chooses between schedule and balance.
 - `ledger::liabilities` is the only reader of `debt_step`: it loads every `Debt` with its steps.

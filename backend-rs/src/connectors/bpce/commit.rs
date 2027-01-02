@@ -323,6 +323,12 @@ impl Write<'_> {
                     .await?;
                 }
             }
+            // Remembered even under a plan: once it is removed, the dates left do not make a schedule.
+            crate::db::query("UPDATE debt SET schedule_unavailable = $2 WHERE account_id = $1")
+                .bind(account.id)
+                .bind(loan.schedule_unavailable)
+                .execute(&mut *conn)
+                .await?;
             if let Some(bank) = &loan.bank {
                 crate::db::query(
                     "UPDATE debt SET bank_observed_on = $2, bank_next_due_date = $3, bank_next_payment = $4, \

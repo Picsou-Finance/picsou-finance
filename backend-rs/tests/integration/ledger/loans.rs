@@ -565,11 +565,12 @@ fn a_plan_adds_deferred_interest_to_the_capital_then_repays_it() {
         rows(&stepped()),
         [
             // Nothing is paid, the insurance a payment would contain included.
-            ["-10.00", "10.00", "0.00", "0.00", "1010.00"],
-            ["-10.10", "10.10", "0.00", "0.00", "1020.10"],
+            ["0.00", "0.00", "0.00", "0.00", "1010.00"],
+            ["0.00", "0.00", "0.00", "0.00", "1020.10"],
             ["0.00", "10.20", "5.00", "15.20", "1020.10"],
             ["0.00", "10.20", "5.00", "15.20", "1020.10"],
-            ["484.80", "10.20", "5.00", "500.00", "535.30"],
+            // The month's 10.20 and the 20.10 the deferral added.
+            ["464.70", "30.30", "5.00", "500.00", "535.30"],
             ["535.30", "5.35", "5.00", "545.65", "0.00"],
         ]
     );
@@ -580,8 +581,8 @@ fn an_insurance_paid_separately_is_due_on_top_of_every_payment_of_the_plan() {
     let mut d = stepped();
     d.insurance_mode = Some(InsuranceMode::External);
     let rows = rows(&d);
-    assert_eq!(rows[0], ["-10.00", "10.00", "5.00", "5.00", "1010.00"]);
-    assert_eq!(rows[4], ["489.80", "10.20", "5.00", "505.00", "530.30"]);
+    assert_eq!(rows[0], ["0.00", "0.00", "5.00", "5.00", "1010.00"]);
+    assert_eq!(rows[4], ["469.70", "30.30", "5.00", "505.00", "530.30"]);
 }
 
 #[test]
@@ -657,4 +658,135 @@ fn the_bank_balance_replaces_the_estimated_one_and_still_adds_up() {
     assert_eq!(s.capital_repaid, dec("300"));
     assert_eq!(s.capital_repaid_pct, dec("25"));
     assert_eq!(s.total_repaid, dec("310"));
+}
+
+/// On every due date, whatever is counted as paid left the member's account, and what is owed is
+/// the capital not repaid yet plus the interest no payment covered.
+#[test]
+fn the_figures_of_a_plan_add_up_during_and_after_a_deferral() {
+    use RepaymentKind::{Deferred, InterestOnly, Payment};
+    let resumed = vec![
+        step(Payment, 2, Some("200")),
+        step(Deferred, 2, None),
+        step(Payment, 2, Some("12")),
+    ];
+    let to_the_end = vec![step(InterestOnly, 1, None), step(Deferred, 5, None)];
+    // 8 a month leaves part of the interest unpaid.
+    let too_low = vec![step(Payment, 6, Some("8"))];
+    for steps in [stepped().steps, resumed, to_the_end, too_low] {
+        for mode in [InsuranceMode::Included, InsuranceMode::External] {
+            let mut d = stepped();
+            d.steps = steps.clone();
+            d.insurance_mode = Some(mode);
+            for month in 1..=7 {
+                let today = day(&format!("2030-{month:02}-10"));
+                let out = loans::try_compute(&d, today).unwrap();
+                let case = format!("{steps:?} {mode:?} {today}");
+                let s = &out.summary;
+                let paid = &out.schedule[..s.paid_installments as usize];
+                assert_eq!(paid.len(), month - 1, "{case}");
+                let sum = |part: fn(&LoanInstallment) -> Decimal| paid.iter().map(part).sum();
+                assert_eq!(s.total_repaid, sum(|r| r.total_payment), "{case}");
+                assert_eq!(s.capital_repaid, sum(|r| r.capital), "{case}");
+                assert_eq!(s.interest_repaid, sum(|r| r.interest), "{case}");
+                assert_eq!(s.insurance_repaid, sum(|r| r.insurance), "{case}");
+                assert_eq!(
+                    s.total_repaid,
+                    s.capital_repaid + s.interest_repaid + s.insurance_repaid,
+                    "{case}"
+                );
+                assert_eq!(
+                    s.remaining_balance,
+                    dec("1000") - s.capital_repaid + out.capitalized_interest,
+                    "{case}"
+                );
+                assert_eq!(
+                    s.monthly_payment,
+                    s.monthly_capital + s.monthly_interest + s.monthly_insurance,
+                    "{case}"
+                );
+                for r in &out.schedule {
+                    assert!(r.capital >= Decimal::ZERO && r.interest >= Decimal::ZERO);
+                    assert_eq!(r.total_payment, r.capital + r.interest + r.insurance);
+                }
+                if month == 7 {
+                    assert_eq!(s.capital_repaid, dec("1000"), "{case}");
+                    assert_eq!(s.interest_repaid, s.total_interest_cost, "{case}");
+                    assert_eq!(s.insurance_repaid, s.total_insurance_cost, "{case}");
+                    assert_eq!(s.total_repaid, s.total_cost, "{case}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_deferral_to_the_end_pays_everything_with_its_last_payment() {
+    let mut d = stepped();
+    d.end_date = Some(day("2030-03-10"));
+    d.steps = vec![step(RepaymentKind::Deferred, 2, None)];
+    assert_eq!(
+        rows(&d),
+        [
+            ["0.00", "0.00", "0.00", "0.00", "1010.00"],
+            ["1000.00", "20.10", "5.00", "1025.10", "0.00"],
+        ]
+    );
+}
+
+#[test]
+fn a_deferral_the_bank_follows_shows_nothing_paid() {
+    let mut d = debt("12000", Some("0.12"), None, "2030-01-10", "2031-01-10");
+    d.steps = vec![
+        step(RepaymentKind::Deferred, 6, None),
+        step(RepaymentKind::Payment, 6, Some("2000")),
+    ];
+    let estimate = loans::compute(&d, day("2030-07-10"));
+    assert_eq!(estimate.summary.remaining_balance.to_string(), "12738.24");
+    // A bank may leave the interest of the deferral out of the capital, or count it.
+    for balance in ["12000", "12738.24"] {
+        let s = estimate.clone().with_bank_balance(dec(balance)).summary;
+        assert_eq!(s.remaining_balance, dec(balance));
+        assert_eq!(
+            [s.total_repaid, s.capital_repaid, s.interest_repaid],
+            [Decimal::ZERO; 3],
+            "{balance}"
+        );
+        assert!(s.total_interest_cost > dec("738.24"));
+    }
+    // Less than borrowed is capital repaid, whatever the plan expected.
+    let s = estimate.with_bank_balance(dec("11900")).summary;
+    assert_eq!((s.capital_repaid, s.total_repaid), (dec("100"), dec("100")));
+}
+
+#[test]
+fn a_free_deferral_never_reads_as_minus_zero() {
+    let mut d = debt("1200", Some("0"), None, "2030-01-10", "2030-05-10");
+    d.steps = vec![
+        step(RepaymentKind::Deferred, 2, None),
+        step(RepaymentKind::Payment, 2, Some("600")),
+    ];
+    let out = loans::compute(&d, day("2030-03-10"));
+    for out in [
+        out.clone(),
+        out.clone().with_bank_balance(dec("1200")),
+        out.weigh(dec("50")),
+    ] {
+        let json = serde_json::to_string(&out).unwrap();
+        assert!(!json.contains(":-"), "{json}");
+        assert!(json.contains("\"capitalRepaid\":0"), "{json}");
+    }
+}
+
+#[test]
+fn terms_the_bank_gives_no_schedule_for_need_a_plan_to_make_one() {
+    let mut d = stepped();
+    d.schedule_unavailable = Some(true);
+    assert!(loans::has_schedule(&d));
+    d.steps.clear();
+    assert!(!loans::has_schedule(&d), "the dates left are not enough");
+    assert!(loans::compute(&d, day("2030-03-10")).schedule.is_empty());
+    assert_eq!(loans::resolve_monthly_payment(&d, day("2030-03-10")), None);
+    d.schedule_unavailable = Some(false);
+    assert!(loans::has_schedule(&d));
 }

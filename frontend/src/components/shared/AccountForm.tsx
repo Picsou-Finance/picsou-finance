@@ -214,7 +214,7 @@ function AccountFormBody({ title, onOpenChange, onSubmit, defaultValues, fixedPr
   const { t, i18n } = useTranslation()
   const locale = localeFromLanguage(i18n.resolvedLanguage ?? i18n.language)
   const propertyAccounts = accounts.filter(a => a.type === 'REAL_ESTATE')
-  const { handleSubmit, setValue, control, formState: { errors } } = useForm<AccountFormValues, unknown, AccountFormData>({
+  const { handleSubmit, setValue, setError, control, formState: { errors } } = useForm<AccountFormValues, unknown, AccountFormData>({
     // The schema reads the typed text into numbers; the form keeps the text.
     resolver: zodResolver(accountSchema) as unknown as Resolver<AccountFormValues, unknown, AccountFormData>,
     defaultValues: formValues({ ...EMPTY_DEFAULTS, ...defaultValues }, locale),
@@ -294,6 +294,12 @@ function AccountFormBody({ title, onOpenChange, onSubmit, defaultValues, fixedPr
       // saved; on edit of a synced account, never force isManual=true from the form (the backend
       // enforces SCPI/PEER_LOAN invariants itself).
       onSubmit({ ...data, isManual: !isEditingSynced, currentBalance: undefined, currency: 'EUR' })
+      return
+    }
+    // A sync writes the insurance of a loan until the member says where theirs is paid.
+    const insurance = data.insuranceMonthly ?? 0
+    if (data.type === 'LOAN' && isEditingSynced && !data.insuranceMode && insurance > 0 && insurance !== (defaultValues?.insuranceMonthly ?? 0)) {
+      setError('insuranceMode', { type: 'custom', message: 'debt.insuranceMode.required' })
       return
     }
     if (MANUAL_ONLY_TYPES.includes(data.type)) {
@@ -541,6 +547,7 @@ function AccountFormBody({ title, onOpenChange, onSubmit, defaultValues, fixedPr
                 ]}
                 value={field.value ?? UNSET_INSURANCE}
                 onChange={(value) => field.onChange(value === UNSET_INSURANCE ? undefined : value)}
+                status={errors.insuranceMode?.message ? { type: 'error', message: t(errors.insuranceMode.message) } : undefined}
                 presentation="adaptive"
                 width="100%"
               />

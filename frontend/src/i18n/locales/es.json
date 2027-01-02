@@ -1053,7 +1053,8 @@
       "unset": "Sin especificar",
       "included": "Incluido en la cuota mensual",
       "external": "Pagado aparte",
-      "syncHint": "Una vez elegido, las sincronizaciones conservan el importe del seguro introducido."
+      "syncHint": "Una vez elegido, las sincronizaciones conservan el importe del seguro introducido.",
+      "required": "Indique cómo se paga el seguro: sin esta elección, la próxima sincronización borraría el importe introducido."
     },
     "plan": {
       "title": "Carencia y tramos",

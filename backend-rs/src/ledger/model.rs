@@ -717,6 +717,8 @@ pub struct Debt {
     pub insurance_monthly: Option<Decimal>,
     pub file_fees: Option<Decimal>,
     pub insurance_mode: Option<InsuranceMode>,
+    /// Whether the bank's terms make no schedule. None: no sync described this loan.
+    pub schedule_unavailable: Option<bool>,
     pub bank_observed_on: Option<NaiveDate>,
     pub bank_next_due_date: Option<NaiveDate>,
     pub bank_next_payment: Option<Decimal>,

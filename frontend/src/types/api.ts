@@ -529,7 +529,9 @@ export interface DebtRequest {
   endDate?: string
   insuranceMonthly?: number
   fileFees?: number
-  insuranceMode?: InsuranceMode
+  /** Left out, the stored mode stays; `null` clears it. */
+  insuranceMode?: InsuranceMode | null
+  /** Left out, the stored plan stays; `[]` removes it. */
   steps?: LoanStep[]
 }
 

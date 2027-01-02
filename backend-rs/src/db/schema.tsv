@@ -237,6 +237,7 @@ column	debt	lender_name	varchar
 column	debt	linked_account_id	int8
 column	debt	member_id	int8
 column	debt	monthly_payment	numeric
+column	debt	schedule_unavailable	bool
 column	debt	start_date	date
 column	debt	updated_at	timestamptz
 column	debt_step	debt_id	int8

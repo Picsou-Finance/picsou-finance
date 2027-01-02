@@ -6,7 +6,7 @@ use crate::db::{DbExec, DbHandle};
 
 const DEBT_COLUMNS: &str = "id, member_id, account_id, linked_account_id, borrowed_amount, interest_rate, \
     monthly_payment, lender_name, start_date, end_date, insurance_monthly, file_fees, \
-    insurance_mode, bank_observed_on, bank_next_due_date, bank_next_payment, bank_remaining_installments, \
+    insurance_mode, schedule_unavailable, bank_observed_on, bank_next_due_date, bank_next_payment, bank_remaining_installments, \
     bank_periodicity, bank_outstanding_capital, bank_loan_type, bank_first_payout_date";
 const TERMS_COLUMNS: &str = "t.id, t.account_id, t.counterparty_id, t.principal, t.lent_at, t.expected_back, \
     t.annual_rate, t.rate_period, t.planned_monthly_amount, t.planned_months, t.linked_account_id, \

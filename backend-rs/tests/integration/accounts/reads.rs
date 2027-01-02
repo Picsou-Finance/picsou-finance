@@ -1353,6 +1353,30 @@ async fn a_manual_loan_follows_its_repayment_plan_until_it_is_removed() {
     };
     assert_eq!(owed().await, Some(900.0));
 
+    // A client that knows neither field keeps both; a plan its terms contradict is refused.
+    terms["insuranceMode"] = json!("INCLUDED");
+    let saved = admin.put(&url).json(&terms).send().await;
+    assert_eq!(saved.status, StatusCode::OK, "{}", saved.text());
+    let old = json!({"borrowedAmount": 1200, "interestRate": 0, "startDate": "2025-10-10",
+        "endDate": "2026-04-10", "lenderName": "Lender"});
+    let saved = admin.put(&url).json(&old).send().await.json();
+    assert_eq!(saved["steps"].as_array().unwrap().len(), 2, "{saved}");
+    assert_eq!(saved["insuranceMode"], "INCLUDED");
+    assert_eq!(saved["lenderName"], "Lender");
+    assert_eq!(owed().await, Some(900.0));
+    let mut shorter = old.clone();
+    shorter["endDate"] = json!("2026-03-10");
+    let refused = admin.put(&url).json(&shorter).send().await;
+    assert_eq!(refused.status, StatusCode::BAD_REQUEST);
+    let mut cleared = old;
+    cleared["insuranceMode"] = json!(null);
+    cleared["steps"] = json!(null);
+    let saved = admin.put(&url).json(&cleared).send().await.json();
+    assert!(saved.get("steps").is_none(), "{saved}");
+    assert!(saved.get("insuranceMode").is_none(), "{saved}");
+    let saved = admin.put(&url).json(&terms).send().await;
+    assert_eq!(saved.status, StatusCode::OK, "{}", saved.text());
+
     terms["steps"] = json!([]);
     terms["endDate"] = json!("2026-04-10");
     let level = admin.put(&url).json(&terms).send().await;

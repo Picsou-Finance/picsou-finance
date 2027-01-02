@@ -20,6 +20,11 @@ CREATE TABLE IF NOT EXISTS debt_step (
 ALTER TABLE debt ADD COLUMN IF NOT EXISTS insurance_mode VARCHAR(10)
     CHECK (insurance_mode IN ('INCLUDED', 'EXTERNAL'));
 
+-- Whether the stored terms make no schedule without steps: the last bank sync said so (a deferral,
+-- changing payments), or a plan was removed since. The loan then keeps the bank's balance, whatever
+-- dates it has. NULL: no sync described the loan.
+ALTER TABLE debt ADD COLUMN IF NOT EXISTS schedule_unavailable BOOLEAN;
+
 -- The bank's own figures on the day it gave them. Shown as such, never used as a schedule.
 ALTER TABLE debt ADD COLUMN IF NOT EXISTS bank_observed_on DATE;
 ALTER TABLE debt ADD COLUMN IF NOT EXISTS bank_next_due_date DATE;

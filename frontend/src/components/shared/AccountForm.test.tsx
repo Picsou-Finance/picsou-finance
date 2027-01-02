@@ -585,6 +585,32 @@ describe('AccountForm repayment plan', () => {
     expect(onSubmit.mock.calls[0][0]).toMatchObject({ steps: loan.steps, insuranceMode: 'EXTERNAL', insuranceMonthly: 5 })
   })
 
+  it('asks where a new insurance is paid before a sync can erase it', async () => {
+    const onSubmit = vi.fn()
+    render(<AccountForm open onOpenChange={vi.fn()} onSubmit={onSubmit} defaultValues={loan} />)
+    fireEvent.change(screen.getByLabelText(/debt\.insuranceMonthly/), { target: { value: '8' } })
+    save()
+    expect(await screen.findByText('debt.insuranceMode.required')).toBeInTheDocument()
+    expect(onSubmit).not.toHaveBeenCalled()
+
+    await chooseSelectorOption(() => screen.getByRole('combobox', { name: /debt\.insuranceMode\.label/ }), 'debt.insuranceMode.included')
+    save()
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled())
+    expect(onSubmit.mock.calls[0][0]).toMatchObject({ insuranceMode: 'INCLUDED', insuranceMonthly: 8 })
+  })
+
+  it.each([
+    ['an insurance left as it was', { ...loan }, '5'],
+    ['one removed', { ...loan }, ''],
+    ['one typed on a manual loan', { ...loan, isManual: true }, '8'],
+  ])('does not ask it for %s', async (_, defaultValues, insurance) => {
+    const onSubmit = vi.fn()
+    render(<AccountForm open onOpenChange={vi.fn()} onSubmit={onSubmit} defaultValues={defaultValues} />)
+    fireEvent.change(screen.getByLabelText(/debt\.insuranceMonthly/), { target: { value: insurance } })
+    save()
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled())
+  })
+
   it('says which date a plan of another length contradicts, and adds the missing step', async () => {
     const onSubmit = vi.fn()
     render(<AccountForm open onOpenChange={vi.fn()} onSubmit={onSubmit} defaultValues={{ ...loan, steps: [loan.steps[0]] }} />)

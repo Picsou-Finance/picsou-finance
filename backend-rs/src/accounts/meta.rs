@@ -22,7 +22,7 @@ use crate::db::{self, AsDbHandle, DbExec, DbHandle};
 use crate::error::{AppError, AppResult};
 use crate::http::json::Path;
 use crate::ledger::model::{
-    AccountType, Debt, DebtStep, InsuranceMode, RepaymentKind, ValuationMode,
+    Account, AccountType, Debt, DebtStep, InsuranceMode, RepaymentKind, ValuationMode,
 };
 use crate::ledger::prices::PriceNeeds;
 use crate::ledger::{access, accounts, liabilities, loans, members, purchase_history, valuation};
@@ -374,8 +374,13 @@ pub struct DebtRequest {
     end_date: Option<NaiveDate>,
     insurance_monthly: Option<Decimal>,
     file_fees: Option<Decimal>,
-    insurance_mode: Option<InsuranceMode>,
-    steps: Option<Vec<DebtStepRequest>>,
+    /// Left out by a client that does not know it: the stored one stays. `null` clears it, and a
+    /// bank sync may write the insurance again.
+    #[serde(default, deserialize_with = "crate::http::json::present")]
+    insurance_mode: Option<Option<InsuranceMode>>,
+    /// Left out: the stored plan stays. `null` or `[]` removes it.
+    #[serde(default, deserialize_with = "crate::http::json::present")]
+    steps: Option<Option<Vec<DebtStepRequest>>>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -390,10 +395,27 @@ pub struct DebtStepRequest {
 const MAX_STEPS: usize = 60;
 
 impl DebtRequest {
-    /// The repayment plan, every step usable by the schedule.
-    fn repayment_steps(&self) -> AppResult<Vec<DebtStep>> {
+    /// The repayment plan to store, sent or already `stored`, every step usable by the schedule
+    /// with the terms sent.
+    fn repayment_steps(
+        &self,
+        stored: &[DebtStep],
+        insurance_mode: Option<InsuranceMode>,
+    ) -> AppResult<Vec<DebtStep>> {
         let bad = |message: &str| AppError::BadRequest(message.to_owned());
-        let steps = self.steps.as_deref().unwrap_or_default();
+        let steps = match &self.steps {
+            None => stored.to_vec(),
+            Some(sent) => sent
+                .iter()
+                .flatten()
+                .map(|step| DebtStep {
+                    debt_id: 0,
+                    kind: step.kind,
+                    installments: i32::try_from(step.installments).unwrap_or(i32::MAX),
+                    monthly_payment: step.monthly_payment,
+                })
+                .collect(),
+        };
         if steps.len() > MAX_STEPS {
             return Err(bad("A repayment plan has at most 60 steps"));
         }
@@ -401,40 +423,55 @@ impl DebtRequest {
             return Err(bad("A repayment plan needs the loan's start date"));
         }
         // The least a payment can be: what it contains besides capital and interest.
-        let included = match self.insurance_mode {
+        let included = match insurance_mode {
             Some(InsuranceMode::External) => Decimal::ZERO,
             _ => self.insurance_monthly.unwrap_or_default(),
         };
         let mut planned = 0;
-        steps
-            .iter()
-            .map(|step| {
-                if step.installments == 0 || step.installments > loans::MAX_INSTALLMENTS {
-                    return Err(bad("A repayment step has 1 to 1200 payments"));
-                }
-                planned += step.installments;
-                if planned > loans::MAX_INSTALLMENTS {
-                    return Err(bad("A repayment plan has at most 1200 payments"));
-                }
-                let amount = step.monthly_payment;
-                if step.kind != RepaymentKind::Payment && amount.is_some() {
-                    return Err(bad("Only a PAYMENT step has an amount"));
-                }
-                if step.kind == RepaymentKind::Payment
-                    && !amount.is_some_and(|a| a > Decimal::ZERO && a >= included)
-                {
-                    return Err(bad(
-                        "A PAYMENT step needs an amount above zero that covers the included insurance",
-                    ));
-                }
-                Ok(DebtStep {
-                    debt_id: 0,
-                    kind: step.kind,
-                    installments: step.installments as i32,
-                    monthly_payment: amount,
-                })
-            })
-            .collect()
+        for step in &steps {
+            let installments = step.installments.unsigned_abs();
+            if step.installments < 1 || installments > loans::MAX_INSTALLMENTS {
+                return Err(bad("A repayment step has 1 to 1200 payments"));
+            }
+            planned += installments;
+            if planned > loans::MAX_INSTALLMENTS {
+                return Err(bad("A repayment plan has at most 1200 payments"));
+            }
+            let amount = step.monthly_payment;
+            if step.kind != RepaymentKind::Payment && amount.is_some() {
+                return Err(bad("Only a PAYMENT step has an amount"));
+            }
+            if step.kind == RepaymentKind::Payment
+                && !amount.is_some_and(|a| a > Decimal::ZERO && a >= included)
+            {
+                return Err(bad(
+                    "A PAYMENT step needs an amount above zero that covers the included insurance",
+                ));
+            }
+        }
+        Ok(steps)
+    }
+
+    /// Refuses an insurance typed without saying where it is paid, on a loan whose syncs write one:
+    /// the next would erase it. Whether the payment contains it cannot be guessed either.
+    fn check_insurance_is_kept(
+        &self,
+        account: &Account,
+        existing: &Debt,
+        mode: Option<InsuranceMode>,
+    ) -> AppResult<()> {
+        let typed = self.insurance_monthly.unwrap_or_default();
+        let synced = !account.is_manual && existing.schedule_unavailable.is_some();
+        if synced
+            && mode.is_none()
+            && typed > Decimal::ZERO
+            && typed != existing.insurance_monthly.unwrap_or_default()
+        {
+            return Err(AppError::BadRequest(
+                "insuranceMode is required to change the insurance of a synced loan".to_owned(),
+            ));
+        }
+        Ok(())
     }
 }
 
@@ -460,7 +497,6 @@ pub async fn update_debt(
     Path(id): Path<i64>,
     ValidJson(req): ValidJson<DebtRequest>,
 ) -> AppResult<axum::Json<DebtResponse>> {
-    let steps = req.repayment_steps()?;
     let prices = &*state.ledger.prices;
     let today = state.clock.today();
     let mut conn = state.db.pool_handle();
@@ -478,7 +514,21 @@ pub async fn update_debt(
         members::lock_shared(&mut tx, auth.member_id).await?;
     }
     let account = super::scale::fixed(accounts::lock_or_throw(&mut tx, id, auth.member_id).await?);
-    let existing = liabilities::debt_of_account(&mut tx.as_handle(), id).await?;
+    let existing = liabilities::debt_of_account(&mut tx.as_handle(), id)
+        .await?
+        .unwrap_or_else(|| Debt {
+            member_id: account.member_id,
+            ..Debt::default()
+        });
+    let insurance_mode = req.insurance_mode.unwrap_or(existing.insurance_mode);
+    req.check_insurance_is_kept(&account, &existing, insurance_mode)?;
+    let steps = req.repayment_steps(&existing.steps, insurance_mode)?;
+    // The terms left by a plan are not the bank's: its balance holds until a sync writes them again.
+    let plan_removed = steps.is_empty() && !existing.steps.is_empty();
+    let schedule_unavailable = existing
+        .schedule_unavailable
+        .filter(|_| !account.is_manual)
+        .map(|unavailable| unavailable || plan_removed);
     // Member-scoped like every lookup here: a request-supplied id never escapes the member.
     let linked = match req.linked_account_id {
         Some(linked_id) => Some(super::scale::fixed(
@@ -498,8 +548,6 @@ pub async fn update_debt(
         (end, _) => end,
     };
     let debt = Debt {
-        id: existing.as_ref().map_or(0, |d| d.id),
-        member_id: existing.as_ref().map_or(account.member_id, |d| d.member_id),
         account_id: id,
         linked_account_id: linked.as_ref().map(|a| a.id),
         borrowed_amount: req.borrowed_amount.unwrap_or_default(),
@@ -510,23 +558,25 @@ pub async fn update_debt(
         end_date,
         insurance_monthly: req.insurance_monthly,
         file_fees: req.file_fees,
-        insurance_mode: req.insurance_mode,
+        insurance_mode,
+        schedule_unavailable,
         steps,
         // What the bank reported is not the member's to edit.
-        ..existing.unwrap_or_default()
+        ..existing
     };
     loans::try_compute(&debt, state.clock.today())
         .map_err(|e| AppError::BadRequest(e.to_string()))?;
     let debt_id: i64 = db::query_scalar(
         "INSERT INTO debt (account_id, member_id, linked_account_id, borrowed_amount, interest_rate, \
          monthly_payment, lender_name, start_date, end_date, insurance_monthly, file_fees, insurance_mode, \
-         created_at, updated_at) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $13) ON CONFLICT (account_id) DO UPDATE SET \
+         schedule_unavailable, created_at, updated_at) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $14) ON CONFLICT (account_id) DO UPDATE SET \
          linked_account_id = EXCLUDED.linked_account_id, borrowed_amount = EXCLUDED.borrowed_amount, \
          interest_rate = EXCLUDED.interest_rate, monthly_payment = EXCLUDED.monthly_payment, \
          lender_name = EXCLUDED.lender_name, start_date = EXCLUDED.start_date, end_date = EXCLUDED.end_date, \
          insurance_monthly = EXCLUDED.insurance_monthly, file_fees = EXCLUDED.file_fees, \
-         insurance_mode = EXCLUDED.insurance_mode, updated_at = EXCLUDED.updated_at RETURNING id",
+         insurance_mode = EXCLUDED.insurance_mode, schedule_unavailable = EXCLUDED.schedule_unavailable, \
+         updated_at = EXCLUDED.updated_at RETURNING id",
     )
     .bind(debt.account_id)
     .bind(debt.member_id)
@@ -540,6 +590,7 @@ pub async fn update_debt(
     .bind(debt.insurance_monthly)
     .bind(debt.file_fees)
     .bind(debt.insurance_mode)
+    .bind(debt.schedule_unavailable)
     .bind(state.clock.now())
     .fetch_one(&mut tx)
     .await?;
