@@ -944,11 +944,14 @@ describe('SyncAllModal session providers', () => {
     expect(row.getByRole('button', { name: 'sync.all.syncOne' })).toBeInTheDocument()
   })
 
-  it('takes a new key for the exchange that refused the old one', async () => {
-    mockStatusEndpoints([{ id: 4, exchangeType: 'KRAKEN', status: 'ERROR', lastSyncedAt: null }])
+  it.each([
+    ['KRAKEN', 'Kraken'],
+    ['BITVAVO', 'Bitvavo'],
+  ])('takes a new key for %s when it refused the old one', async (exchangeType, name) => {
+    mockStatusEndpoints([{ id: 4, exchangeType, status: 'ERROR', lastSyncedAt: null }])
     renderModal()
 
-    const row = within((await screen.findByText('Kraken')).closest('li') as HTMLElement)
+    const row = within((await screen.findByText(name)).closest('li') as HTMLElement)
     expect(row.getByRole('button', { name: 'sync.all.syncOne' })).toBeInTheDocument()
     fireEvent.click(row.getByRole('button', { name: 'sync.all.reconnect' }))
     await expectSignInView('sync.exchanges.apiKey')
@@ -959,8 +962,8 @@ describe('SyncAllModal session providers', () => {
     fireEvent.change(screen.getByLabelText('sync.exchanges.apiKey'), { target: { value: 'key' } })
     fireEvent.change(screen.getByLabelText('sync.exchanges.apiSecret'), { target: { value: 'secret' } })
     fireEvent.click(screen.getByRole('button', { name: 'sync.exchanges.connect' }))
-    await waitFor(() => expect(apiPost).toHaveBeenCalledWith('/crypto/exchange', { type: 'KRAKEN', apiKey: 'key', apiSecret: 'secret' }))
-    expect(await screen.findByText('Kraken')).toBeInTheDocument()
+    await waitFor(() => expect(apiPost).toHaveBeenCalledWith('/crypto/exchange', { type: exchangeType, apiKey: 'key', apiSecret: 'secret' }))
+    expect(await screen.findByText(name)).toBeInTheDocument()
   })
 
   /** A Flex outage or a rate limit clears on its own, so a failed-but-live row keeps its retry. */
@@ -1341,6 +1344,20 @@ describe('SyncAllModal session providers', () => {
 })
 
 describe('SyncAllModal exchange sync', () => {
+  beforeEach(resetFixtures)
+
+  it('includes Bitvavo in Sync all using the connection ID', async () => {
+    mockStatusEndpoints([{ id: 8, exchangeType: 'BITVAVO', status: 'CONNECTED' }])
+    apiPost.mockReset().mockResolvedValue({ data: [] })
+    renderModal()
+
+    await screen.findByText('Bitvavo')
+    const syncAll = screen.getByRole('button', { name: /sync\.all\.syncAll/ })
+    await waitFor(() => expect(syncAll).toBeEnabled())
+    fireEvent.click(syncAll)
+    await waitFor(() => expect(apiPost).toHaveBeenCalledWith('/crypto/exchange/8/sync'))
+  })
+
   it('translates the region mismatch on the OKX row', async () => {
     mockStatusEndpoints([{ id: 7, exchangeType: 'OKX', status: 'CONNECTED', region: 'EEA' }])
     apiPost.mockReset().mockRejectedValueOnce({

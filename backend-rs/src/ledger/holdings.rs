@@ -8,7 +8,10 @@ use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
 
 use super::accounts;
-use super::model::{AccountHolding, AccountType, HOLDING_COLUMNS, HOLDING_RETURNING, HoldingDraft};
+use super::model::{
+    AccountHolding, AccountType, BITVAVO_EXTERNAL_ID, HOLDING_COLUMNS, HOLDING_RETURNING,
+    HoldingDraft, PRICE_TYPE_SQL,
+};
 use crate::db::DbExec;
 use crate::error::AppResult;
 
@@ -144,15 +147,15 @@ pub async fn exists_for_readable_account<'e>(
     .await
 }
 
-/// Distinct tickers held on live accounts: all, of one type, or outside one type.
+/// Distinct tickers on live accounts, optionally filtered by the type used for pricing.
 pub async fn distinct_tickers<'e>(
     db: impl DbExec<'e>,
     account_type: Option<(AccountType, bool)>,
 ) -> sqlx::Result<Vec<String>> {
     let filter = match account_type {
         None => String::new(),
-        Some((_, false)) => " AND a.type = $1::account_type".to_owned(),
-        Some((_, true)) => " AND a.type <> $1::account_type".to_owned(),
+        Some((_, false)) => format!(" AND {PRICE_TYPE_SQL} = $1::account_type"),
+        Some((_, true)) => format!(" AND {PRICE_TYPE_SQL} <> $1::account_type"),
     };
     let sql = format!(
         "SELECT DISTINCT h.ticker FROM account_holding h JOIN account a ON a.id = h.account_id \
@@ -160,7 +163,7 @@ pub async fn distinct_tickers<'e>(
     );
     let query = crate::db::query_scalar(&sql);
     match account_type {
-        Some((t, _)) => query.bind(t).fetch_all(db).await,
+        Some((t, _)) => query.bind(t).bind(BITVAVO_EXTERNAL_ID).fetch_all(db).await,
         None => query.fetch_all(db).await,
     }
 }
@@ -172,25 +175,28 @@ pub async fn distinct_market_priced_tickers<'e>(db: impl DbExec<'e>) -> sqlx::Re
     crate::db::query_scalar(
         "SELECT DISTINCT h.ticker FROM account_holding h JOIN account a ON a.id = h.account_id \
          WHERE h.ticker IS NOT NULL AND a.deleted_at IS NULL \
-         AND (a.provider IS NULL OR NOT (a.provider = ANY($1))) \
+         AND (a.provider IS NULL OR NOT (a.provider = ANY($1)) \
+              OR (a.is_manual = false AND a.external_account_id = $3)) \
          AND (a.is_manual = true OR a.external_account_id IS NULL \
               OR SUBSTR(a.external_account_id, 1, LENGTH($2)) <> $2) \
          ORDER BY h.ticker",
     )
     .bind(super::providers::NEVER_MARKET_PRICED)
     .bind(super::model::LINXEA_EXTERNAL_ID_PREFIX)
+    .bind(BITVAVO_EXTERNAL_ID)
     .fetch_all(db)
     .await
 }
 
 /// Distinct ISINs held on live non-crypto accounts: the lines priced by ISIN (#701).
 pub async fn distinct_isins<'e>(db: impl DbExec<'e>) -> sqlx::Result<Vec<String>> {
-    crate::db::query_scalar(
+    crate::db::query_scalar(&format!(
         "SELECT DISTINCT h.isin FROM account_holding h JOIN account a ON a.id = h.account_id \
-         WHERE h.isin IS NOT NULL AND a.deleted_at IS NULL AND a.type <> $1::account_type \
-         ORDER BY h.isin",
-    )
+         WHERE h.isin IS NOT NULL AND a.deleted_at IS NULL AND {PRICE_TYPE_SQL} <> $1::account_type \
+         ORDER BY h.isin"
+    ))
     .bind(AccountType::Crypto)
+    .bind(BITVAVO_EXTERNAL_ID)
     .fetch_all(db)
     .await
 }

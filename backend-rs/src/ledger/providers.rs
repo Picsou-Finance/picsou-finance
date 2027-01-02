@@ -145,6 +145,7 @@ const BUILT_IN_NAMES: &[&str] = &[
     "American Express",
     "Amex",
     "Binance",
+    "Bitvavo",
     "Boursorama",
     "Boursorama Banque",
     "CORUM",
@@ -176,16 +177,21 @@ pub fn is_built_in_name(name: &str) -> bool {
         || BUILT_IN_NAMES.iter().any(|n| n.to_lowercase() == name)
 }
 
+/// A Bitvavo wallet keeps its crypto feed even if the member gives it a bank's name.
+fn pricing_provider(account: &Account) -> Option<&str> {
+    account
+        .provider
+        .as_deref()
+        .filter(|_| !account.is_synced_bitvavo())
+}
+
 /// AccountService.isProviderValued: a synced CORUM Life, Yomoni or Linxea contract, or a
 /// provider-valued provider.
 pub fn is_provider_valued(account: &Account) -> bool {
     account.is_synced_corum_life()
         || account.is_synced_yomoni_life()
         || account.is_synced_linxea()
-        || account
-            .provider
-            .as_deref()
-            .is_some_and(|p| PROVIDER_VALUED.contains(&p))
+        || pricing_provider(account).is_some_and(|p| PROVIDER_VALUED.contains(&p))
 }
 
 /// What the stored key of every account written for a source outside Picsou starts with (#1264).
@@ -202,10 +208,7 @@ pub fn is_pushed(account: &Account) -> bool {
 
 pub fn is_never_market_priced(account: &Account) -> bool {
     account.is_synced_linxea()
-        || account
-            .provider
-            .as_deref()
-            .is_some_and(|p| NEVER_MARKET_PRICED.contains(&p))
+        || pricing_provider(account).is_some_and(|p| NEVER_MARKET_PRICED.contains(&p))
 }
 
 /// CaisseEpargneSyncService.isInsurerContract: a synced PER or assurance vie of Caisse d'Epargne
