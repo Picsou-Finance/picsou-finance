@@ -1229,6 +1229,189 @@ async fn a_deferred_or_stepped_mortgage_keeps_the_bank_balance_without_a_fake_sc
 }
 
 #[tokio::test]
+async fn a_typed_plan_survives_the_end_of_the_deferral_and_the_bank_keeps_the_balance() {
+    let sidecar = MockServer::start().await;
+    let (app, client, member_id) = app(&sidecar).await;
+    let house: i64 = picsou::db::query_scalar(
+        "INSERT INTO account (member_id, name, type, currency, current_balance, is_manual, color, created_at, updated_at) \
+         VALUES ($1, 'House', 'REAL_ESTATE', 'EUR', 20000, true, '#000000', now(), now()) RETURNING id",
+    )
+    .bind(member_id)
+    .fetch_one(&app.state.db)
+    .await
+    .unwrap();
+    let snapshot = |payment: &str, rate: &str, balance: &str, bank: Value| {
+        json!({ "accounts": [account("4", "LOAN", balance, json!({ "loan": {
+            "borrowedAmount": "12000", "interestRate": rate, "monthlyPayment": payment,
+            "firstDueDate": "2025-11-05", "lastDueDate": "2035-10-05",
+            "scheduleUnavailable": true, "bank": bank
+        } }))] })
+    };
+    let bank = json!({
+        "nextDueDate": "2026-02-05", "remainingInstallments": 117, "periodicity": "MENSUELLE",
+        "outstandingCapital": "12000", "loanType": "AUTRE PRET", "firstPayoutDate": "2025-10-01"
+    });
+    sync_with(
+        &sidecar,
+        &app,
+        &client,
+        member_id,
+        snapshot("0", "0", "-12000", bank),
+    )
+    .await;
+    let id: i64 = picsou::db::query_scalar("SELECT account_id FROM debt")
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap();
+    let account_url = format!("/api/accounts/{id}");
+    let debt = client.get(&account_url).send().await.json()["debt"].clone();
+    assert!(debt.get("steps").is_none(), "{debt}");
+    assert_eq!(debt["bank"]["nextPayment"].as_f64(), Some(0.0));
+    assert_eq!(debt["bank"]["outstandingCapital"].as_f64(), Some(12000.0));
+    assert_eq!(debt["bank"]["remainingInstallments"], 117);
+    assert_eq!(debt["bank"]["nextDueDate"], "2026-02-05");
+    assert_eq!(debt["bank"]["loanType"], "AUTRE PRET");
+
+    let plan = json!([
+        {"kind": "DEFERRED", "installments": 3},
+        {"kind": "PAYMENT", "installments": 60, "monthlyPayment": 50},
+        {"kind": "PAYMENT", "installments": 57, "monthlyPayment": 158}
+    ]);
+    let saved = client
+        .put(&format!("{account_url}/debt"))
+        .json(&json!({
+            "borrowedAmount": 12000, "interestRate": 0.01, "startDate": "2025-10-05",
+            "endDate": "2035-10-05", "insuranceMonthly": 5, "insuranceMode": "EXTERNAL",
+            "linkedAccountId": house, "steps": plan
+        }))
+        .send()
+        .await;
+    assert_eq!(saved.status, 200, "{}", saved.text());
+
+    // Repayment starts: another payment, another rate, and a balance the plan does not give.
+    sidecar.reset().await;
+    let bank = json!({ "remainingInstallments": 116, "outstandingCapital": "-3" });
+    sync_with(
+        &sidecar,
+        &app,
+        &client,
+        member_id,
+        snapshot("50", "0.02", "-11900", bank),
+    )
+    .await;
+
+    let account = client.get(&account_url).send().await.json();
+    let debt = &account["debt"];
+    assert_eq!(debt["steps"].as_array().unwrap().len(), 3);
+    assert_eq!(
+        debt["steps"][0],
+        json!({"kind": "DEFERRED", "installments": 3})
+    );
+    assert_eq!(debt["steps"][1]["monthlyPayment"].as_f64(), Some(50.0));
+    assert_eq!(debt["interestRate"].as_f64(), Some(0.01));
+    assert_eq!(debt["insuranceMonthly"].as_f64(), Some(5.0));
+    assert_eq!(debt["insuranceMode"], "EXTERNAL");
+    assert_eq!(debt["startDate"], "2025-10-05");
+    assert_eq!(debt["linkedAccountId"], house);
+    assert_eq!(debt["bank"]["nextPayment"].as_f64(), Some(50.0));
+    assert_eq!(debt["bank"]["remainingInstallments"], 116);
+    assert!(
+        debt["bank"].get("outstandingCapital").is_none(),
+        "a negative capital is unknown, not zero: {debt}"
+    );
+
+    // What is owed is the bank's figure everywhere; the plan gives the rest.
+    assert_eq!(account["currentBalanceEur"].as_f64(), Some(11900.0));
+    let loan = client
+        .get(&format!("{account_url}/loan-summary"))
+        .send()
+        .await
+        .json();
+    assert_eq!(loan["summary"]["remainingBalance"].as_f64(), Some(11900.0));
+    assert_eq!(loan["summary"]["capitalRepaid"].as_f64(), Some(100.0));
+    assert_eq!(loan["summary"]["monthlyPayment"].as_f64(), Some(55.0));
+    assert_eq!(loan["schedule"].as_array().unwrap().len(), 120);
+    assert_eq!(loan["schedule"][0]["totalPayment"].as_f64(), Some(5.0));
+    let dashboard = client.get("/api/dashboard").send().await.json();
+    assert_eq!(dashboard["totalLiabilities"].as_f64(), Some(11900.0));
+    assert_eq!(
+        dashboard["liabilities"][0]["monthlyPayment"].as_f64(),
+        Some(55.0)
+    );
+    let property = client.get("/api/real-estate/summary").send().await.json();
+    assert_eq!(
+        property["outstandingDebt"].as_f64(),
+        Some(11900.0),
+        "{property}"
+    );
+    let today = app.state.clock.today();
+    let point: rust_decimal::Decimal = picsou::db::query_scalar(
+        "SELECT balance FROM balance_snapshot WHERE account_id = $1 AND date = $2",
+    )
+    .bind(id)
+    .bind(today)
+    .fetch_one(&app.state.db)
+    .await
+    .unwrap();
+    assert_eq!(point, rust_decimal::Decimal::from(11900));
+}
+
+#[tokio::test]
+async fn an_insurance_the_member_placed_survives_a_level_resync() {
+    let sidecar = MockServer::start().await;
+    let (app, client, member_id) = app(&sidecar).await;
+    let snapshot = || {
+        json!({ "accounts": [account("4", "LOAN", "-11700", json!({ "loan": {
+            "borrowedAmount": "12000", "interestRate": "0", "monthlyPayment": "100",
+            "insuranceMonthly": "0.00", "firstDueDate": "2025-11-05", "lastDueDate": "2035-10-05"
+        } }))] })
+    };
+    sync_with(&sidecar, &app, &client, member_id, snapshot()).await;
+    let id: i64 = picsou::db::query_scalar("SELECT account_id FROM debt")
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap();
+    let mut terms = json!({
+        "borrowedAmount": 12000, "interestRate": 0, "monthlyPayment": 100, "insuranceMonthly": 8,
+        "startDate": "2025-10-05", "endDate": "2035-10-05"
+    });
+    for (mode, insurance, payment) in [(None, 0.0, 100.0), (Some("EXTERNAL"), 8.0, 108.0)] {
+        if let Some(mode) = mode {
+            terms["insuranceMode"] = json!(mode);
+        }
+        let saved = client
+            .put(&format!("/api/accounts/{id}/debt"))
+            .json(&terms)
+            .send()
+            .await;
+        assert_eq!(saved.status, 200, "{}", saved.text());
+        sidecar.reset().await;
+        sync_with(&sidecar, &app, &client, member_id, snapshot()).await;
+        let summary = client
+            .get(&format!("/api/accounts/{id}/loan-summary"))
+            .send()
+            .await
+            .json()["summary"]
+            .clone();
+        assert_eq!(
+            summary["monthlyInsurance"].as_f64(),
+            Some(insurance),
+            "{mode:?}"
+        );
+        assert_eq!(
+            summary["monthlyPayment"].as_f64(),
+            Some(payment),
+            "{mode:?}"
+        );
+        assert_eq!(
+            summary["remainingBalance"].as_f64(),
+            Some(11700.0),
+            "{mode:?}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn unusable_loan_details_import_the_loan_but_leave_its_debt_alone() {
     let sidecar = MockServer::start().await;
     let (app, client, member_id) = app(&sidecar).await;

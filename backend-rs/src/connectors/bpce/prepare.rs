@@ -85,6 +85,20 @@ pub struct LoanDetails {
     pub first_due_date: Option<NaiveDate>,
     pub last_due_date: Option<NaiveDate>,
     pub linked_iban: Option<String>,
+    pub bank: Option<BankLoanTerms>,
+}
+
+/// What the bank reports about a home loan, kept to be shown as the bank's own: none of it can
+/// establish a schedule. A figure the bank does not give is None, and zero is a figure.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct BankLoanTerms {
+    pub next_due_date: Option<NaiveDate>,
+    pub remaining_installments: Option<i32>,
+    pub periodicity: Option<String>,
+    pub outstanding_capital: Option<Decimal>,
+    pub loan_type: Option<String>,
+    pub first_payout_date: Option<NaiveDate>,
 }
 
 /// The loan terms once every field the schedule needs is known to be usable.
@@ -99,6 +113,7 @@ pub struct UsableLoan {
     pub first_due_date: NaiveDate,
     pub last_due_date: NaiveDate,
     pub linked_iban: Option<String>,
+    pub bank: Option<BankLoanTerms>,
 }
 
 /// Jackson reads a JSON number or boolean into a String field as its text.
@@ -313,6 +328,11 @@ fn prepare_transactions(
     Ok(prepared)
 }
 
+/// A label of the bank, cut to its column.
+fn short_label(label: Option<String>) -> Option<String> {
+    clean(label.as_deref()).map(|l| l.chars().take(100).collect())
+}
+
 /// The loan details the schedule can use, or None: an odd field never fails the sync, the loan
 /// is still imported and only its debt is left as it was. An amount the debt columns cannot hold
 /// counts as odd, since PostgreSQL would refuse it and roll the whole import back.
@@ -353,6 +373,16 @@ fn usable_loan(bank: &Bank, loan: Option<LoanDetails>) -> Option<UsableLoan> {
             first_due_date,
             last_due_date,
             linked_iban: loan.linked_iban.clone(),
+            // Informative only: an odd one is dropped, the loan keeps its terms.
+            bank: loan.bank.clone().map(|b| BankLoanTerms {
+                remaining_installments: b.remaining_installments.filter(|n| *n >= 0),
+                outstanding_capital: b
+                    .outstanding_capital
+                    .filter(|a| *a >= Decimal::ZERO && fits(*a)),
+                periodicity: short_label(b.periodicity),
+                loan_type: short_label(b.loan_type),
+                ..b
+            }),
         })
     })();
     if usable.is_none() {

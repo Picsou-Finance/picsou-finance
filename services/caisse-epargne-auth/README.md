@@ -213,6 +213,21 @@ outstanding, the sum of operations with a future `dueDate`, so <= 0):
 
 `interestRate` is a fraction (0.03 = 3 %), within [0, 1].
 
+A home loan adds `scheduleUnavailable: true` when its terms make no level schedule, and `bank`,
+what the bank reports beside the terms:
+
+```json
+{"nextDueDate": "YYYY-MM-DD|null", "remainingInstallments": 12, "periodicity": "str|null",
+ "outstandingCapital": "0|null", "loanType": "str|null", "firstPayoutDate": "YYYY-MM-DD|null"}
+```
+
+They come from `nextDuedateDate`, `remainingDuedateNumber`, `periodicityType`,
+`outstandingCapital`, `loanType` and `firstPayoutDate`. An absent, malformed or negative one is
+null and never refuses the loan; zero stays zero. Labels are passed through uninterpreted,
+except a `periodicityType` that says the payments are not monthly, which sets
+`scheduleUnavailable`. The shape of `periodicityType` was not observed by this project: both a
+bare string and `{code, label}` are read.
+
 `per` is optional for legacy callers. When present, it contains `balance`,
 `euroFundBalance`, `valuationDate`, and `positions` with `isin`, `name`, `quantity`,
 `unitPrice`, `value`, `priceDate` and `compartmentId`. Monetary values and quantities

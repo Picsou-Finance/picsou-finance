@@ -51,7 +51,7 @@ import unicodedata
 from datetime import date
 from decimal import ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_UP, Decimal, localcontext
 from fractions import Fraction
-from typing import Any, Iterable, Optional, Union
+from typing import Any, Callable, Iterable, Optional, Union
 
 INVALID_SYNTHESIS = "INVALID_SYNTHESIS"
 INVALID_TRANSACTIONS = "INVALID_TRANSACTIONS"
@@ -816,7 +816,7 @@ def _add_months(day: date, months: int) -> date:
 
 
 def _eur_amount(value: Any, where: str, *, allow_zero: bool = False) -> Decimal:
-    """Only a home loan's next payment can be zero during deferral."""
+    """Zero is a figure where it is allowed (a deferred payment); null, absent and negative never are."""
     obj = _object(value, INVALID_LOAN_DETAIL, where)
     amount = _decimal(obj.get("value"), INVALID_LOAN_DETAIL, f"{where}.value")
     if amount < 0 or (amount == 0 and not allow_zero):
@@ -826,10 +826,53 @@ def _eur_amount(value: Any, where: str, *, allow_zero: bool = False) -> Decimal:
     return amount
 
 
-def parse_home_loan_detail(payload: Any) -> dict:
-    """`loan/v1/loans` -> the `loan` block of a LOAN account, same shape as a personal loan.
+def _optional(read: Callable[[], Any]) -> Any:
+    """A figure only shown to the member: absent or malformed, it is unknown, never zero."""
+    try:
+        return read()
+    except ParseError:
+        return None
 
-    Any missing or malformed field raises `ParseError`.
+
+def _label(value: Any) -> Optional[str]:
+    """The bank's own words, from a `{code, label}` or a bare string. The codes' meaning is not known."""
+    if isinstance(value, dict):
+        value = value.get("label") or value.get("code")
+    return value.strip() or None if isinstance(value, str) else None
+
+
+# Words that say the payments are not monthly. The live vocabulary of `periodicityType` is not
+# known, so a code or any other word proves nothing either way and changes nothing.
+_NOT_MONTHLY = ("BIMESTR", "TRIMESTR", "SEMESTR", "ANNUEL", "QUARTERLY", "HALF-YEARLY", "YEARLY")
+
+
+def _bank_terms(contract: dict, money: dict) -> dict:
+    """What the bank reports beside the terms. None of it describes steps, a deferral or insurance."""
+    where = "loan.financialInformation"
+    remaining = money.get("remainingDuedateNumber")
+    usable = isinstance(remaining, int) and not isinstance(remaining, bool) and 0 <= remaining <= MAX_LOAN_MONTHS
+    return {
+        "nextDueDate": _optional(
+            lambda: _iso_date(money.get("nextDuedateDate"), INVALID_LOAN_DETAIL, f"{where}.nextDuedateDate")
+        ),
+        "remainingInstallments": remaining if usable else None,
+        "periodicity": _label(money.get("periodicityType")),
+        "outstandingCapital": _optional(
+            lambda: _eur_amount(money.get("outstandingCapital"), f"{where}.outstandingCapital", allow_zero=True)
+        ),
+        "loanType": _label(contract.get("loanType")),
+        "firstPayoutDate": _optional(
+            lambda: _iso_date(
+                contract.get("firstPayoutDate"), INVALID_LOAN_DETAIL, "loan.contractCharacteristic.firstPayoutDate"
+            )
+        ),
+    }
+
+
+def parse_home_loan_detail(payload: Any) -> dict:
+    """`loan/v1/loans` -> the `loan` block of a LOAN account, same shape as a personal loan plus `bank`.
+
+    Any missing or malformed term raises `ParseError`; in `bank`, it is None.
     """
     root = _object(payload, INVALID_LOAN_DETAIL, "loan")
     loan = _object(root.get("loan"), INVALID_LOAN_DETAIL, "loan.loan")
@@ -864,16 +907,20 @@ def parse_home_loan_detail(payload: Any) -> dict:
     # A single mortgage payment may be one step of a multi-phase loan. Its
     # difference from the level annuity is not evidence of borrower insurance.
     difference = _payment_difference(borrowed, rate, duration, installment)
+    bank = _bank_terms(contract, money)
+    monthly = not (bank["periodicity"] or "").upper().startswith(_NOT_MONTHLY)
+    level = monthly and installment > 0 and abs(difference) <= _CENT
     return {
         "borrowedAmount": borrowed,
         "interestRate": rate,
         "monthlyPayment": installment,
-        "insuranceMonthly": Decimal("0.00") if installment > 0 and abs(difference) <= _CENT else None,
+        "insuranceMonthly": Decimal("0.00") if level else None,
         "signatureDate": signature,
         "firstDueDate": first_due,
         "lastDueDate": last_due,
         "durationMonths": duration,
         "linkedIban": None,
+        "bank": bank,
     }
 
 

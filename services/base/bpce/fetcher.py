@@ -266,6 +266,17 @@ def _serialise_loan(loan: Optional[dict], *, home: bool = False) -> Optional[dic
         "lastDueDate": _iso(loan["lastDueDate"]),
         "durationMonths": loan["durationMonths"],
         "linkedIban": loan["linkedIban"],
+        **({"bank": _serialise_bank_terms(loan["bank"])} if home else {}),
+    }
+
+
+def _serialise_bank_terms(bank: dict) -> dict:
+    outstanding = bank["outstandingCapital"]
+    return {
+        **bank,
+        "nextDueDate": _iso(bank["nextDueDate"]),
+        "outstandingCapital": None if outstanding is None else _dec(outstanding),
+        "firstPayoutDate": _iso(bank["firstPayoutDate"]),
     }
 
 

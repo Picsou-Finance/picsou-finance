@@ -38,6 +38,9 @@ DETAIL = {
             "nextDuedateAmount": {"currencyCode": "EUR", "value": 937.74},
             "lastDuedate": "2042-06-05",
             "outstandingCapital": {"currencyCode": "EUR", "value": 150000.0},
+            "nextDuedateDate": "2026-11-05",
+            "remainingDuedateNumber": 188,
+            "periodicityType": {"code": "X", "label": "MENSUELLE"},
         },
     }
 }
@@ -86,8 +89,64 @@ class HomeLoanDetailTest(unittest.TestCase):
                 "lastDueDate": date(2042, 6, 5),
                 "durationMonths": 240,
                 "linkedIban": None,
+                "bank": {
+                    "nextDueDate": date(2026, 11, 5),
+                    "remainingInstallments": 188,
+                    "periodicity": "MENSUELLE",
+                    "outstandingCapital": Decimal("150000.0"),
+                    "loanType": "PRET A TAUX FIXE",
+                    "firstPayoutDate": date(2022, 5, 10),
+                },
             },
         )
+
+    def test_zero_is_a_figure_and_an_unusable_one_is_unknown(self):
+        d = detail()
+        money = d["loan"]["financialInformation"]
+        money["outstandingCapital"]["value"] = 0
+        money["remainingDuedateNumber"] = 0
+        bank = parse_home_loan_detail(d)["bank"]
+        self.assertEqual((bank["outstandingCapital"], bank["remainingInstallments"]), (Decimal(0), 0))
+
+        for outstanding, remaining in (
+            (None, None),
+            ({"currencyCode": "EUR", "value": None}, True),
+            ({"currencyCode": "EUR", "value": -1}, -1),
+            ({"currencyCode": "USD", "value": 5}, "12"),
+        ):
+            with self.subTest(outstanding=outstanding, remaining=remaining):
+                money["outstandingCapital"], money["remainingDuedateNumber"] = outstanding, remaining
+                bank = parse_home_loan_detail(d)["bank"]
+                self.assertEqual((bank["outstandingCapital"], bank["remainingInstallments"]), (None, None))
+
+    def test_the_loan_survives_without_any_of_the_informative_fields(self):
+        d = detail()
+        for field in ("outstandingCapital", "nextDuedateDate", "remainingDuedateNumber", "periodicityType"):
+            del d["loan"]["financialInformation"][field]
+        d["loan"]["contractCharacteristic"].update(loanType="AUTRE PRET", firstPayoutDate="soon")
+
+        parsed = parse_home_loan_detail(d)
+
+        self.assertEqual(parsed["bank"].pop("loanType"), "AUTRE PRET")
+        self.assertEqual(set(parsed["bank"].values()), {None})
+        self.assertEqual(parsed["insuranceMonthly"], Decimal("0.00"))
+
+    def test_only_words_that_say_so_rule_out_monthly_payments(self):
+        for periodicity, monthly in (
+            ("TRIMESTRIELLE", False), ({"code": "9", "label": "Annuelle"}, False), ("M", True), ({"code": "9"}, True)
+        ):
+            with self.subTest(periodicity=periodicity):
+                d = detail()
+                d["loan"]["financialInformation"]["periodicityType"] = periodicity
+                self.assertEqual(parse_home_loan_detail(d)["insuranceMonthly"], Decimal(0) if monthly else None)
+
+    def test_a_loan_type_never_changes_the_terms(self):
+        d = detail()
+        d["loan"]["contractCharacteristic"]["loanType"]["label"] = "PRET A TAUX ZERO"
+        renamed, usual = parse_home_loan_detail(d), parse_home_loan_detail(detail())
+        self.assertEqual(renamed.pop("bank")["loanType"], "PRET A TAUX ZERO")
+        usual.pop("bank")
+        self.assertEqual(renamed, usual)
 
     def assert_unverified_difference(self, payload, expected):
         parsed = parse_home_loan_detail(payload)
@@ -303,6 +362,14 @@ class HomeLoanFetchTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((len(home), personal, self.ce.loan_requests()), (1, [], []))
         loan = {a["externalId"]: a for a in result["accounts"]}[LOAN_ID]["loan"]
         self.assertEqual((loan["firstDueDate"], loan["linkedIban"]), ("2022-07-05", None))
+        self.assertEqual(loan["bank"], {
+            "nextDueDate": "2026-11-05",
+            "remainingInstallments": 188,
+            "periodicity": "MENSUELLE",
+            "outstandingCapital": "150000.0",
+            "loanType": "PRET A TAUX FIXE",
+            "firstPayoutDate": "2022-05-10",
+        })
 
     async def test_deferred_and_stepped_payments_keep_the_account_without_a_schedule(self):
         for payment in (0, 900, 1050):
