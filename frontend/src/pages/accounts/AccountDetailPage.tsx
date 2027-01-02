@@ -23,6 +23,7 @@ import { LoanRepaymentsView } from '@/components/crowdfunding/LoanRepaymentsView
 import { isCollectingLine, loanForLine } from '@/components/crowdfunding/platform-line'
 import { TransactionsList } from '@/components/shared/TransactionsList'
 import { AddTransactionModal } from '@/components/shared/AddTransactionModal'
+import { savedLoanSteps } from '@/components/loan/loan-plan'
 import { AccountForm, type AccountFormData } from '@/components/shared/AccountForm'
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog'
 import { ImportTransactionsModal } from '@/components/shared/ImportTransactionsModal'
@@ -193,6 +194,8 @@ export function AccountDetailPage() {
             fileFees: debt.fileFees ?? undefined,
             startDate: debt.startDate ?? '',
             endDate: debt.endDate ?? '',
+            insuranceMode: debt.insuranceMode,
+            steps: debt.steps,
             linkedAccountId: debt.linkedAccountId ?? undefined,
           }
         : {}),
@@ -229,6 +232,8 @@ export function AccountDetailPage() {
             lenderName: data.provider || undefined,
             startDate: data.startDate || undefined,
             endDate: data.endDate || undefined,
+            insuranceMode: data.insuranceMode,
+            steps: savedLoanSteps(data.steps),
             linkedAccountId: data.linkedAccountId ?? null,
           },
         })

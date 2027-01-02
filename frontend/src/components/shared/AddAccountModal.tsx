@@ -17,6 +17,7 @@ import {
   type PickedInstitution,
 } from '@/components/shared/AddAccountWizards'
 import { AddAccountSourceList } from '@/components/shared/AddAccountSourceList'
+import { savedLoanSteps, type LoanStepDraft } from '@/components/loan/loan-plan'
 import { AccountForm } from '@/components/shared/AccountForm'
 import { formatApiError } from '@/lib/errors'
 import { AddPropertyModal } from '@/components/property/AddPropertyModal'
@@ -24,7 +25,7 @@ import { ChooseAccounts } from '@/components/sync/ChooseAccounts'
 import { CONNECTOR_PANELS, type PanelConnectorId } from '@/components/sync/connector-panels'
 import { useAllAccounts, useCreateAccount, useUpdateDebtMetadata } from '@/features/accounts/hooks'
 import { ADD_ACCOUNT_SOURCES, CONNECTOR_CATALOG, type AddAccountSourceKey } from '@/features/sync/connector-catalog'
-import type { Account, AccountRequest, AccountType } from '@/types/api'
+import type { Account, AccountRequest, AccountType, InsuranceMode } from '@/types/api'
 
 interface AddAccountModalProps {
   open: boolean
@@ -119,6 +120,8 @@ export function AddAccountModal({ open, onOpenChange, defaultType, onCreated }: 
     fileFees?: number
     startDate?: string
     endDate?: string
+    insuranceMode?: InsuranceMode
+    steps?: LoanStepDraft[]
     openedAt?: string
   }) {
     const request: AccountRequest = {
@@ -157,6 +160,8 @@ export function AddAccountModal({ open, onOpenChange, defaultType, onCreated }: 
             lenderName: data.provider,
             startDate: data.startDate || undefined,
             endDate: data.endDate || undefined,
+            insuranceMode: data.insuranceMode,
+            steps: savedLoanSteps(data.steps),
           },
         })
       } catch {

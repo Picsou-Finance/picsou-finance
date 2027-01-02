@@ -4,11 +4,12 @@ import { useTranslation } from 'react-i18next'
 import { Card } from '@astryxdesign/core/Card'
 import { Heading } from '@astryxdesign/core/Heading'
 import { Link } from '@astryxdesign/core/Link'
+import { Text } from '@astryxdesign/core/Text'
 import { ValueChart } from '@/components/shared/ValueChart'
 import { useAccounts, useLoanSummary } from '@/features/accounts/hooks'
 import { useMoney } from '@/hooks/use-money'
 import { formatDate, formatPercent, localeFromLanguage, toDate } from '@/lib/utils'
-import type { Account, DebtInfo, LoanInstallment, LoanSummary } from '@/types/api'
+import type { Account, BankLoanTerms, DebtInfo, LoanInstallment, LoanSummary } from '@/types/api'
 import { loanDuration } from './loan-duration'
 
 interface LoanDetailSectionProps {
@@ -31,14 +32,17 @@ export function LoanDetailSection({ account, now }: LoanDetailSectionProps) {
   if (!data) return null
   return (
     <>
-      {data.schedule.length > 0 && <LoanScheduleCard schedule={data.schedule} now={now} />}
+      {data.schedule.length > 0 && (
+        <LoanScheduleCard schedule={data.schedule} now={now} isEstimate={account.debt?.bank != null} />
+      )}
       <LoanTermsCard summary={data.summary} debt={account.debt} />
+      {account.debt?.bank && <BankTermsCard bank={account.debt.bank} />}
     </>
   )
 }
 
 /** The capital left to repay, installment by installment, from the first to the last: the page's one curve. */
-function LoanScheduleCard({ schedule, now }: { schedule: LoanInstallment[]; now: Date }) {
+function LoanScheduleCard({ schedule, now, isEstimate }: { schedule: LoanInstallment[]; now: Date; isEstimate: boolean }) {
   const { t } = useTranslation()
   const points = useMemo(
     () => schedule.map((installment) => ({ t: toDate(installment.date).getTime(), total: installment.remainingBalance })),
@@ -58,6 +62,7 @@ function LoanScheduleCard({ schedule, now }: { schedule: LoanInstallment[]; now:
   return (
     <Card padding={5}>
       <Heading level={2}>{t('debt.schedule')}</Heading>
+      {isEstimate && <Text type="supporting" color="secondary">{t('debt.scheduleEstimate')}</Text>}
       <div className="mt-4">
         <ValueChart points={points} label={t('debt.remainingBalance')} marker={marker} />
       </div>
@@ -120,6 +125,37 @@ function LoanTermsCard({ summary, debt }: { summary: LoanSummary; debt: DebtInfo
         {months > 0 && <FactRow label={t('debt.paidSoFar')} value={money.amount(summary.totalRepaid)} />}
         {linked && (
           <FactRow wide label={t(linked.type === 'REAL_ESTATE' ? 'debt.financedProperty' : 'debt.paidFrom')} value={<><Link type="inherit" href={`/accounts/${linked.id}`}>{linked.name}</Link></>} />
+        )}
+      </FactTable>
+    </Card>
+  )
+}
+
+/**
+ * What the bank reported, in its own words and for the whole loan, apart from what Picsou
+ * computes. A figure it did not give is left out; a payment of zero is one it gave.
+ */
+function BankTermsCard({ bank }: { bank: BankLoanTerms }) {
+  const { t, i18n } = useTranslation()
+  const money = useMoney()
+  const locale = localeFromLanguage(i18n.resolvedLanguage ?? i18n.language)
+  return (
+    <Card padding={5}>
+      <Heading level={2}>{t('debt.bank.title')}</Heading>
+      <Text type="supporting" color="secondary">{t('debt.bank.observedOn', { date: formatDate(bank.observedOn, locale) })}</Text>
+      <FactTable className="mt-4">
+        {bank.outstandingCapital != null && (
+          <FactRow label={t('debt.remainingBalance')} value={money.amount(bank.outstandingCapital)} />
+        )}
+        {bank.nextPayment != null && <FactRow label={t('debt.bank.nextPayment')} value={money.amount(bank.nextPayment)} />}
+        {bank.nextDueDate && <FactRow label={t('debt.bank.nextDueDate')} value={formatDate(bank.nextDueDate, locale)} />}
+        {bank.remainingInstallments != null && (
+          <FactRow label={t('debt.bank.remainingInstallments')} value={String(bank.remainingInstallments)} />
+        )}
+        {bank.periodicity && <FactRow label={t('debt.bank.periodicity')} value={bank.periodicity} />}
+        {bank.loanType && <FactRow label={t('debt.bank.loanType')} value={bank.loanType} />}
+        {bank.firstPayoutDate && (
+          <FactRow label={t('debt.bank.firstPayoutDate')} value={formatDate(bank.firstPayoutDate, locale)} />
         )}
       </FactTable>
     </Card>

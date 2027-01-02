@@ -562,3 +562,52 @@ describe('AccountForm bank field', () => {
     expect(screen.getByLabelText('accounts.manual')).not.toBeChecked()
   })
 })
+
+describe('AccountForm repayment plan', () => {
+  const loan = {
+    name: 'Prêt', type: 'LOAN' as const, currency: 'EUR', currentBalance: 900, isManual: false,
+    borrowedAmount: 900, startDate: '2030-01-05', endDate: '2031-01-05', insuranceMonthly: 5,
+    steps: [
+      { kind: 'DEFERRED' as const, installments: 3 },
+      { kind: 'PAYMENT' as const, installments: 9, monthlyPayment: 100 },
+    ],
+  }
+  const save = () => fireEvent.click(screen.getByRole('button', { name: 'common.save' }))
+
+  it('hands back an untouched plan, and the insurance paid separately', async () => {
+    const onSubmit = vi.fn()
+    render(<AccountForm open onOpenChange={vi.fn()} onSubmit={onSubmit} defaultValues={loan} />)
+    // The plan gives the payments: a single one would contradict it.
+    expect(screen.queryByLabelText(/^debt\.monthlyPayment/)).not.toBeInTheDocument()
+    await chooseSelectorOption(() => screen.getByRole('combobox', { name: /debt\.insuranceMode\.label/ }), 'debt.insuranceMode.external')
+    save()
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled())
+    expect(onSubmit.mock.calls[0][0]).toMatchObject({ steps: loan.steps, insuranceMode: 'EXTERNAL', insuranceMonthly: 5 })
+  })
+
+  it('says which date a plan of another length contradicts, and adds the missing step', async () => {
+    const onSubmit = vi.fn()
+    render(<AccountForm open onOpenChange={vi.fn()} onSubmit={onSubmit} defaultValues={{ ...loan, steps: [loan.steps[0]] }} />)
+    save()
+    expect(await screen.findByText('debt.plan.lengthMismatch')).toBeInTheDocument()
+    expect(onSubmit).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'debt.plan.addStep' }))
+    const added = screen.getAllByRole('group', { name: 'debt.plan.step' })[1]
+    fireEvent.change(within(added).getByLabelText(/debt\.plan\.installments/), { target: { value: '9' } })
+    save()
+    expect(await screen.findByText('debt.plan.paymentInvalid')).toBeInTheDocument()
+    fireEvent.change(within(added).getByLabelText(/debt\.plan\.payment/), { target: { value: '100,50' } })
+    save()
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled())
+    expect(onSubmit.mock.calls[0][0].steps[1]).toEqual({ kind: 'PAYMENT', installments: 9, monthlyPayment: 100.5 })
+  })
+
+  it('no longer checks a plan once the account is not a loan', async () => {
+    const onSubmit = vi.fn()
+    render(<AccountForm open onOpenChange={vi.fn()} onSubmit={onSubmit} defaultValues={{ ...loan, startDate: '' }} />)
+    await chooseType('CHECKING')
+    save()
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled())
+  })
+})

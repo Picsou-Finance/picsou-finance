@@ -175,6 +175,23 @@ describe('LoanDetailSection', () => {
     expect(screen.queryByText('debt.paidSoFar')).not.toBeInTheDocument()
   })
 
+  it("shows the bank's own figures apart, zero included, and calls the schedule an estimate", () => {
+    renderSection({}, { ...debt, bank: { observedOn: '2026-07-01', nextPayment: 0, remainingInstallments: 0, loanType: 'AUTRE PRET' } })
+    expect(screen.getByText('debt.scheduleEstimate')).toBeInTheDocument()
+    expect(value('debt.bank.nextPayment')).toHaveTextContent('amount 0')
+    expect(value('debt.bank.remainingInstallments')).toHaveTextContent('0')
+    expect(value('debt.bank.loanType')).toHaveTextContent('AUTRE PRET')
+    // Not given by the bank: unknown, never zero.
+    expect(screen.queryByText('debt.remainingBalance')).not.toBeInTheDocument()
+    expect(screen.queryByText('debt.bank.periodicity')).not.toBeInTheDocument()
+  })
+
+  it('has no bank card for a loan the bank says nothing about', () => {
+    renderSection()
+    expect(screen.queryByText('debt.bank.title')).not.toBeInTheDocument()
+    expect(screen.queryByText('debt.scheduleEstimate')).not.toBeInTheDocument()
+  })
+
   it('leaves out the terms the loan does not record', () => {
     renderSection({}, null)
 

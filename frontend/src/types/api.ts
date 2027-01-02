@@ -339,6 +339,34 @@ export interface DebtInfo {
   endDate: string | null
   insuranceMonthly: number | null
   fileFees: number | null
+  /** Where the insurance is paid, left out until the member says it. */
+  insuranceMode?: InsuranceMode
+  /** The repayment plan the member typed, left out for one level instalment. */
+  steps?: LoanStep[]
+  /** What the bank reported about the loan, as it reported it. */
+  bank?: BankLoanTerms
+}
+
+export type InsuranceMode = 'INCLUDED' | 'EXTERNAL'
+export type RepaymentKind = 'DEFERRED' | 'INTEREST_ONLY' | 'PAYMENT'
+
+/** Consecutive monthly payments of one kind; only `PAYMENT` has an amount. */
+export interface LoanStep {
+  kind: RepaymentKind
+  installments: number
+  monthlyPayment?: number
+}
+
+/** A figure the bank did not give is left out; zero is a figure. */
+export interface BankLoanTerms {
+  observedOn: string
+  nextDueDate?: string
+  nextPayment?: number
+  remainingInstallments?: number
+  periodicity?: string
+  outstandingCapital?: number
+  loanType?: string
+  firstPayoutDate?: string
 }
 
 /** How a bank card is debited; set by the Caisse d'Epargne sync on cards only. */
@@ -501,6 +529,8 @@ export interface DebtRequest {
   endDate?: string
   insuranceMonthly?: number
   fileFees?: number
+  insuranceMode?: InsuranceMode
+  steps?: LoanStep[]
 }
 
 // ─── Savings livrets ─────────────────────────────────────────────────────────
