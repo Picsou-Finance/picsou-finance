@@ -191,7 +191,7 @@ Exchange API credentials are encrypted at rest with AES-256-GCM (`CryptoEncrypti
 Client → WalletController → WalletSyncService → WalletPort → blockchain RPCs
 ```
 
-Three adapters: Bitcoin (Blockstream Esplora, BIP32 xpub/zpub/descriptors), EVM (keyless PublicNode RPCs — one `0x` address fanned out across Ethereum, BNB Chain, Polygon, Arbitrum, Optimism, Base, Avalanche; native + curated ERC-20 tokens), Solana (RPC + curated SPL tokens). See the [EVM multichain wallets ADR](./decisions/2026-07-17-evm-multichain-wallets.md).
+Three adapters: Bitcoin (Blockstream Esplora, BIP32 xpub/ypub/zpub/descriptors), EVM (keyless PublicNode RPCs — one `0x` address fanned out across Ethereum, BNB Chain, Polygon, Arbitrum, Optimism, Base, Avalanche; native + curated ERC-20 tokens), Solana (RPC + curated SPL tokens). See the [EVM multichain wallets ADR](./decisions/2026-07-17-evm-multichain-wallets.md).
 
 ### 9. Dashboard
 

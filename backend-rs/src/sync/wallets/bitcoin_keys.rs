@@ -1,5 +1,5 @@
 //! BitcoinKeyUtils: BIP32 public derivation, Base58Check, Bech32 and the parsing of the extended
-//! keys and output descriptors a user can paste. Every derived address is P2WPKH (bc1q...).
+//! keys and output descriptors a user can paste.
 
 use hmac::{Hmac, KeyInit, Mac};
 use k256::elliptic_curve::PrimeField;
@@ -10,6 +10,11 @@ use ripemd::Ripemd160;
 use sha2::{Digest, Sha256, Sha512};
 
 const XPUB_VERSION: [u8; 4] = [0x04, 0x88, 0xb2, 0x1e];
+const P2PKH_VERSION: u8 = 0x00;
+const P2SH_VERSION: u8 = 0x05;
+
+/// The supported single-key descriptors.
+const DESCRIPTOR_PREFIXES: [&str; 3] = ["wpkh(", "sh(wpkh(", "pkh("];
 
 /// BIP44 gap limit: scanning a chain stops after this many consecutive unused addresses.
 pub const GAP_LIMIT: u32 = 20;
@@ -24,11 +29,59 @@ pub struct Xpub {
     pub pub_key: [u8; 33],
 }
 
+/// How a derived public key becomes an address.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScriptType {
+    /// P2PKH (1...), BIP44.
+    Legacy,
+    /// P2WPKH nested in P2SH (3...), BIP49.
+    NestedSegwit,
+    /// P2WPKH (bc1q...), BIP84.
+    NativeSegwit,
+}
+
+impl ScriptType {
+    pub fn address(self, compressed_pub_key: &[u8]) -> String {
+        let key_hash = hash160(compressed_pub_key);
+        match self {
+            Self::Legacy => base58_address(P2PKH_VERSION, &key_hash),
+            Self::NestedSegwit => {
+                // The redeem script: witness version 0, then a push of the 20-byte key hash.
+                let mut script = vec![0x00, 0x14];
+                script.extend_from_slice(&key_hash);
+                base58_address(P2SH_VERSION, &hash160(&script))
+            }
+            Self::NativeSegwit => bech32_encode("bc", 0, &key_hash),
+        }
+    }
+}
+
+/// The address types an extended key or descriptor can stand for. ypub, zpub and descriptors name
+/// theirs; a bare xpub does not, because some wallets (Ledger's among them) export every account
+/// as xpub, so it can be any of the three.
+pub fn script_types(input: &str) -> &'static [ScriptType] {
+    let t = input.trim();
+    if t.starts_with("wpkh(") || t.starts_with("zpub") {
+        &[ScriptType::NativeSegwit]
+    } else if t.starts_with("sh(wpkh(") || t.starts_with("ypub") {
+        &[ScriptType::NestedSegwit]
+    } else if t.starts_with("pkh(") {
+        &[ScriptType::Legacy]
+    } else {
+        &[
+            ScriptType::NativeSegwit,
+            ScriptType::NestedSegwit,
+            ScriptType::Legacy,
+        ]
+    }
+}
+
 /// Whether the input is an extended public key or an output descriptor, not a plain address.
 pub fn is_extended_key(input: &str) -> bool {
     let t = input.trim();
-    ["xpub", "zpub", "ypub", "wpkh(", "pkh("]
+    ["xpub", "zpub", "ypub"]
         .iter()
+        .chain(&DESCRIPTOR_PREFIXES)
         .any(|prefix| t.starts_with(prefix))
 }
 
@@ -36,7 +89,7 @@ pub fn is_extended_key(input: &str) -> bool {
 /// bytes, a descriptor gives up the key inside it.
 pub fn normalize_to_xpub(input: &str) -> Result<String, String> {
     let t = input.trim();
-    if t.starts_with("wpkh(") || t.starts_with("pkh(") {
+    if DESCRIPTOR_PREFIXES.iter().any(|p| t.starts_with(p)) {
         return extract_xpub_from_descriptor(t);
     }
     if t.starts_with("zpub") || t.starts_with("ypub") {
@@ -125,11 +178,14 @@ fn decode_point(bytes: &[u8]) -> Result<ProjectivePoint, String> {
         .ok_or_else(|| "Public key is not on the curve".to_owned())
 }
 
-/// The native SegWit address (witness version 0) of a compressed public key.
-pub fn to_p2wpkh_address(compressed_pub_key: &[u8]) -> String {
-    let sha = Sha256::digest(compressed_pub_key);
-    let hash160 = Ripemd160::digest(sha);
-    bech32_encode("bc", 0, &hash160)
+fn hash160(data: &[u8]) -> [u8; 20] {
+    Ripemd160::digest(Sha256::digest(data)).into()
+}
+
+fn base58_address(version: u8, hash: &[u8; 20]) -> String {
+    let mut payload = vec![version];
+    payload.extend_from_slice(hash);
+    base58_encode_checked(&payload)
 }
 
 pub fn base58_decode_checked(input: &str) -> Result<Vec<u8>, String> {
@@ -285,14 +341,21 @@ mod tests {
     use super::*;
 
     // BIP32 test vector 2 (public derivation of m/0) and BIP84's reference wallet: published
-    // test vectors, nobody's funds.
+    // test vectors, nobody's funds. The BIP44 and BIP49 accounts come from the same mnemonic.
     const BIP32_V2_MASTER: &str = "xpub661MyMwAqRbcFW31YEwpkMuc5THy2PSt5bDMsktWQcFF8syAmRUapSCGu8ED9W6oDMSgv6Zz8idoc4a6mr8BDzTJY47LJhkJ8UB7WEGuduB";
     const BIP32_V2_M0: &str = "xpub69H7F5d8KSRgmmdJg2KhpAK8SR3DjMwAdkxj3ZuxV27CprR9LgpeyGmXUbC6wb7ERfvrnKZjXoUmmDznezpbZb7ap6r1D3tgFxHmwMkQTPH";
     const BIP84_ZPUB: &str = "zpub6rFR7y4Q2AijBEqTUquhVz398htDFrtymD9xYYfG1m4wAcvPhXNfE3EfH1r1ADqtfSdVCToUG868RvUUkgDKf31mGDtKsAYz2oz2AGutZYs";
 
+    const BIP44_XPUB: &str = "xpub6BosfCnifzxcFwrSzQiqu2DBVTshkCXacvNsWGYJVVhhawA7d4R5WSWGFNbi8Aw6ZRc1brxMyWMzG3DSSSSoekkudhUd9yLb6qx39T9nMdj";
+    const BIP49_YPUB: &str = "ypub6Ww3ibxVfGzLrAH1PNcjyAWenMTbbAosGNB6VvmSEgytSER9azLDWCxoJwW7Ke7icmizBMXrzBx9979FfaHxHcrArf3zbeJJJUZPf663zsP";
+
     fn address(root: &Xpub, chain: u32, index: u32) -> String {
+        address_as(ScriptType::NativeSegwit, root, chain, index)
+    }
+
+    fn address_as(script: ScriptType, root: &Xpub, chain: u32, index: u32) -> String {
         let chain_key = derive_child(root, chain).unwrap();
-        to_p2wpkh_address(&derive_child(&chain_key, index).unwrap().pub_key)
+        script.address(&derive_child(&chain_key, index).unwrap().pub_key)
     }
 
     #[test]
@@ -320,11 +383,43 @@ mod tests {
     }
 
     #[test]
+    fn ypub_derives_the_bip49_reference_addresses() {
+        let root = parse_xpub(&normalize_to_xpub(BIP49_YPUB).unwrap()).unwrap();
+        let nested = |chain, index| address_as(ScriptType::NestedSegwit, &root, chain, index);
+        assert_eq!(nested(0, 0), "37VucYSaXLCAsxYyAPfbSi9eh4iEcbShgf");
+        assert_eq!(nested(1, 0), "34K56kSjgUCUSD8GTtuF7c9Zzwokbs6uZ7");
+    }
+
+    #[test]
+    fn a_legacy_account_derives_the_bip44_reference_addresses() {
+        let root = parse_xpub(BIP44_XPUB).unwrap();
+        let legacy = |chain, index| address_as(ScriptType::Legacy, &root, chain, index);
+        assert_eq!(legacy(0, 0), "1LqBGSKuX5yYUonjxT5qGfpUsXKYYWeabA");
+        assert_eq!(legacy(1, 0), "1J3J6EvPrv8q6AC3VCjWV45Uf3nssNMRtH");
+    }
+
+    #[test]
+    fn only_a_bare_xpub_leaves_the_address_type_open() {
+        use ScriptType::{Legacy, NativeSegwit, NestedSegwit};
+        assert_eq!(script_types(" zpub6r"), [NativeSegwit]);
+        assert_eq!(script_types("ypub6W"), [NestedSegwit]);
+        // A descriptor names the type itself, whatever the prefix of the key inside.
+        assert_eq!(script_types("wpkh([x]xpub6B)"), [NativeSegwit]);
+        assert_eq!(script_types("sh(wpkh([x]xpub6B))"), [NestedSegwit]);
+        assert_eq!(script_types("pkh([x]xpub6B)"), [Legacy]);
+        assert_eq!(script_types("xpub6B"), [NativeSegwit, NestedSegwit, Legacy]);
+    }
+
+    #[test]
     fn descriptor_gives_up_its_key() {
         let descriptor = format!("wpkh([73c5da0a/84h/0h/0h]{BIP84_ZPUB}/0/*)#abcdefgh");
         assert_eq!(
             normalize_to_xpub(&descriptor).unwrap(),
             normalize_to_xpub(BIP84_ZPUB).unwrap()
+        );
+        assert_eq!(
+            normalize_to_xpub(&format!("sh(wpkh([73c5da0a/49h/0h/0h]{BIP49_YPUB}/0/*))")).unwrap(),
+            normalize_to_xpub(BIP49_YPUB).unwrap()
         );
         assert!(normalize_to_xpub("wpkh([73c5da0a/84h/0h/0h]nokey/0/*)").is_err());
     }
@@ -378,6 +473,7 @@ mod tests {
     fn detects_extended_keys_and_descriptors() {
         assert!(is_extended_key("  zpub6r"));
         assert!(is_extended_key("pkh([x]xpub)"));
+        assert!(is_extended_key("sh(wpkh([x]xpub))"));
         assert!(!is_extended_key(
             "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu"
         ));

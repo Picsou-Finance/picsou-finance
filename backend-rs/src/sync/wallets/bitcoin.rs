@@ -1,11 +1,11 @@
 //! BitcoinWalletAdapter over the Esplora API: a plain address, or an extended key (xpub, ypub,
-//! zpub, or an output descriptor) whose BIP84 addresses are scanned on the external and change
-//! chains until GAP_LIMIT consecutive unused ones.
+//! zpub, or an output descriptor) whose addresses are scanned on the external and change chains
+//! until GAP_LIMIT consecutive unused ones, for each address type the key can stand for.
 
 use percent_encoding::{AsciiSet, CONTROLS, utf8_percent_encode};
 use rust_decimal::Decimal;
 
-use super::bitcoin_keys::{self, GAP_LIMIT, Xpub};
+use super::bitcoin_keys::{self, GAP_LIMIT, ScriptType, Xpub};
 use super::rpc::{self, WalletBalance, WalletError, as_long};
 use crate::AppState;
 
@@ -38,13 +38,24 @@ pub async fn fetch_balances(
         // An invalid key is an error, never a 0 BTC balance.
         let xpub = bitcoin_keys::normalize_to_xpub(address).map_err(WalletError::unexpected)?;
         let root = bitcoin_keys::parse_xpub(&xpub).map_err(WalletError::unexpected)?;
+        let script_types = bitcoin_keys::script_types(address);
         let mut total = 0i64;
-        for (chain, name) in [(0, "external"), (1, "change")] {
-            let chain_key =
-                bitcoin_keys::derive_child(&root, chain).map_err(WalletError::unexpected)?;
-            total = total
-                .checked_add(scan_chain(state, &chain_key, name).await?)
-                .ok_or_else(balance_out_of_range)?;
+        for script in script_types {
+            for (chain, name) in [(0, "external"), (1, "change")] {
+                let chain_key =
+                    bitcoin_keys::derive_child(&root, chain).map_err(WalletError::unexpected)?;
+                let scan = scan_chain(state, &chain_key, *script, name).await?;
+                total = total
+                    .checked_add(scan.balance_sats)
+                    .ok_or_else(balance_out_of_range)?;
+                // Change normally comes from spending what the external chain received, so a type an
+                // xpub may only possibly stand for is ruled out by an unused external chain. Native
+                // SegWit, the default reading of an xpub, always gets both scans.
+                let guessed = script_types.len() > 1 && *script != ScriptType::NativeSegwit;
+                if guessed && !scan.used {
+                    break;
+                }
+            }
         }
         tracing::info!("Bitcoin HD wallet balance: {total} sats");
         total
@@ -61,14 +72,24 @@ fn balance_out_of_range() -> WalletError {
     WalletError::rpc("Bitcoin balance out of range")
 }
 
-async fn scan_chain(state: &AppState, chain_key: &Xpub, name: &str) -> Result<i64, WalletError> {
+struct ChainScan {
+    balance_sats: i64,
+    used: bool,
+}
+
+async fn scan_chain(
+    state: &AppState,
+    chain_key: &Xpub,
+    script: ScriptType,
+    name: &str,
+) -> Result<ChainScan, WalletError> {
     let mut total = 0i64;
     let mut consecutive_unused = 0;
     let mut index = 0;
     while consecutive_unused < GAP_LIMIT {
         let child =
             bitcoin_keys::derive_child(chain_key, index).map_err(WalletError::unexpected)?;
-        let address = bitcoin_keys::to_p2wpkh_address(&child.pub_key);
+        let address = script.address(&child.pub_key);
         let stats = fetch_address_stats(state, &address).await?;
         if stats.tx_count > 0 {
             consecutive_unused = 0;
@@ -81,10 +102,13 @@ async fn scan_chain(state: &AppState, chain_key: &Xpub, name: &str) -> Result<i6
         index += 1;
     }
     tracing::info!(
-        "Bitcoin {name} chain: scanned {index} addresses, {} with history",
+        "Bitcoin {script:?} {name} chain: scanned {index} addresses, {} with history",
         index - consecutive_unused
     );
-    Ok(total)
+    Ok(ChainScan {
+        balance_sats: total,
+        used: index > consecutive_unused,
+    })
 }
 
 struct AddressStats {

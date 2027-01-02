@@ -23,6 +23,11 @@ const USDC_BASE: &str = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 const USDT_ETH: &str = "0xdAC17F958D2ee523a2206206994597C13D831ec7";
 /// BIP84's published reference account and its first receive and change addresses.
 const BIP84_ZPUB: &str = "zpub6rFR7y4Q2AijBEqTUquhVz398htDFrtymD9xYYfG1m4wAcvPhXNfE3EfH1r1ADqtfSdVCToUG868RvUUkgDKf31mGDtKsAYz2oz2AGutZYs";
+const BIP84_XPUB: &str = "xpub6CatWdiZiodmUeTDp8LT5or8nmbKNcuyvz7WyksVFkKB4RHwCD3XyuvPEbvqAQY3rAPshWcMLoP2fMFMKHPJ4ZeZXYVUhLv1VMrjPC7PW6V";
+const BIP49_XPUB: &str = "xpub6C6nQwHaWbSrzs5tZ1q7m5R9cPK9eYpNMFesiXsYrgc1P8bvLLAet9JfHjYXKjToD8cBRswJXXbbFpXgwsswVPAZzKMa1jUp2kVkGVUaJa7";
+const BIP49_YPUB: &str = "ypub6Ww3ibxVfGzLrAH1PNcjyAWenMTbbAosGNB6VvmSEgytSER9azLDWCxoJwW7Ke7icmizBMXrzBx9979FfaHxHcrArf3zbeJJJUZPf663zsP";
+const BIP49_RECEIVE_0: &str = "37VucYSaXLCAsxYyAPfbSi9eh4iEcbShgf";
+const BIP49_CHANGE_0: &str = "34K56kSjgUCUSD8GTtuF7c9Zzwokbs6uZ7";
 const BIP84_RECEIVE_0: &str = "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu";
 const BIP84_CHANGE_0: &str = "bc1q8c6fshw2dlwun7ekn9qwf37cu2rn755upcp6el";
 
@@ -646,6 +651,86 @@ async fn a_zpub_scans_both_chains_until_the_gap_limit() {
         num("9000.00"),
         "0.15 BTC"
     );
+}
+
+/// Mounts an explorer where only these addresses have a history, and which expects `unused`
+/// lookups of addresses that have none.
+async fn mount_esplora(h: &Harness, funded: &[(&str, i64)], unused: u64) {
+    for (address, sats) in funded {
+        Mock::given(method("GET"))
+            .and(path(format!("/api/address/{address}")))
+            .respond_with(esplora(*sats, 0, 1))
+            .with_priority(1)
+            .expect(1)
+            .mount(&h.chain)
+            .await;
+    }
+    Mock::given(method("GET"))
+        .and(path_regex("^/api/address/"))
+        .respond_with(esplora(0, 0, 0))
+        .with_priority(5)
+        .expect(unused)
+        .mount(&h.chain)
+        .await;
+}
+
+/// The BIP49 account of the same reference wallet. Ledger exports it as an xpub, which does not
+/// name the address type: 40 native SegWit lookups, 40 nested ones, 20 legacy ones.
+#[tokio::test]
+async fn an_xpub_finds_the_funds_of_a_nested_segwit_account() {
+    let h = Harness::new().await;
+    let funded = [(BIP49_RECEIVE_0, 10_000_000), (BIP49_CHANGE_0, 5_000_000)];
+    mount_esplora(&h, &funded, 100).await;
+    h.prices(&[("BTC", "60000")]);
+
+    let response = h.add("BITCOIN", BIP49_XPUB, None).await;
+    assert_eq!(response.status, StatusCode::OK, "{}", response.text());
+    let id = response.json()["id"].as_i64().unwrap();
+    assert_eq!(h.holdings(id).await, vec![("BTC".into(), d("0.15"))]);
+}
+
+#[tokio::test]
+async fn a_ypub_scans_nested_segwit_addresses_only() {
+    let h = Harness::new().await;
+    let funded = [(BIP49_RECEIVE_0, 10_000_000), (BIP49_CHANGE_0, 5_000_000)];
+    mount_esplora(&h, &funded, 40).await;
+    h.prices(&[("BTC", "60000")]);
+
+    let response = h.add("BITCOIN", BIP49_YPUB, None).await;
+    assert_eq!(response.status, StatusCode::OK, "{}", response.text());
+    let id = response.json()["id"].as_i64().unwrap();
+    assert_eq!(h.holdings(id).await, vec![("BTC".into(), d("0.15"))]);
+}
+
+#[tokio::test]
+async fn an_xpub_keeps_native_segwit_change_when_the_external_chain_looks_unused() {
+    let h = Harness::new().await;
+    mount_esplora(&h, &[(BIP84_CHANGE_0, 5_000_000)], 80).await;
+    h.prices(&[("BTC", "60000")]);
+
+    let response = h.add("BITCOIN", BIP84_XPUB, None).await;
+    assert_eq!(response.status, StatusCode::OK, "{}", response.text());
+    let id = response.json()["id"].as_i64().unwrap();
+    assert_eq!(h.holdings(id).await, vec![("BTC".into(), d("0.05"))]);
+}
+
+/// Native SegWit answers, then the explorer refuses: a partial total must not be stored.
+#[tokio::test]
+async fn an_xpub_scan_failing_on_a_later_address_type_fails_the_sync() {
+    let h = Harness::new().await;
+    Mock::given(method("GET"))
+        .and(path(format!("/api/address/{BIP49_RECEIVE_0}")))
+        .respond_with(ResponseTemplate::new(429))
+        .with_priority(1)
+        .expect(1)
+        .mount(&h.chain)
+        .await;
+    mount_esplora(&h, &[], 40).await;
+    h.prices(&[("BTC", "60000")]);
+
+    let response = h.add("BITCOIN", BIP49_XPUB, None).await;
+    assert_eq!(response.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(response.json()["detail"], sync_failed("BITCOIN"));
 }
 
 #[tokio::test]
